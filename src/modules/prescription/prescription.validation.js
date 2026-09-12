@@ -1,0 +1,124 @@
+import { z } from "zod";
+import {
+  pageSchema,
+  limitSchema,
+  objectIdSchema,
+  empty,
+} from "../../utils/validationPrimitives.js";
+
+const lineSchema = z.object({
+  medicineId: objectIdSchema,
+  dose: z.string().trim().min(1, "Enter a dose").max(60),
+  frequency: z.string().trim().min(1, "Enter a frequency").max(60),
+  durationDays: z.coerce.number().int().min(1).max(365).nullable().optional(),
+  route: z
+    .enum(["oral", "iv", "im", "sc", "topical", "inhaled", "rectal", "ophthalmic", "otic", "nasal", "other"])
+    .optional(),
+  instructions: z.string().trim().max(300).optional(),
+  quantity: z.coerce.number().int().min(1).max(1000).nullable().optional(),
+  /**
+   * Required by the SERVICE whenever a critical alert was raised on this line.
+   * Length is checked there rather than here, because whether it is needed at
+   * all depends on the safety result — which validation cannot see.
+   */
+  overrideReason: z.string().trim().max(500).optional(),
+});
+
+export const checkPrescriptionSchema = z.object({
+  body: z.object({
+    patientId: objectIdSchema,
+    lines: z
+      .array(z.object({ id: z.string().optional(), medicineId: objectIdSchema }))
+      .min(1)
+      .max(30),
+  }),
+  query: empty,
+  params: empty,
+});
+
+export const createPrescriptionSchema = z.object({
+  body: z.object({
+    patientId: objectIdSchema,
+    consultationId: objectIdSchema.optional(),
+    admissionId: objectIdSchema.optional(),
+    lines: z.array(lineSchema).min(1, "Add at least one medicine").max(30),
+    notes: z.string().trim().max(1000).optional(),
+    urgency: z.enum(["routine", "urgent", "stat"]).optional(),
+  }),
+  query: empty,
+  params: empty,
+});
+
+export const listPrescriptionsSchema = z.object({
+  query: z.object({
+    page: pageSchema,
+    limit: limitSchema,
+    patientId: objectIdSchema.optional(),
+    doctorId: objectIdSchema.optional(),
+    status: z
+      .enum(["created", "pending_dispensing", "partially_dispensed", "dispensed", "cancelled"])
+      .optional(),
+    urgency: z.enum(["routine", "urgent", "stat"]).optional(),
+  }),
+  body: empty,
+  params: empty,
+});
+
+export const cancelPrescriptionSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({ reason: z.string().trim().max(300).optional() }),
+  query: empty,
+});
+
+export const prescriptionIdParamSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  query: empty,
+  body: empty,
+});
+
+// ---- Formulary --------------------------------------------------------------
+
+export const listMedicinesSchema = z.object({
+  query: z.object({
+    page: pageSchema,
+    limit: limitSchema,
+    search: z.string().trim().max(80).optional(),
+    schedule: z.enum(["", "H", "H1", "X", "G"]).optional(),
+  }),
+  body: empty,
+  params: empty,
+});
+
+export const createMedicineSchema = z.object({
+  body: z.object({
+    name: z.string().trim().min(1).max(120),
+    genericName: z.string().trim().max(160).optional(),
+    /**
+     * The load-bearing field. A combination drug that lists only one of its
+     * ingredients passes an allergy check it should have failed, so this is
+     * required rather than optional.
+     */
+    ingredients: z.array(z.string().trim().min(1).max(80)).min(1).max(10),
+    allergyGroups: z.array(z.string().trim().max(40)).max(10).optional(),
+    form: z
+      .enum([
+        "tablet", "capsule", "syrup", "suspension", "injection", "infusion",
+        "cream", "ointment", "drops", "inhaler", "patch", "sachet", "other",
+      ])
+      .optional(),
+    strength: z.string().trim().max(60).optional(),
+    route: z
+      .enum(["oral", "iv", "im", "sc", "topical", "inhaled", "rectal", "ophthalmic", "otic", "nasal", "other"])
+      .optional(),
+    drugClass: z.string().trim().max(80).optional(),
+    atcCode: z.string().trim().max(20).optional(),
+    schedule: z.enum(["", "H", "H1", "X", "G"]).optional(),
+    isNarcotic: z.boolean().optional(),
+    defaultDose: z.string().trim().max(60).optional(),
+    defaultFrequency: z.string().trim().max(60).optional(),
+    defaultDurationDays: z.coerce.number().int().min(1).max(365).nullable().optional(),
+    cautionNote: z.string().trim().max(300).optional(),
+  }),
+  query: empty,
+  params: empty,
+});

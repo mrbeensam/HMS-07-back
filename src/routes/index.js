@@ -10,6 +10,9 @@ import wardRoutes from "../modules/ward/ward.routes.js";
 import userRoutes from "../modules/user/user.routes.js";
 import patientRoutes from "../modules/patient/patient.routes.js";
 import appointmentRoutes from "../modules/appointment/appointment.routes.js";
+import consultationRoutes from "../modules/consultation/consultation.routes.js";
+import prescriptionRoutes from "../modules/prescription/prescription.routes.js";
+import recordRoutes from "../modules/record/record.routes.js";
 import auditRoutes from "../modules/audit/audit.routes.js";
 
 /**
@@ -47,6 +50,9 @@ gated.use("/beds", wardRoutes);
 gated.use("/users", userRoutes);
 gated.use("/patients", patientRoutes);
 gated.use("/appointments", appointmentRoutes);
+gated.use("/consultations", consultationRoutes);
+gated.use("/prescriptions", prescriptionRoutes);
+gated.use("/records", recordRoutes);
 gated.use("/audit", auditRoutes);
 
 router.use(gated);
