@@ -8,6 +8,8 @@ import hospitalRoutes from "../modules/hospital/hospital.routes.js";
 import departmentRoutes from "../modules/department/department.routes.js";
 import wardRoutes from "../modules/ward/ward.routes.js";
 import userRoutes from "../modules/user/user.routes.js";
+import patientRoutes from "../modules/patient/patient.routes.js";
+import appointmentRoutes from "../modules/appointment/appointment.routes.js";
 import auditRoutes from "../modules/audit/audit.routes.js";
 
 /**
@@ -43,6 +45,8 @@ gated.use("/hospital", hospitalRoutes);
 gated.use("/departments", departmentRoutes);
 gated.use("/beds", wardRoutes);
 gated.use("/users", userRoutes);
+gated.use("/patients", patientRoutes);
+gated.use("/appointments", appointmentRoutes);
 gated.use("/audit", auditRoutes);
 
 router.use(gated);
