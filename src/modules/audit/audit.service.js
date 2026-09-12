@@ -171,6 +171,22 @@ export const AUDIT = Object.freeze({
   BED_UPDATE: "bed.update",
   BED_STATUS_CHANGE: "bed.status.change",
 
+  // Inpatient
+  ADMISSION_ADMIT: "admission.admit",
+  ADMISSION_TRANSFER: "admission.transfer",
+  ADMISSION_DISCHARGE: "admission.discharge",
+  ADMISSION_NURSE_ASSIGN: "admission.nurse.assign",
+  ADMISSION_NEWS2_SCALE: "admission.news2.scale",
+
+  // Nursing
+  VITALS_RECORD: "nursing.vitals.record",
+  NURSING_NOTE: "nursing.note",
+  MEDICATION_ADMINISTER: "nursing.medication.administer",
+  MEDICATION_OMITTED: "nursing.medication.omitted",
+  HANDOVER_SUBMIT: "nursing.handover.submit",
+  ESCALATION_RAISED: "nursing.escalation.raised",
+  ESCALATION_ACKNOWLEDGED: "nursing.escalation.acknowledged",
+
   // Clinical record — the entries an auditor reads first
   RECORD_VIEW: "record.view",
   RECORD_BREAK_GLASS: "record.breakglass",

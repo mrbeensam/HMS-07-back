@@ -4,26 +4,10 @@ import {
   limitSchema,
   objectIdSchema,
   clientOpIdSchema,
+  calendarDateSchema,
+  wallTimeSchema as timeSchema,
   empty,
 } from "../../utils/validationPrimitives.js";
-
-const timeSchema = z
-  .string()
-  .trim()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time as HH:mm");
-
-/**
- * A calendar date in the hospital's own timezone, as "YYYY-MM-DD".
- *
- * Deliberately NOT `z.coerce.date()`. Coercing "2026-09-15" produces UTC
- * midnight, which in any western zone is the previous day — so a clinic booked
- * for Tuesday would be looked up against Monday's roster. A date here is a
- * calendar fact and stays a string until the hospital's timezone is known.
- */
-const calendarDateSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date as YYYY-MM-DD");
 
 const STATUSES = [
   "scheduled",

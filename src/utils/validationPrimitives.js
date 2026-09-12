@@ -90,5 +90,24 @@ export const bloodGroupSchema = z.enum([
 
 export const genderSchema = z.enum(["male", "female", "other"]);
 
+/**
+ * A calendar date in the hospital's own timezone, as "YYYY-MM-DD".
+ *
+ * Deliberately NOT `z.coerce.date()`. Coercing "2026-09-15" produces UTC
+ * midnight, which in any western zone is the previous day — so a clinic booked
+ * for Tuesday would be looked up against Monday's roster. A date here is a
+ * calendar fact and stays a string until the hospital's timezone is known.
+ */
+export const calendarDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date as YYYY-MM-DD");
+
+/** A wall-clock time on the ward or in clinic, as "HH:mm". Same reasoning. */
+export const wallTimeSchema = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time as HH:mm");
+
 /** An empty object, for the two of body/params/query a route does not use. */
 export const empty = z.object({});

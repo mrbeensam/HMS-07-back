@@ -74,7 +74,7 @@ function projectConsultation(c, level) {
     id: String(c._id),
     consultationNumber: c.consultationNumber,
     type: c.type,
-    date: c.createdAt,
+    createdAt: c.createdAt,
     doctor: c.doctorId
       ? {
           id: String(c.doctorId._id ?? c.doctorId),
@@ -156,12 +156,18 @@ function projectPrescription(p) {
   return {
     id: String(p._id),
     prescriptionNumber: p.prescriptionNumber,
-    date: p.createdAt,
+    createdAt: p.createdAt,
     status: p.status,
     urgency: p.urgency,
+    // Shaped like every other doctor reference in the API. It was a bare
+    // string here and an object everywhere else, which meant one consumer had
+    // to special-case the record.
     doctor: p.doctorId?.firstName
-      ? `${p.doctorId.firstName} ${p.doctorId.lastName || ""}`.trim()
-      : "",
+      ? {
+          id: String(p.doctorId._id),
+          fullName: `${p.doctorId.firstName} ${p.doctorId.lastName || ""}`.trim(),
+        }
+      : { id: String(p.doctorId ?? ""), fullName: "" },
     notes: p.notes || "",
     lines: (p.lines || []).map((l) => ({
       id: String(l._id),
