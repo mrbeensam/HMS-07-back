@@ -66,6 +66,28 @@ export async function startHarness() {
   return { api, baseUrl, server, mongoose, uri, stop };
 }
 
+/**
+ * Waits for `check` to return a truthy value.
+ *
+ * Audit writes are deliberately fire-and-forget — a clinical action must not
+ * fail because a log insert was slow — so a test asserting immediately after
+ * the action is racing the write. Polling asserts what the design actually
+ * promises: the entry lands shortly, not synchronously. A fixed sleep would
+ * either be flaky or slow; this is neither.
+ */
+export async function eventually(check, { timeoutMs = 3000, everyMs = 50 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  for (;;) {
+    last = await check();
+    if (last) return last;
+    if (Date.now() > deadline) {
+      throw new Error(`Condition did not become true within ${timeoutMs}ms`);
+    }
+    await new Promise((r) => setTimeout(r, everyMs));
+  }
+}
+
 /** Asserts a response status, printing the body when it does not match. */
 export function ok(res, expected = 200) {
   if (res.status !== expected) {

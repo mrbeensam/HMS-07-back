@@ -1,0 +1,177 @@
+import { AuditLogModel } from "./audit.model.js";
+import { logger } from "../../config/logger.js";
+import {
+  runPagedQuery,
+  requireHospital,
+} from "../common/shared-crud/resourceRepositoryHelpers.js";
+
+class AuditService {
+  /**
+   * Write an entry.
+   *
+   * Fire and forget: callers do not await it and it never throws. That is a
+   * deliberate trade. If the audit write fails, the clinical action it was
+   * describing has already happened — refusing to complete a discharge because
+   * a log insert timed out would be choosing bookkeeping over patient care.
+   * A failed write is logged loudly instead, so the gap is visible in ops.
+   *
+   * The inverse trade would be right for a bank. It is not right for a ward.
+   */
+  record(req, entry) {
+    const doc = {
+      hospitalId: entry.hospitalId || req?.user?.hospitalId,
+      userId: req?.user?.id || null,
+      userName: req?.user?.name || "",
+      userRole: req?.user?.role || "",
+      employeeId: req?.user?.employeeId || "",
+      action: entry.action,
+      entityType: entry.entityType || "",
+      entityId: entry.entityId || null,
+      patientId: entry.patientId || null,
+      description: entry.description || "",
+      outcome: entry.outcome || "success",
+      breakGlass: Boolean(entry.breakGlass),
+      reason: entry.reason || "",
+      requestId: req?.id || "",
+      ip: req?.clientIp || "",
+      userAgent: req?.headers?.["user-agent"] || "",
+      metadata: entry.metadata || null,
+    };
+
+    if (!doc.hospitalId || !doc.action) {
+      logger.warn({ entry }, "Audit entry dropped — missing hospitalId or action");
+      return;
+    }
+
+    AuditLogModel.create(doc).catch((err) => {
+      // Loud, because a silent gap in the audit trail is worse than a noisy one.
+      logger.error({ err, action: doc.action }, "AUDIT WRITE FAILED");
+    });
+  }
+
+  /**
+   * Records an attempt that was refused.
+   *
+   * A denied access is often more interesting than a granted one — it is what a
+   * probe looks like — so refusals are recorded rather than only rejected.
+   */
+  recordDenied(req, entry) {
+    this.record(req, { ...entry, outcome: "denied" });
+  }
+
+  /**
+   * An entry for something that happened before a user existed on the request,
+   * such as a failed login. `actor` stands in for `req.user`.
+   */
+  recordAnonymous(req, { hospitalId, actor, ...entry }) {
+    this.record(
+      {
+        id: req?.id,
+        clientIp: req?.clientIp,
+        headers: req?.headers,
+        user: actor || null,
+      },
+      { ...entry, hospitalId },
+    );
+  }
+
+  async list({
+    hospitalId,
+    page,
+    limit,
+    userId,
+    patientId,
+    action,
+    entityType,
+    outcome,
+    breakGlass,
+    from,
+    to,
+  }) {
+    requireHospital(hospitalId, "auditService.list");
+    const query = { hospitalId };
+    if (userId) query.userId = userId;
+    if (patientId) query.patientId = patientId;
+    if (action) query.action = new RegExp(`^${action}`);
+    if (entityType) query.entityType = entityType;
+    if (outcome) query.outcome = outcome;
+    if (typeof breakGlass === "boolean") query.breakGlass = breakGlass;
+    if (from || to) {
+      query.createdAt = {};
+      if (from) query.createdAt.$gte = from;
+      if (to) query.createdAt.$lte = to;
+    }
+
+    return await runPagedQuery({
+      model: AuditLogModel,
+      query,
+      page,
+      limit,
+      sortBy: "createdAt",
+      sortDir: "desc",
+      lean: true,
+    });
+  }
+
+  /** Everyone who has touched one patient's record. */
+  async forPatient({ hospitalId, patientId, page, limit }) {
+    requireHospital(hospitalId, "auditService.forPatient");
+    return await runPagedQuery({
+      model: AuditLogModel,
+      query: { hospitalId, patientId },
+      page,
+      limit,
+      sortBy: "createdAt",
+      sortDir: "desc",
+      lean: true,
+    });
+  }
+}
+
+export const auditService = new AuditService();
+
+/**
+ * Canonical action verbs.
+ *
+ * A constant rather than free strings so the audit trail stays queryable. Once
+ * three modules have each invented their own spelling of "record viewed",
+ * filtering by action stops working and nobody notices until an auditor asks.
+ */
+export const AUDIT = Object.freeze({
+  // Access
+  LOGIN: "auth.login",
+  LOGIN_FAILED: "auth.login.failed",
+  LOGOUT: "auth.logout",
+  REFRESH: "auth.refresh",
+  PASSWORD_CHANGED: "auth.password.changed",
+  PASSWORD_RESET_REQUESTED: "auth.password.reset.requested",
+  PASSWORD_RESET_COMPLETED: "auth.password.reset.completed",
+  ACCOUNT_LOCKED: "auth.account.locked",
+  PERMISSION_DENIED: "auth.permission.denied",
+
+  // Users
+  USER_CREATE: "user.create",
+  USER_UPDATE: "user.update",
+  USER_ACTIVATE: "user.activate",
+  USER_DEACTIVATE: "user.deactivate",
+  USER_ROLE_CHANGE: "user.role.change",
+  USER_PERMISSIONS_CHANGE: "user.permissions.change",
+  USER_CREDENTIAL_RESET: "user.credential.reset",
+
+  // Configuration
+  HOSPITAL_UPDATE: "hospital.update",
+  DEPARTMENT_CREATE: "department.create",
+  DEPARTMENT_UPDATE: "department.update",
+  DEPARTMENT_REMOVE: "department.remove",
+  WARD_CREATE: "ward.create",
+  WARD_UPDATE: "ward.update",
+  ROOM_CREATE: "room.create",
+  ROOM_UPDATE: "room.update",
+  BED_CREATE: "bed.create",
+  BED_UPDATE: "bed.update",
+  BED_STATUS_CHANGE: "bed.status.change",
+
+  // Clinical record — the entries an auditor reads first
+  RECORD_VIEW: "record.view",
+  RECORD_BREAK_GLASS: "record.breakglass",
+});

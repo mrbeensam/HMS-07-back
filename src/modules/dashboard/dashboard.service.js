@@ -1,0 +1,81 @@
+import { UserModel } from "../user/user.model.js";
+import { BedModel } from "../ward/ward.model.js";
+import { DepartmentModel } from "../department/department.model.js";
+import { userHasPermission, PERMISSIONS } from "../../config/roles.js";
+import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
+
+/**
+ * The dashboard is assembled from what the user may see, not filtered afterwards.
+ *
+ * AC-02: after login the dashboard is built from the role. Building it by
+ * gathering every figure and then hiding some would mean the numbers a
+ * receptionist must never see had already been computed and sent — the tile
+ * would be absent from the screen and present in the response body.
+ *
+ * So each tile is behind its own permission check, and a user without the
+ * permission costs no query at all.
+ */
+class DashboardService {
+  async summary(user) {
+    const hospitalId = user.hospitalId;
+    requireHospital(hospitalId, "dashboardService.summary");
+
+    const tiles = {};
+    const jobs = [];
+
+    if (userHasPermission(user, PERMISSIONS.BEDS_VIEW)) {
+      jobs.push(
+        (async () => {
+          const [available, occupied, total] = await Promise.all([
+            BedModel.countDocuments({ hospitalId, isDeleted: false, isActive: true, status: "available" }),
+            BedModel.countDocuments({ hospitalId, isDeleted: false, isActive: true, status: "occupied" }),
+            BedModel.countDocuments({ hospitalId, isDeleted: false, isActive: true }),
+          ]);
+          tiles.beds = {
+            available,
+            occupied,
+            total,
+            occupancyPercent: total ? Math.round((occupied / total) * 100) : 0,
+          };
+        })(),
+      );
+    }
+
+    if (userHasPermission(user, PERMISSIONS.MANAGE_USERS)) {
+      jobs.push(
+        (async () => {
+          const [active, inactive] = await Promise.all([
+            UserModel.countDocuments({ hospitalId, isDeleted: false, isActive: true }),
+            UserModel.countDocuments({ hospitalId, isDeleted: false, isActive: false }),
+          ]);
+          tiles.staff = { active, inactive, total: active + inactive };
+        })(),
+      );
+    }
+
+    if (userHasPermission(user, PERMISSIONS.HOSPITAL_CONFIG)) {
+      jobs.push(
+        (async () => {
+          tiles.departments = await DepartmentModel.countDocuments({
+            hospitalId,
+            isDeleted: false,
+            isActive: true,
+          });
+        })(),
+      );
+    }
+
+    await Promise.all(jobs);
+
+    return {
+      role: user.role,
+      tiles,
+      // Modules landing in later phases. Named so the client can render the
+      // tile in a "coming" state rather than silently showing a shorter
+      // dashboard that looks like a permissions problem.
+      pending: ["patients", "appointments", "opd", "lab", "pharmacy", "billing"],
+    };
+  }
+}
+
+export const dashboardService = new DashboardService();

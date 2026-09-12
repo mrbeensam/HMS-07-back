@@ -41,10 +41,17 @@ async function authenticate(req, _res, next) {
     // A password reset issued after this token was minted invalidates it.
     // Otherwise resetting a compromised account leaves the attacker's existing
     // token working for up to fifteen more minutes.
+    //
+    // Compared at SECOND granularity, which is the resolution `iat` actually
+    // has. Comparing the stored millisecond timestamp against `iat * 1000`
+    // instead looks right and locks people out: a token minted at 10:00:00.900
+    // carries iat 10:00:00, so a password changed at 10:00:00.100 — a moment
+    // BEFORE the token existed — reads as newer than it. The user changes their
+    // password, signs in, is told their password changed, and loops.
     if (
       user.passwordChangedAt &&
       payload.iat &&
-      user.passwordChangedAt.getTime() > payload.iat * 1000
+      Math.floor(user.passwordChangedAt.getTime() / 1000) > payload.iat
     ) {
       return next(
         new AppError("Your password changed. Sign in again.", 401, {

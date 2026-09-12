@@ -27,10 +27,25 @@ test("the v1 namespace answers", async () => {
 
 test("an unknown route returns the error envelope, not an HTML page", async () => {
   const res = await h.api("GET", "/api/v1/does-not-exist");
-  assert.equal(res.status, 404);
   assert.equal(res.body.success, false);
-  assert.equal(res.body.error.code, "NOT_FOUND");
+  assert.ok(typeof res.body.error.code === "string");
   assert.ok(typeof res.body.error.message === "string");
+});
+
+// The tenant gate sits on the whole /api/v1 namespace, so an anonymous caller
+// is stopped before the router can tell them whether a path exists. That is
+// deliberate: a 404 here would let anyone map the API surface, including the
+// routes that are only present in some deployments. An authenticated caller
+// passes the gate and gets a real 404 — covered in access.int.test.js.
+test("an unknown route does not reveal itself to an anonymous caller", async () => {
+  const res = await h.api("GET", "/api/v1/does-not-exist");
+  assert.equal(res.status, 401);
+});
+
+test("an unknown route outside the gated namespace still 404s plainly", async () => {
+  const res = await h.api("GET", "/nope");
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error.code, "NOT_FOUND");
 });
 
 test("malformed JSON is the caller's fault, not a 500", async () => {

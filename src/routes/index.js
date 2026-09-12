@@ -1,19 +1,50 @@
 import express from "express";
 
+import { authenticate, requirePasswordChanged, requireActiveHospital } from "../middlewares/auth.js";
+
+import authRoutes from "../modules/auth/auth.routes.js";
+import dashboardRoutes from "../modules/dashboard/dashboard.routes.js";
+import hospitalRoutes from "../modules/hospital/hospital.routes.js";
+import departmentRoutes from "../modules/department/department.routes.js";
+import wardRoutes from "../modules/ward/ward.routes.js";
+import userRoutes from "../modules/user/user.routes.js";
+import auditRoutes from "../modules/audit/audit.routes.js";
+
 /**
  * Single router aggregator, mounted at /api/v1.
  *
- * Feature routers are added here as each phase lands. Mount order matters in
- * one place only: `/admin` is the platform control plane and is mounted first
- * so its own guard runs before anything tenant-scoped can claim the path.
+ * Two things about the order below matter:
+ *
+ *  - `/auth` is mounted BEFORE the tenant gate. It has to be reachable by
+ *    someone who is not signed in yet, and `/auth/change-password` has to be
+ *    reachable by someone holding a temporary credential who is blocked from
+ *    everything else until they replace it.
+ *
+ *  - Everything after the gate runs `requireActiveHospital` and
+ *    `requirePasswordChanged` before its own permission check. Both are applied
+ *    here, once, rather than per module — a gate a module can forget to apply
+ *    is a gate that will eventually be forgotten.
  */
 const router = express.Router();
 
 router.get("/", (_req, res) => {
-  res.json({
-    success: true,
-    data: { name: "HMS API", version: "v1" },
-  });
+  res.json({ success: true, data: { name: "HMS API", version: "v1" } });
 });
+
+// ---- Open / partially open --------------------------------------------------
+router.use("/auth", authRoutes);
+
+// ---- The tenant gate --------------------------------------------------------
+const gated = express.Router();
+gated.use(authenticate, requireActiveHospital, requirePasswordChanged);
+
+gated.use("/dashboard", dashboardRoutes);
+gated.use("/hospital", hospitalRoutes);
+gated.use("/departments", departmentRoutes);
+gated.use("/beds", wardRoutes);
+gated.use("/users", userRoutes);
+gated.use("/audit", auditRoutes);
+
+router.use(gated);
 
 export default router;
