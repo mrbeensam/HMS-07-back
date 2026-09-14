@@ -11,6 +11,8 @@ import { PrescriptionModel } from "../prescription/prescription.model.js";
 import { hospitalTimezone } from "../roster/roster.service.js";
 import { toInstant, todayIn, toWallTime } from "../../utils/hospitalTime.js";
 import { AppError } from "../../utils/AppError.js";
+import { isDuplicateClientOp } from "../common/clientOp.js";
+import { resolveTakenAt, lateMinutes, lateSyncNote, LATE_SYNC_MINUTES } from "./offlineWrites.js";
 import {
   runPagedQuery,
   requireHospital,
@@ -54,6 +56,14 @@ class NursingService {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "nursingService.recordObservation");
 
+    // A replay of a set this server already has — the device lost the
+    // response, not the observation. Answered from the stored record, before
+    // anything below can score or escalate it a second time.
+    if (data.clientOpId) {
+      const existing = await this.#existingOp(ObservationModel, actor, data.clientOpId);
+      if (existing) return this.#replayedObservation(existing);
+    }
+
     const admission = data.admissionId
       ? await AdmissionModel.findOne({
           _id: data.admissionId,
@@ -90,14 +100,22 @@ class NursingService {
       useScale2,
     });
 
+    // When the set was TAKEN. Usually now; for a set charted offline, the time
+    // on the device when the nurse saved it.
+    const now = new Date();
+    const takenAt = resolveTakenAt(data.takenAt, now, admission?.admittedAt);
+
     // The previous COMPLETE score on this admission — a trend against a partial
-    // set is not a trend.
+    // set is not a trend. "Previous" means taken before this one: a set synced
+    // late must be compared with what came before it, not with a reading taken
+    // after it that happened to arrive first.
     const previous = admission
       ? await ObservationModel.findOne({
           hospitalId,
           admissionId: admission._id,
           news2Complete: true,
           isDeleted: false,
+          recordedAt: { $lt: takenAt },
         }).sort({ recordedAt: -1 })
       : null;
 
@@ -105,10 +123,14 @@ class NursingService {
       ? compareToPrevious(score, { complete: true, total: previous.news2Total })
       : null;
 
-    const escalation = decideEscalation({ score, trend, nurseConcern: data.clinicalConcern });
-    const now = new Date();
+    const decided = decideEscalation({ score, trend, nurseConcern: data.clinicalConcern });
+    const late = lateMinutes(takenAt, now);
+    const escalation =
+      decided.required && late >= LATE_SYNC_MINUTES
+        ? { ...decided, reason: `${lateSyncNote(late)} ${decided.reason}` }
+        : decided;
 
-    const observation = await ObservationModel.create({
+    const observation = await this.#createOnce(ObservationModel, {
       hospitalId,
       patientId,
       admissionId: admission?._id || null,
@@ -143,11 +165,15 @@ class NursingService {
       escalationReason: escalation.reason,
       escalatedAt: escalation.required ? now : null,
 
-      recordedAt: now,
+      recordedAt: takenAt,
       recordedBy: actor.id,
       recordedByName: actor.name,
       source: admission ? "ward" : data.source || "opd",
+      clientOpId: data.clientOpId || null,
     });
+    // Two copies of the same queued set raced past the check above; the index
+    // kept one, and this is it.
+    if (observation.$locals.replayed) return this.#replayedObservation(observation);
 
     /**
      * Denormalise onto the admission so the ward board is one query.
@@ -155,18 +181,61 @@ class NursingService {
      * Only for a COMPLETE score. Writing a partial total here would put a
      * reassuring "2" on the board for a patient whose respiratory rate nobody
      * managed to count.
+     *
+     * And only when this set is the newest. A set charted offline at 03:10 and
+     * synced at 03:50 must not replace a 03:40 score already on the board.
      */
-    if (admission && score.complete) {
+    const newest = !admission?.latestObservationAt || takenAt >= admission.latestObservationAt;
+    if (admission && newest && score.complete) {
       admission.latestNews2Score = score.total;
       admission.latestNews2Band = score.band.key;
-      admission.latestObservationAt = now;
+      admission.latestObservationAt = takenAt;
       await admission.save();
-    } else if (admission) {
-      admission.latestObservationAt = now;
+    } else if (admission && newest) {
+      admission.latestObservationAt = takenAt;
       await admission.save();
     }
 
     return { observation, score, trend, escalation };
+  }
+
+  /**
+   * The write this device already made, if any.
+   *
+   * An operation id belongs to the person who charted it. The same id from a
+   * different user is not a replay — it is a collision or a forgery — and is
+   * refused rather than answered with someone else's observation.
+   */
+  async #existingOp(model, actor, clientOpId) {
+    const existing = await model.findOne({ hospitalId: actor.hospitalId, clientOpId });
+    if (existing && String(existing.recordedBy) !== String(actor.id)) {
+      throw new AppError("This operation id belongs to another user's entry.", 409, { code: "CLIENT_OP_CONFLICT" });
+    }
+    return existing;
+  }
+
+  /** Create, or return the copy a concurrent replay already stored. */
+  async #createOnce(model, doc) {
+    try {
+      return await model.create(doc);
+    } catch (err) {
+      if (doc.clientOpId && isDuplicateClientOp(err)) {
+        const existing = await model.findOne({ hospitalId: doc.hospitalId, clientOpId: doc.clientOpId });
+        if (existing) {
+          existing.$locals.replayed = true;
+          return existing;
+        }
+      }
+      throw err;
+    }
+  }
+
+  #replayedObservation(observation) {
+    return {
+      observation,
+      escalation: { required: observation.escalationRequired, reason: observation.escalationReason },
+      replayed: true,
+    };
   }
 
   /** NU-03: the ward's outstanding escalations. */
@@ -256,6 +325,11 @@ class NursingService {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "nursingService.addNote");
 
+    if (data.clientOpId) {
+      const existing = await this.#existingOp(NursingNoteModel, actor, data.clientOpId);
+      if (existing) return { note: existing, replayed: true };
+    }
+
     const admission = await AdmissionModel.findOne({
       _id: data.admissionId,
       hospitalId,
@@ -264,21 +338,25 @@ class NursingService {
     if (!admission) throw new AppError("Admission not found", 404);
 
     const tz = await hospitalTimezone(hospitalId);
-    const now = new Date();
+    const takenAt = resolveTakenAt(data.takenAt, new Date(), admission.admittedAt);
 
-    return await NursingNoteModel.create({
+    const note = await this.#createOnce(NursingNoteModel, {
       hospitalId,
       admissionId: admission._id,
       patientId: admission.patientId,
       category: data.category || "general",
       note: data.note.trim(),
       correctsNoteId: data.correctsNoteId || null,
-      shift: shiftFor(toWallTime(now, tz)),
-      recordedAt: now,
+      // The shift the note was written in, not the one it synced in: a night
+      // note arriving after 07:00 still belongs to the night.
+      shift: shiftFor(toWallTime(takenAt, tz)),
+      recordedAt: takenAt,
       recordedBy: actor.id,
       recordedByName: actor.name,
       recordedByRole: actor.role,
+      clientOpId: data.clientOpId || null,
     });
+    return { note, replayed: Boolean(note.$locals.replayed) };
   }
 
   async notesFor({ hospitalId, admissionId, page, limit }) {

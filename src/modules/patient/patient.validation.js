@@ -195,3 +195,14 @@ export const byPatientIdSchema = z.object({
   query: empty,
   body: empty,
 });
+
+/**
+ * Only a length bound here. What the code MEANS — bare identifier or versioned
+ * payload, and which version — is `parseScanCode`'s job, so the refusal can say
+ * "not a code from this system" instead of listing a regex failure.
+ */
+export const scanCodeSchema = z.object({
+  params: z.object({ code: z.string().min(1).max(80) }),
+  query: empty,
+  body: empty,
+});

@@ -12,6 +12,7 @@ import {
   listPatientsSchema,
   patientIdParamSchema,
   byPatientIdSchema,
+  scanCodeSchema,
 } from "./patient.validation.js";
 
 const router = express.Router();
@@ -40,6 +41,25 @@ router.get(
   VIEW,
   validateRequest(byPatientIdSchema),
   patientController.getByPatientId,
+);
+// Everyone who handles a patient or their sample at the point of care: the
+// desk, the ward, the consulting room, the bench and the dispensary. What a
+// scan returns is the identity band, which each of these already receives on
+// their own screens. Not billing, deliberately — it holds patients.view to find
+// a patient for a bill, and the band's allergy strip is kept off every billing
+// screen (CLINICAL_SAFETY §20).
+router.get(
+  "/scan/:code",
+  requirePermission(
+    PERMISSIONS.PATIENTS_MANAGE,
+    PERMISSIONS.VITALS_RECORD,
+    PERMISSIONS.CONSULTATION_MANAGE,
+    PERMISSIONS.RECORD_VIEW,
+    PERMISSIONS.LAB_QUEUE_VIEW,
+    PERMISSIONS.PHARMACY_DISPENSE,
+  ),
+  validateRequest(scanCodeSchema),
+  patientController.scan,
 );
 
 router.get("/", VIEW, validateRequest(listPatientsSchema), patientController.list);

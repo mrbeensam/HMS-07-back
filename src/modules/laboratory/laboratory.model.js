@@ -317,6 +317,9 @@ LabOrderSchema.index({ hospitalId: 1, patientId: 1, testCode: 1, reportedAt: -1 
 LabOrderSchema.index({ hospitalId: 1, "critical.status": 1, "critical.lastEscalatedAt": 1 });
 // A doctor's own results.
 LabOrderSchema.index({ hospitalId: 1, doctorId: 1, status: 1, reportedAt: -1 });
+// A tube label scanned at the bench or the bedside. Partial: most orders have
+// no sample yet, and an index full of empty strings would help nobody.
+LabOrderSchema.index({ hospitalId: 1, sampleId: 1 }, { partialFilterExpression: { sampleId: { $gt: "" } } });
 
 /**
  * Defence in depth for section 7.3.

@@ -5,8 +5,18 @@ import {
   objectIdSchema,
   calendarDateSchema,
   wallTimeSchema,
+  clientOpIdSchema,
   empty,
 } from "../../utils/validationPrimitives.js";
+
+/**
+ * The two fields a write charted offline carries. Both optional: an online
+ * write sends neither and is filed at the server's time. See offlineWrites.js.
+ */
+const offlineFields = {
+  clientOpId: clientOpIdSchema,
+  takenAt: z.coerce.date().optional(),
+};
 
 /**
  * Ranges are PHYSIOLOGICAL LIMITS, not normal ranges.
@@ -49,6 +59,7 @@ export const recordObservationSchema = z.object({
        */
       clinicalConcern: z.string().trim().max(500).optional(),
       ...observationFields,
+      ...offlineFields,
     })
     .refine((b) => b.admissionId || b.patientId, {
       message: "An admission or a patient is required",
@@ -93,6 +104,7 @@ export const addNoteSchema = z.object({
       .optional(),
     note: z.string().trim().min(3, "Write the note").max(5000),
     correctsNoteId: objectIdSchema.optional(),
+    ...offlineFields,
   }),
   query: empty,
   params: empty,

@@ -1,4 +1,5 @@
 import { RISK_BANDS } from "./news2.js";
+import { lateMinutes } from "./offlineWrites.js";
 import { toPatientBannerDto } from "../patient/patient.dto.js";
 
 /**
@@ -17,6 +18,9 @@ export function toObservationDto(o) {
     admissionId: o.admissionId ? String(o.admissionId._id || o.admissionId) : null,
     recordedAt: o.recordedAt,
     recordedBy: o.recordedByName || "",
+    // Minutes between charting and the server receiving it. Non-zero only for
+    // sets charted offline; the chart says so rather than passing them off as live.
+    syncedLateMinutes: o.clientOpId ? lateMinutes(o.recordedAt, o.createdAt) : 0,
 
     vitals: {
       respiratoryRate: o.respiratoryRate,
@@ -104,6 +108,7 @@ export function toNursingNoteDto(n) {
     recordedAt: n.recordedAt,
     recordedBy: n.recordedByName || "",
     recordedByRole: n.recordedByRole || "",
+    syncedLateMinutes: n.clientOpId ? lateMinutes(n.recordedAt, n.createdAt) : 0,
   };
 }
 

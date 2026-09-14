@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
+import { clientOpField, clientOpIndex } from "../common/clientOp.js";
 
 const tenant = {
   type: mongoose.Schema.Types.ObjectId,
@@ -95,6 +96,9 @@ const ObservationSchema = new mongoose.Schema(
     recordedByName: { type: String, default: "" },
     source: { type: String, enum: ["ward", "opd", "emergency", "theatre"], default: "ward" },
 
+    // Set when the set was charted on a device and may be replayed; see offlineWrites.js.
+    ...clientOpField,
+
     ...softDeleteFields,
   },
   { timestamps: true },
@@ -105,6 +109,8 @@ ObservationSchema.index({ hospitalId: 1, admissionId: 1, recordedAt: -1 });
 ObservationSchema.index({ hospitalId: 1, patientId: 1, recordedAt: -1 });
 // The escalation board: who is waiting for a review.
 ObservationSchema.index({ hospitalId: 1, escalationRequired: 1, acknowledgedAt: 1 });
+// A queued set replayed after a lost response is one observation, not two.
+ObservationSchema.index(...clientOpIndex);
 
 /**
  * A nursing note.
@@ -148,12 +154,14 @@ const NursingNoteSchema = new mongoose.Schema(
     recordedByName: { type: String, default: "" },
     recordedByRole: { type: String, default: "" },
 
+    ...clientOpField,
     ...softDeleteFields,
   },
   { timestamps: true },
 );
 
 NursingNoteSchema.index({ hospitalId: 1, admissionId: 1, recordedAt: -1 });
+NursingNoteSchema.index(...clientOpIndex);
 
 /**
  * One administration of one prescribed dose — the MAR.

@@ -133,10 +133,11 @@ class DashboardService {
     return {
       role: user.role,
       tiles,
-      // Modules landing in later phases. Named so the client can render the
-      // tile in a "coming" state rather than silently showing a shorter
-      // dashboard that looks like a permissions problem.
-      pending: ["patients", "appointments", "opd"],
+      // Modules not yet built, which the app shows as "coming" rather than as a
+      // shorter dashboard that looks like a permissions problem. Every module in
+      // the specification has shipped; the field stays, empty, so an older app
+      // build still reads it — and it must not claim finished work is missing.
+      pending: [],
     };
   }
 }

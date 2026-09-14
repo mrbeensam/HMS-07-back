@@ -91,6 +91,68 @@ const patientController = {
   }),
 
   /**
+   * A wristband or tube label, scanned — phase 9's closing of the
+   * identification loop: the record follows the physical patient, not the
+   * clinician's memory of which tab was open.
+   *
+   * Returns the identity band, not the record. Opening the record is a second,
+   * separately audited request, so a scan that lands on the wrong screen has
+   * exposed a name and an allergy strip and nothing more.
+   *
+   * The order id goes only to someone who can open a laboratory order. Anyone
+   * else scanning a tube is taken to the patient, which is what they need.
+   */
+  scan: asyncHandler(async (req, res) => {
+    let result;
+    try {
+      result = await patientService.resolveScan(req.user.hospitalId, req.validated.params.code);
+    } catch (err) {
+      // A code that matches nothing is recorded too. A run of misses — or a
+      // band from another hospital — is exactly what a reviewer wants to find.
+      if (err?.code === "SCAN_NOT_FOUND") {
+        auditService.record(req, {
+          action: "patient.scan",
+          entityType: "Patient",
+          outcome: "failure",
+          description: "Scanned a code that matched no patient or specimen",
+          metadata: { code: String(req.validated.params.code).slice(0, 80) },
+        });
+      }
+      throw err;
+    }
+
+    const { patient, order, kind } = result;
+    const seesOrder =
+      kind === "specimen" &&
+      [
+        PERMISSIONS.LAB_QUEUE_VIEW,
+        PERMISSIONS.LAB_RESULTS_MANAGE,
+        PERMISSIONS.LAB_REQUEST_CREATE,
+        PERMISSIONS.RECORD_VIEW,
+      ].some((p) => userHasPermission(req.user, p));
+
+    auditService.record(req, {
+      action: "patient.scan",
+      entityType: kind === "specimen" ? "LabOrder" : "Patient",
+      entityId: kind === "specimen" ? order._id : patient._id,
+      patientId: patient._id,
+      description:
+        kind === "specimen"
+          ? `Scanned specimen ${result.id} (${order.orderNumber}) for ${patient.patientId}`
+          : `Scanned the wristband of ${patient.patientId}`,
+      metadata: { kind, code: result.id },
+    });
+
+    sendSuccess(res, {
+      data: {
+        kind,
+        patient: toPatientBannerDto(patient),
+        ...(seesOrder ? { orderId: String(order._id) } : {}),
+      },
+    });
+  }),
+
+  /**
    * The identity band.
    *
    * Its own endpoint because every clinical screen needs it and none of them

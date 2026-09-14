@@ -1,5 +1,7 @@
 import { PatientModel, describeAge } from "./patient.model.js";
 import { HospitalModel } from "../hospital/hospital.model.js";
+import { LabOrderModel } from "../laboratory/laboratory.model.js";
+import { parseScanCode, SCAN_REFUSAL_MESSAGES } from "./scanCode.js";
 import { nextSequence } from "../common/counter.model.js";
 import { findDuplicates, normalisePhone } from "./duplicateMatch.js";
 import { AppError } from "../../utils/AppError.js";
@@ -184,6 +186,54 @@ class PatientService {
     });
     if (!patient) throw new AppError("Patient not found", 404);
     return patient;
+  }
+
+  /**
+   * A wristband or specimen label, scanned.
+   *
+   * A bare code is looked up as BOTH a patient number and a sample number, and
+   * must match exactly one. Today the two formats cannot collide (`CGH-P000001`
+   * against `SMP-000001`), but if a hospital code ever made them collide the
+   * answer is a refusal asking for the 2D code — never whichever query happened
+   * to come back first.
+   *
+   * A specimen matches on the order's CURRENT sample number only. A rejected
+   * tube keeps its old label, and that label must not scan back to an order
+   * whose results will come from a different tube.
+   */
+  async resolveScan(hospitalId, raw) {
+    requireHospital(hospitalId, "patientService.resolveScan");
+
+    const parsed = parseScanCode(raw);
+    if (!parsed.ok) {
+      throw new AppError(SCAN_REFUSAL_MESSAGES[parsed.reason], 400, { code: "SCAN_MALFORMED" });
+    }
+
+    const [patient, order] = await Promise.all([
+      parsed.kind === "specimen"
+        ? null
+        : PatientModel.findOne({ hospitalId, patientId: parsed.id, isDeleted: false }),
+      parsed.kind === "patient"
+        ? null
+        : LabOrderModel.findOne({ hospitalId, sampleId: parsed.id, isDeleted: false }).populate("patientId"),
+    ]);
+
+    if (patient && order) {
+      throw new AppError("This code matches a patient and a specimen. Scan the square code instead.", 409, {
+        code: "SCAN_AMBIGUOUS",
+      });
+    }
+    if (patient) return { kind: "patient", id: parsed.id, patient };
+
+    // The populated patient is re-checked against the tenant rather than
+    // trusted because the order was: a reference is only as scoped as the
+    // write that created it.
+    const orderPatient = order?.patientId;
+    if (orderPatient && !orderPatient.isDeleted && String(orderPatient.hospitalId) === String(hospitalId)) {
+      return { kind: "specimen", id: parsed.id, patient: orderPatient, order };
+    }
+
+    throw new AppError("No patient matches this code", 404, { code: "SCAN_NOT_FOUND" });
   }
 
   async update(actor, id, patch) {

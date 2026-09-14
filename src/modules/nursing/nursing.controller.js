@@ -15,10 +15,17 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 const nursingController = {
   /** NU-02 / NU-03 */
   recordObservation: asyncHandler(async (req, res) => {
-    const { observation, escalation } = await nursingService.recordObservation(
+    const { observation, escalation, replayed } = await nursingService.recordObservation(
       req.user,
       req.validated.body,
     );
+
+    // Already recorded and audited the first time it arrived. A second audit
+    // entry would read as the patient being observed twice.
+    if (replayed) {
+      sendSuccess(res, { data: { ...toObservationDto(observation), replayed: true } });
+      return;
+    }
 
     auditService.record(req, {
       action: AUDIT.VITALS_RECORD,
@@ -84,7 +91,11 @@ const nursingController = {
   }),
 
   addNote: asyncHandler(async (req, res) => {
-    const note = await nursingService.addNote(req.user, req.validated.body);
+    const { note, replayed } = await nursingService.addNote(req.user, req.validated.body);
+    if (replayed) {
+      sendSuccess(res, { data: { ...toNursingNoteDto(note), replayed: true } });
+      return;
+    }
     auditService.record(req, {
       action: AUDIT.NURSING_NOTE,
       entityType: "NursingNote",
