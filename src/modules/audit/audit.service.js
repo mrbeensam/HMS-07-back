@@ -225,6 +225,20 @@ export const AUDIT = Object.freeze({
   PAYMENT_RECORD: "billing.payment.record",
   PAYMENT_VOID: "billing.payment.void",
 
+  // Emergency department
+  ED_REGISTER: "emergency.register",
+  ED_TRIAGE: "emergency.triage",
+  ED_TREATMENT: "emergency.treatment",
+  ED_DISPOSITION: "emergency.disposition",
+
+  // Reports
+  REPORT_RUN: "report.run",
+  REPORT_EXPORT: "report.export",
+
+  // Restricted records
+  PATIENT_RESTRICTION: "patient.access.restriction",
+  BREAK_GLASS_REVIEW: "record.breakglass.review",
+
   // Clinical record — the entries an auditor reads first
   RECORD_VIEW: "record.view",
   RECORD_BREAK_GLASS: "record.breakglass",

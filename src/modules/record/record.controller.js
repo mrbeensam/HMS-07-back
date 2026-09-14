@@ -4,6 +4,16 @@ import { auditService, AUDIT } from "../audit/audit.service.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
+/** How this read was allowed. The client shows a countdown banner while a grant is in use. */
+export function toAccessDto(access) {
+  return {
+    restricted: Boolean(access?.restricted),
+    viaBreakGlass: Boolean(access?.viaBreakGlass),
+    basis: access?.basis ?? null,
+    expiresAt: access?.grant?.expiresAt ?? null,
+  };
+}
+
 const recordController = {
   /**
    * MR-01: the whole record — as much of it as this role may see.
@@ -16,17 +26,23 @@ const recordController = {
   forPatient: asyncHandler(async (req, res) => {
     const record = await recordService.forPatient(req.user, req.validated.params.patientId);
 
+    const viaBreakGlass = Boolean(record.access?.viaBreakGlass);
     auditService.record(req, {
       action: AUDIT.RECORD_VIEW,
       entityType: "Patient",
       entityId: record.patient._id,
       patientId: record.patient._id,
-      description: `Opened the medical record of ${record.patient.patientId} (${record.scope} view)`,
-      metadata: { scope: record.scope },
+      // A read under emergency access is flagged on every view, not only on the
+      // grant — the reviewer needs to see what was opened, not just that it could be.
+      breakGlass: viaBreakGlass,
+      reason: viaBreakGlass ? record.access.grant.reason : "",
+      description: `${viaBreakGlass ? "EMERGENCY ACCESS: opened" : "Opened"} the medical record of ${record.patient.patientId} (${record.scope} view)`,
+      metadata: { scope: record.scope, ...(viaBreakGlass ? { grantId: String(record.access.grant._id) } : {}) },
     });
 
     sendSuccess(res, {
       data: {
+        access: toAccessDto(record.access),
         scope: record.scope,
         patient: toPatientClinicalDto(record.patient),
         allergies: record.allergies,

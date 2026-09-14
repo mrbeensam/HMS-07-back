@@ -19,13 +19,15 @@ router.use(authenticate);
 const MANAGE = requirePermission(PERMISSIONS.MANAGE_USERS);
 
 // Reception books appointments against doctors and needs the list; that is not
-// user management, so it carries its own lighter grant.
+// user management, so it carries its own lighter grant. The emergency
+// department assigns arrivals to a doctor, so triage staff need it too.
 router.get(
   "/doctors",
   requirePermission(
     PERMISSIONS.APPOINTMENTS_VIEW,
     PERMISSIONS.APPOINTMENTS_MANAGE,
     PERMISSIONS.ADMISSION_MANAGE,
+    PERMISSIONS.TRIAGE_MANAGE,
     PERMISSIONS.MANAGE_USERS,
   ),
   validateRequest(listDoctorsSchema),

@@ -1,5 +1,6 @@
 import { consultationService } from "./consultation.service.js";
 import { recordService } from "../record/record.service.js";
+import { toAccessDto } from "../record/record.controller.js";
 import {
   toConsultationDto,
   toConsultationListDto,
@@ -117,16 +118,22 @@ const consultationController = {
       req.validated.params.patientId,
     );
 
+    const viaBreakGlass = Boolean(context.access?.viaBreakGlass);
     auditService.record(req, {
       action: AUDIT.RECORD_VIEW,
       entityType: "Patient",
       entityId: req.validated.params.patientId,
       patientId: req.validated.params.patientId,
-      description: "Opened the clinical history before a consultation",
+      breakGlass: viaBreakGlass,
+      reason: viaBreakGlass ? context.access.grant.reason : "",
+      description: viaBreakGlass
+        ? "EMERGENCY ACCESS: opened the clinical history before a consultation"
+        : "Opened the clinical history before a consultation",
     });
 
     sendSuccess(res, {
       data: {
+        access: toAccessDto(context.access),
         allergies: context.allergies,
         allergiesRecorded: context.allergiesRecorded,
         chronicConditions: context.chronicConditions,

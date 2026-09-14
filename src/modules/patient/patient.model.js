@@ -124,6 +124,20 @@ const PatientSchema = new mongoose.Schema(
     isMlc: { type: Boolean, default: false },
     mlcNumber: { type: String, default: "" },
 
+    /**
+     * A restricted record — a member of staff as a patient, a public figure,
+     * a sensitive diagnosis.
+     *
+     * Restricted, the clinical record opens only to the treating team; anyone
+     * else must break the glass, with a reason, for a limited time, and is
+     * reviewed. The identity band and allergies are NOT restricted: they are
+     * the safety information that must reach everyone who touches the patient.
+     */
+    accessRestricted: { type: Boolean, default: false, index: true },
+    restrictionReason: { type: String, default: "" },
+    restrictedAt: { type: Date, default: null },
+    restrictedByName: { type: String, default: "" },
+
     // ---- State (spec section 7.1) ------------------------------------------
     status: {
       type: String,

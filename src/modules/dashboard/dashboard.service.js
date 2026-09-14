@@ -5,6 +5,7 @@ import { laboratoryService } from "../laboratory/laboratory.service.js";
 import { pharmacyService } from "../pharmacy/pharmacy.service.js";
 import { inventoryService } from "../inventory/inventory.service.js";
 import { billingService } from "../billing/billing.service.js";
+import { emergencyService } from "../emergency/emergency.service.js";
 import { userHasPermission, PERMISSIONS } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
@@ -89,6 +90,20 @@ class DashboardService {
       jobs.push(
         (async () => {
           tiles.inventory = await inventoryService.pendingCounts(hospitalId);
+        })(),
+      );
+    }
+
+    if (userHasPermission(user, PERMISSIONS.TRIAGE_MANAGE)) {
+      jobs.push(
+        (async () => {
+          const { expected, active } = await emergencyService.board(hospitalId);
+          tiles.emergency = {
+            expected: expected.length,
+            waitingTriage: active.filter((r) => !r.esiLevel).length,
+            inDepartment: active.length,
+            overTarget: active.filter((r) => r.overTarget).length,
+          };
         })(),
       );
     }

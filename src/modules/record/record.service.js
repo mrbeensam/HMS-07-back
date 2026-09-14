@@ -3,6 +3,7 @@ import { ConsultationModel } from "../consultation/consultation.model.js";
 import { PrescriptionModel } from "../prescription/prescription.model.js";
 import { AppointmentModel } from "../appointment/appointment.model.js";
 import { LabOrderModel } from "../laboratory/laboratory.model.js";
+import { breakGlassService } from "../breakglass/breakglass.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
@@ -284,6 +285,9 @@ class RecordService {
     });
     if (!patient) throw new AppError("Patient not found", 404);
 
+    // A restricted record opens to the treating team, or under break-the-glass.
+    const access = await breakGlassService.checkRecordAccess(user, patient);
+
     const [consultations, prescriptions, visits, labReported, labPending] = await Promise.all([
       scope.consultations === "none"
         ? []
@@ -349,6 +353,7 @@ class RecordService {
 
     return {
       scope: scopeName,
+      access,
       patient,
       consultations: consultations.map((c) => projectConsultation(c, scope.consultations)),
       prescriptions: prescriptions.map(projectPrescription),
@@ -423,6 +428,8 @@ class RecordService {
     });
     if (!patient) throw new AppError("Patient not found", 404);
 
+    const access = await breakGlassService.checkRecordAccess(user, patient);
+
     const [recentConsultations, recentPrescriptions, recentLab, pendingLab] = await Promise.all([
       ConsultationModel.find({
         hospitalId,
@@ -458,6 +465,7 @@ class RecordService {
     ]);
 
     return {
+      access,
       // OP-01 with LB-05: the last results and what is still pending, in front
       // of the doctor before they decide what to order.
       recentLabResults: recentLab.map(projectLabResult),
