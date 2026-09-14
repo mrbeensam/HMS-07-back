@@ -4,6 +4,7 @@ import { DepartmentModel } from "../department/department.model.js";
 import { laboratoryService } from "../laboratory/laboratory.service.js";
 import { pharmacyService } from "../pharmacy/pharmacy.service.js";
 import { inventoryService } from "../inventory/inventory.service.js";
+import { billingService } from "../billing/billing.service.js";
 import { userHasPermission, PERMISSIONS } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
@@ -92,6 +93,14 @@ class DashboardService {
       );
     }
 
+    if (userHasPermission(user, PERMISSIONS.BILLING_VIEW)) {
+      jobs.push(
+        (async () => {
+          tiles.billing = await billingService.dashboard(hospitalId);
+        })(),
+      );
+    }
+
     if (userHasPermission(user, PERMISSIONS.HOSPITAL_CONFIG)) {
       jobs.push(
         (async () => {
@@ -112,7 +121,7 @@ class DashboardService {
       // Modules landing in later phases. Named so the client can render the
       // tile in a "coming" state rather than silently showing a shorter
       // dashboard that looks like a permissions problem.
-      pending: ["patients", "appointments", "opd", "billing"],
+      pending: ["patients", "appointments", "opd"],
     };
   }
 }

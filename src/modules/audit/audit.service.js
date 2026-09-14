@@ -213,6 +213,18 @@ export const AUDIT = Object.freeze({
   INVENTORY_TRANSFER: "inventory.transfer",
   INVENTORY_DISPOSAL: "inventory.disposal",
 
+  // Billing
+  BILLING_SETTINGS: "billing.settings.update",
+  BILLING_TARIFF: "billing.tariff.change",
+  BILL_GENERATE: "billing.bill.generate",
+  BILL_CHARGES_CHANGED: "billing.bill.charges",
+  BILL_DISCOUNT_REQUEST: "billing.discount.request",
+  BILL_DISCOUNT_DECISION: "billing.discount.decision",
+  BILL_FINALISE: "billing.bill.finalise",
+  BILL_CANCEL: "billing.bill.cancel",
+  PAYMENT_RECORD: "billing.payment.record",
+  PAYMENT_VOID: "billing.payment.void",
+
   // Clinical record — the entries an auditor reads first
   RECORD_VIEW: "record.view",
   RECORD_BREAK_GLASS: "record.breakglass",
