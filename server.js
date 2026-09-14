@@ -7,6 +7,10 @@ import { env } from "./src/config/env.js";
 import { logger } from "./src/config/logger.js";
 import { connectDb } from "./src/config/db.js";
 import { initSocket } from "./src/config/socket.js";
+import {
+  startEscalationTimer,
+  stopEscalationTimer,
+} from "./src/modules/laboratory/labEscalation.js";
 
 async function main() {
   fs.mkdirSync(path.resolve(env.UPLOAD_DIR), { recursive: true });
@@ -20,8 +24,14 @@ async function main() {
     logger.info(`HMS API listening on :${env.PORT} (${env.NODE_ENV})`);
   });
 
+  // Unacknowledged critical lab results widen their audience on a timer. Also
+  // swept on every queue and inbox read — see labEscalation.js for why a timer
+  // alone is not enough on a host that sleeps idle processes.
+  startEscalationTimer();
+
   const shutdown = (signal) => {
     logger.info(`${signal} received — shutting down`);
+    stopEscalationTimer();
     server.close(() => process.exit(0));
     // A request still streaming a PDF export should not hold the process open
     // forever, but it should get a moment to finish.

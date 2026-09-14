@@ -1,6 +1,7 @@
 import { UserModel } from "../user/user.model.js";
 import { BedModel } from "../ward/ward.model.js";
 import { DepartmentModel } from "../department/department.model.js";
+import { laboratoryService } from "../laboratory/laboratory.service.js";
 import { userHasPermission, PERMISSIONS } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
@@ -53,6 +54,20 @@ class DashboardService {
       );
     }
 
+    // The PRD's dashboard asks for "pending laboratory tests". The critical
+    // count sits beside it because a dashboard that says "12 pending" and not
+    // "1 critical result nobody has acknowledged" is showing the wrong number.
+    if (
+      userHasPermission(user, PERMISSIONS.LAB_QUEUE_VIEW) ||
+      userHasPermission(user, PERMISSIONS.LAB_REQUEST_CREATE)
+    ) {
+      jobs.push(
+        (async () => {
+          tiles.lab = await laboratoryService.pendingCount(hospitalId);
+        })(),
+      );
+    }
+
     if (userHasPermission(user, PERMISSIONS.HOSPITAL_CONFIG)) {
       jobs.push(
         (async () => {
@@ -73,7 +88,7 @@ class DashboardService {
       // Modules landing in later phases. Named so the client can render the
       // tile in a "coming" state rather than silently showing a shorter
       // dashboard that looks like a permissions problem.
-      pending: ["patients", "appointments", "opd", "lab", "pharmacy", "billing"],
+      pending: ["patients", "appointments", "opd", "pharmacy", "billing"],
     };
   }
 }

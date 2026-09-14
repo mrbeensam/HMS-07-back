@@ -36,6 +36,9 @@ const recordController = {
         consultations: record.consultations,
         prescriptions: record.prescriptions,
         visits: record.visits,
+        // LB-05: reported results only, and only for scopes that hold them.
+        labResults: record.labResults,
+        pendingLabOrders: record.pendingLabOrders,
       },
     });
   }),

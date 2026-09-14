@@ -2,6 +2,7 @@ import { PatientModel } from "../patient/patient.model.js";
 import { ConsultationModel } from "../consultation/consultation.model.js";
 import { PrescriptionModel } from "../prescription/prescription.model.js";
 import { AppointmentModel } from "../appointment/appointment.model.js";
+import { LabOrderModel } from "../laboratory/laboratory.model.js";
 import { AppError } from "../../utils/AppError.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
@@ -28,6 +29,7 @@ const SCOPES = Object.freeze({
     prescriptions: "full",
     visits: true,
     conditions: true,
+    labResults: true,
   },
   /** MR-02 — allergies, current medication, instructions. Not billing. */
   nursing: {
@@ -35,13 +37,24 @@ const SCOPES = Object.freeze({
     prescriptions: "full",
     visits: true,
     conditions: true,
+    labResults: true,
   },
-  /** MR-03 — identity, the request, the indication, prior results. */
+  /**
+   * MR-03 — identity, the request, the indication, prior results.
+   *
+   * No consultations and no conditions. This scope used to project each
+   * consultation's diagnoses as the "indication", which section 6.4 forbids
+   * outright: laboratory staff "cannot read diagnosis or treatment plans". The
+   * indication the lab needs is the one written on the request itself, which
+   * reaches them on the order — so the record gives them prior results and
+   * nothing clinical beyond that.
+   */
   laboratory: {
-    consultations: "indication",
+    consultations: "none",
     prescriptions: "none",
     visits: false,
-    conditions: true,
+    conditions: false,
+    labResults: true,
   },
   /** MR-04 — allergies and prescriptions. NOT diagnosis detail. */
   pharmacy: {
@@ -49,6 +62,7 @@ const SCOPES = Object.freeze({
     prescriptions: "full",
     visits: false,
     conditions: false,
+    labResults: false,
   },
 });
 
@@ -92,11 +106,8 @@ function projectConsultation(c, level) {
   };
 
   if (level === "indication") {
-    return {
-      ...base,
-      chiefComplaint: c.chiefComplaint || "",
-      diagnoses: (c.diagnoses || []).map((d) => ({ description: d.description })),
-    };
+    // Presenting complaint only. Never diagnoses — see the laboratory scope.
+    return { ...base, chiefComplaint: c.chiefComplaint || "" };
   }
 
   if (level === "care") {
@@ -149,6 +160,59 @@ function projectConsultation(c, level) {
       authorName: a.authorName,
       createdAt: a.createdAt,
     })),
+  };
+}
+
+/**
+ * LB-05: a reported laboratory result, as the record shows it.
+ *
+ * Reported only — the same rule as signed consultations. A value typed into an
+ * in-progress test has not been checked by anyone, and a doctor who reads it
+ * off the record will act on it.
+ */
+function projectLabResult(o) {
+  return {
+    id: String(o._id),
+    orderNumber: o.orderNumber,
+    testCode: o.testCode,
+    testName: o.testName,
+    category: o.category,
+    urgency: o.urgency,
+    clinicalIndication: o.clinicalIndication,
+    doctorName: o.doctorName,
+    requestedAt: o.requestedAt,
+    reportedAt: o.reportedAt,
+    reportedByName: o.reportedByName,
+    performedByName: o.performedByName,
+    labComment: o.labComment || "",
+    hasCritical: Boolean(o.hasCritical),
+    abnormalCount: o.abnormalCount || 0,
+    criticalStatus: o.critical?.status || "none",
+    acknowledgedByName: o.critical?.acknowledgedByName || "",
+    results: (o.results || []).map((r) => ({
+      code: r.code,
+      name: r.name,
+      valueText: r.valueText,
+      unit: r.unit,
+      flag: r.flag,
+      isCritical: r.isCritical,
+      isAbnormal: r.isAbnormal,
+      rangeText: r.rangeText,
+      rangeNote: r.rangeNote,
+      delta: r.delta?.previousValue !== null && r.delta?.previousValue !== undefined ? r.delta : null,
+    })),
+  };
+}
+
+function projectPendingLab(o) {
+  return {
+    id: String(o._id),
+    orderNumber: o.orderNumber,
+    testName: o.testName,
+    urgency: o.urgency,
+    status: o.status,
+    requestedAt: o.requestedAt,
+    doctorName: o.doctorName,
   };
 }
 
@@ -220,7 +284,7 @@ class RecordService {
     });
     if (!patient) throw new AppError("Patient not found", 404);
 
-    const [consultations, prescriptions, visits] = await Promise.all([
+    const [consultations, prescriptions, visits, labReported, labPending] = await Promise.all([
       scope.consultations === "none"
         ? []
         : ConsultationModel.find({
@@ -259,6 +323,28 @@ class RecordService {
             .limit(50)
             .lean()
         : [],
+
+      scope.labResults
+        ? LabOrderModel.find({ hospitalId, patientId, status: "reported", isDeleted: false })
+            .sort({ reportedAt: -1 })
+            .limit(100)
+            .lean()
+        : [],
+
+      // What is still outstanding. Not for the lab's own scope — they have the
+      // queue — but a clinician needs to know a result is on its way before
+      // they order the same test again.
+      scope.labResults && scopeName !== "laboratory"
+        ? LabOrderModel.find({
+            hospitalId,
+            patientId,
+            status: { $in: ["requested", "sample_collected", "in_progress", "completed"] },
+            isDeleted: false,
+          })
+            .sort({ requestedAt: -1 })
+            .limit(50)
+            .lean()
+        : [],
     ]);
 
     return {
@@ -279,6 +365,8 @@ class RecordService {
           : "",
         department: v.departmentId?.name || "",
       })),
+      labResults: labReported.map(projectLabResult),
+      pendingLabOrders: labPending.map(projectPendingLab),
       // Distilled from the consultations rather than stored separately, so it
       // cannot drift from the notes it came out of.
       diagnosisHistory: scope.conditions ? this.#diagnosisHistory(consultations) : [],
@@ -335,7 +423,7 @@ class RecordService {
     });
     if (!patient) throw new AppError("Patient not found", 404);
 
-    const [recentConsultations, recentPrescriptions] = await Promise.all([
+    const [recentConsultations, recentPrescriptions, recentLab, pendingLab] = await Promise.all([
       ConsultationModel.find({
         hospitalId,
         patientId,
@@ -352,9 +440,28 @@ class RecordService {
         .sort({ createdAt: -1 })
         .limit(5)
         .lean(),
+
+      LabOrderModel.find({ hospitalId, patientId, status: "reported", isDeleted: false })
+        .sort({ reportedAt: -1 })
+        .limit(10)
+        .lean(),
+
+      LabOrderModel.find({
+        hospitalId,
+        patientId,
+        status: { $in: ["requested", "sample_collected", "in_progress", "completed"] },
+        isDeleted: false,
+      })
+        .sort({ requestedAt: -1 })
+        .limit(20)
+        .lean(),
     ]);
 
     return {
+      // OP-01 with LB-05: the last results and what is still pending, in front
+      // of the doctor before they decide what to order.
+      recentLabResults: recentLab.map(projectLabResult),
+      pendingLabOrders: pendingLab.map(projectPendingLab),
       patient,
       allergies: patient.allergies || [],
       allergiesRecorded: Boolean(patient.allergiesRecorded),
@@ -367,4 +474,4 @@ class RecordService {
 }
 
 export const recordService = new RecordService();
-export { SCOPES, projectConsultation, projectPrescription };
+export { SCOPES, projectConsultation, projectPrescription, projectLabResult };

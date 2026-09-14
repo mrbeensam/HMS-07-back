@@ -187,6 +187,18 @@ export const AUDIT = Object.freeze({
   ESCALATION_RAISED: "nursing.escalation.raised",
   ESCALATION_ACKNOWLEDGED: "nursing.escalation.acknowledged",
 
+  // Laboratory
+  LAB_TEST_CREATE: "lab.catalogue.create",
+  LAB_TEST_UPDATE: "lab.catalogue.update",
+  LAB_ORDER: "lab.order",
+  LAB_ORDER_CANCEL: "lab.order.cancel",
+  LAB_STAGE: "lab.stage",
+  LAB_SAMPLE_REJECT: "lab.sample.reject",
+  LAB_RESULTS_SAVE: "lab.results.save",
+  LAB_REPORT: "lab.report",
+  LAB_CRITICAL_ACK: "lab.critical.acknowledged",
+  LAB_CRITICAL_CALL: "lab.critical.communicated",
+
   // Clinical record — the entries an auditor reads first
   RECORD_VIEW: "record.view",
   RECORD_BREAK_GLASS: "record.breakglass",

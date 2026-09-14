@@ -133,6 +133,8 @@ const consultationController = {
         recentConsultations: context.recentConsultations,
         recentPrescriptions: context.recentPrescriptions,
         diagnosisHistory: context.diagnosisHistory,
+        recentLabResults: context.recentLabResults,
+        pendingLabOrders: context.pendingLabOrders,
       },
     });
   }),
