@@ -199,6 +199,20 @@ export const AUDIT = Object.freeze({
   LAB_CRITICAL_ACK: "lab.critical.acknowledged",
   LAB_CRITICAL_CALL: "lab.critical.communicated",
 
+  // Pharmacy
+  PHARMACY_DISPENSE: "pharmacy.dispense",
+  PHARMACY_ALLERGY_ACKNOWLEDGED: "pharmacy.allergy.acknowledged",
+
+  // Inventory
+  INVENTORY_ITEM_CREATE: "inventory.item.create",
+  INVENTORY_ITEM_UPDATE: "inventory.item.update",
+  INVENTORY_PRICE_CHANGE: "inventory.price.change",
+  INVENTORY_SUPPLIER_CREATE: "inventory.supplier.create",
+  INVENTORY_RECEIPT: "inventory.receipt",
+  INVENTORY_ISSUE: "inventory.issue",
+  INVENTORY_TRANSFER: "inventory.transfer",
+  INVENTORY_DISPOSAL: "inventory.disposal",
+
   // Clinical record — the entries an auditor reads first
   RECORD_VIEW: "record.view",
   RECORD_BREAK_GLASS: "record.breakglass",

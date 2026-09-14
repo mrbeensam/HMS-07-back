@@ -25,12 +25,14 @@ const READ = requirePermission(
   PERMISSIONS.PHARMACY_QUEUE_VIEW,
   PERMISSIONS.RECORD_VIEW,
 );
-// The formulary is read by prescribers AND pharmacy; only pharmacy and
-// administration add to it.
+// The formulary is read by prescribers, pharmacy AND the store — store staff
+// link each stock item to the medicine it is, and the formulary holds no patient
+// data. Only pharmacy and administration add to it.
 const FORMULARY_READ = requirePermission(
   PERMISSIONS.PRESCRIPTION_CREATE,
   PERMISSIONS.PHARMACY_QUEUE_VIEW,
   PERMISSIONS.PHARMACY_STOCK_VIEW,
+  PERMISSIONS.INVENTORY_VIEW,
 );
 const FORMULARY_WRITE = requirePermission(
   PERMISSIONS.PHARMACY_STOCK_VIEW,

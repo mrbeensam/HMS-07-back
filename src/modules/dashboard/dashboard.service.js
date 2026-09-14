@@ -2,6 +2,8 @@ import { UserModel } from "../user/user.model.js";
 import { BedModel } from "../ward/ward.model.js";
 import { DepartmentModel } from "../department/department.model.js";
 import { laboratoryService } from "../laboratory/laboratory.service.js";
+import { pharmacyService } from "../pharmacy/pharmacy.service.js";
+import { inventoryService } from "../inventory/inventory.service.js";
 import { userHasPermission, PERMISSIONS } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
@@ -68,6 +70,28 @@ class DashboardService {
       );
     }
 
+    if (userHasPermission(user, PERMISSIONS.PHARMACY_QUEUE_VIEW)) {
+      jobs.push(
+        (async () => {
+          tiles.pharmacy = { pendingPrescriptions: await pharmacyService.pendingCount(hospitalId) };
+        })(),
+      );
+    }
+
+    // Stock alerts for whoever holds stock. Expired-on-the-shelf is counted
+    // separately from low stock because it is a different problem with a
+    // different fix — and the one that ends with an expired box handed over.
+    if (
+      userHasPermission(user, PERMISSIONS.INVENTORY_VIEW) ||
+      userHasPermission(user, PERMISSIONS.PHARMACY_STOCK_VIEW)
+    ) {
+      jobs.push(
+        (async () => {
+          tiles.inventory = await inventoryService.pendingCounts(hospitalId);
+        })(),
+      );
+    }
+
     if (userHasPermission(user, PERMISSIONS.HOSPITAL_CONFIG)) {
       jobs.push(
         (async () => {
@@ -88,7 +112,7 @@ class DashboardService {
       // Modules landing in later phases. Named so the client can render the
       // tile in a "coming" state rather than silently showing a shorter
       // dashboard that looks like a permissions problem.
-      pending: ["patients", "appointments", "opd", "pharmacy", "billing"],
+      pending: ["patients", "appointments", "opd", "billing"],
     };
   }
 }
