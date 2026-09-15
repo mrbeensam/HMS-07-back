@@ -66,12 +66,18 @@ export const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) /
  * department or supplier name typed as "=HYPERLINK(...)" would otherwise run on
  * the administrator's machine when they open the export. Such cells are
  * prefixed with an apostrophe, which spreadsheets read as "this is text".
+ *
+ * The full-width forms are included because some spreadsheet imports normalise
+ * them to their ASCII equivalents before evaluating. A real number is left
+ * alone: -3 is a value, not a formula, and "'-3" would stop the column summing.
  */
+const FORMULA_START = /^[=+\-@\t\r＝＋－＠]/;
+
 export function toCsv(rows, columns) {
   const escape = (value) => {
     if (value === null || value === undefined) return "";
     let s = String(value);
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (typeof value !== "number" && FORMULA_START.test(s)) s = `'${s}`;
     if (/[",\n\r]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
     return s;
   };

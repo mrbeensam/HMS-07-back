@@ -10,9 +10,9 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import { DepartmentModel } from "../department/department.model.js";
 
 const authController = {
-  /** Which hospitals this email has an account at, for the login picker. */
+  /** Which hospitals this email and password open, for the login picker. */
   hospitalsForEmail: asyncHandler(async (req, res) => {
-    const hospitals = await authService.resolveAccounts(req.validated.body.email);
+    const hospitals = await authService.hospitalsForCredentials(req.validated.body);
     sendSuccess(res, { data: { hospitals } });
   }),
 
@@ -99,18 +99,24 @@ const authController = {
   }),
 
   logout: asyncHandler(async (req, res) => {
-    const result = await authService.logout({
+    const { message, session } = await authService.logout({
       refreshToken: req.validated.body.refreshToken,
     });
-    if (req.user) {
-      auditService.record(req, {
+    // The route takes no access token — a client whose access token has
+    // already expired must still be able to sign out — so the session that was
+    // ended is what says who signed out. Before, this read `req.user`, which
+    // is never set here, and no sign-out was ever audited.
+    if (session) {
+      auditService.recordAnonymous(req, {
+        hospitalId: String(session.hospitalId),
+        actor: { id: String(session.userId) },
         action: AUDIT.LOGOUT,
         entityType: "User",
-        entityId: req.user.id,
-        description: "Signed out",
+        entityId: session.userId,
+        description: `Signed out from ${session.deviceName || "an unnamed device"}`,
       });
     }
-    sendSuccess(res, { data: result });
+    sendSuccess(res, { data: { message } });
   }),
 
   me: asyncHandler(async (req, res) => {

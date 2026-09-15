@@ -30,10 +30,29 @@
  * dependency, and no hand-maintained DST table to go stale.
  */
 
+/**
+ * One formatter per zone and shape, reused.
+ *
+ * Building an Intl.DateTimeFormat loads locale and zone data and costs tens of
+ * microseconds; formatting with an existing one costs almost nothing. A
+ * 365-day report converts every record in the range to a calendar date, so
+ * constructing one per call was most of what the report spent its time on.
+ */
+const formatters = new Map();
+function formatter(locale, options) {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let dtf = formatters.get(key);
+  if (!dtf) {
+    dtf = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, dtf);
+  }
+  return dtf;
+}
+
 /** Minutes that `timeZone` is ahead of UTC at this instant. IST → +330. */
 export function offsetMinutesAt(instant, timeZone) {
   try {
-    const dtf = new Intl.DateTimeFormat("en-US", {
+    const dtf = formatter("en-US", {
       timeZone,
       hour12: false,
       year: "numeric",
@@ -103,7 +122,7 @@ export function toInstant(dateStr, timeStr, timeZone = "UTC") {
 
 /** The calendar date an instant falls on, in the hospital's zone. */
 export function toCalendarDate(instant, timeZone = "UTC") {
-  const dtf = new Intl.DateTimeFormat("en-CA", {
+  const dtf = formatter("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -115,7 +134,7 @@ export function toCalendarDate(instant, timeZone = "UTC") {
 
 /** The wall-clock time an instant falls at, in the hospital's zone. */
 export function toWallTime(instant, timeZone = "UTC") {
-  const dtf = new Intl.DateTimeFormat("en-GB", {
+  const dtf = formatter("en-GB", {
     timeZone,
     hour12: false,
     hour: "2-digit",

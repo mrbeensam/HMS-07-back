@@ -153,6 +153,8 @@ AppointmentSchema.index({ hospitalId: 1, doctorId: 1, scheduledDate: 1, status: 
 AppointmentSchema.index({ hospitalId: 1, patientId: 1, scheduledAt: -1 });
 // The OPD queue board.
 AppointmentSchema.index({ hospitalId: 1, scheduledDate: 1, status: 1 });
+// Appointments in a date range: the OPD and registrations reports.
+AppointmentSchema.index({ hospitalId: 1, scheduledAt: 1 });
 AppointmentSchema.index(...clientOpIndex);
 
 /**

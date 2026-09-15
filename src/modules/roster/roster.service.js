@@ -1,6 +1,7 @@
 import { RosterModel, RosterExceptionModel } from "./roster.model.js";
 import { AppointmentModel } from "../appointment/appointment.model.js";
 import { UserModel } from "../user/user.model.js";
+import { DepartmentModel } from "../department/department.model.js";
 import { HospitalModel } from "../hospital/hospital.model.js";
 import { AppError } from "../../utils/AppError.js";
 import { buildDaySlots, findSlot } from "./slots.js";
@@ -45,6 +46,10 @@ class RosterService {
       isDeleted: false,
     });
     if (!doctor) throw new AppError("Doctor not found", 404);
+    // Populated on every roster read; another hospital's id would show its name.
+    if (data.departmentId && !(await DepartmentModel.exists({ _id: data.departmentId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Department not found", 404);
+    }
 
     return await RosterModel.create({
       ...data,

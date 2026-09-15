@@ -155,7 +155,7 @@ const inventoryController = {
     const result = await inventoryService.movements({ hospitalId: req.user.hospitalId, ...req.validated.query });
     sendSuccess(res, {
       data: result.items.map(toMovementDto),
-      meta: { total: result.total, page: result.page, totalPages: result.totalPages },
+      meta: { total: result.total, totalCapped: result.totalCapped, page: result.page, totalPages: result.totalPages },
     });
   }),
 };

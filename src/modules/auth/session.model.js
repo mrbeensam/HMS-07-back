@@ -30,6 +30,24 @@ const SessionSchema = new mongoose.Schema(
      */
     tokenId: { type: String, required: true, index: true },
 
+    /**
+     * The jti this session held before its last rotation, and when it rotated.
+     *
+     * A refresh token presented after it was rotated away is a replay or a
+     * stolen copy, and the session is revoked — unless it is the immediately
+     * previous one within a few seconds, which is two tabs refreshing at once,
+     * not an attacker.
+     */
+    previousTokenId: { type: String, default: null },
+    rotatedAt: { type: Date, default: null },
+
+    /**
+     * When this device last signed in. An access token minted before it belongs
+     * to an earlier sign-in on the same device row — possibly one that was
+     * revoked — and is refused.
+     */
+    startedAt: { type: Date, default: null },
+
     /** Stable per installation, so re-signing in on a ward tablet reuses a slot. */
     deviceId: { type: String, required: true },
     deviceName: { type: String, default: "" },

@@ -162,8 +162,13 @@ PrescriptionSchema.index(
 );
 // The pharmacy queue: what is waiting, urgent first, oldest first.
 PrescriptionSchema.index({ hospitalId: 1, status: 1, urgency: 1, createdAt: 1 });
+// The pharmacy's waiting count, answered from the index alone. Without
+// isDeleted in it, every waiting prescription was fetched just to be counted.
+PrescriptionSchema.index({ hospitalId: 1, isDeleted: 1, status: 1 });
 // The patient's medication history.
 PrescriptionSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
+// Prescriptions written in a date range: the pharmacy report.
+PrescriptionSchema.index({ hospitalId: 1, createdAt: 1 });
 
 PrescriptionSchema.pre("deleteOne", function refuse(next) {
   next(new Error("Clinical history is append-only. A prescription cannot be deleted."));

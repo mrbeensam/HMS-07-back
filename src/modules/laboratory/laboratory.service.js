@@ -14,6 +14,7 @@ import {
 } from "./labStages.js";
 import { notifyOrderingDoctor } from "./labEscalation.js";
 import { PatientModel } from "../patient/patient.model.js";
+import { findPatientIds } from "../patient/patient.service.js";
 import { ConsultationModel } from "../consultation/consultation.model.js";
 import { AdmissionModel } from "../admission/admission.model.js";
 import { nextFormattedId } from "../common/counter.model.js";
@@ -32,6 +33,14 @@ export const PATIENT_BANNER_FIELDS =
   "patientId firstName lastName gender dateOfBirth approximateAgeYears approximateAgeMonths bloodGroup allergies allergiesRecorded status isMlc";
 
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const QUEUE_LIMIT = 500;
+/**
+ * What a queue row shows. Not the frozen test definition, the results or the
+ * stage history, which are most of an order's size and none of its row.
+ */
+const QUEUE_FIELDS =
+  "orderNumber patientId testName testCode sampleType urgency status sampleId requestedAt reportedAt targetMinutes doctorName hasCritical sampleRejections";
 
 function agoText(date, now = Date.now()) {
   const minutes = Math.round((now - new Date(date).getTime()) / 60000);
@@ -339,24 +348,33 @@ class LaboratoryService {
 
     if (search) {
       const rx = new RegExp(escapeRegex(search.trim()), "i");
-      const patients = await PatientModel.find({
-        hospitalId,
-        isDeleted: false,
-        $or: [{ firstName: rx }, { lastName: rx }, { patientId: rx }],
-      })
-        .select("_id")
-        .limit(100);
+      const patientIds = await findPatientIds(hospitalId, search, 100);
       query.$or = [
         { orderNumber: rx },
         { sampleId: rx },
         { testName: rx },
-        { patientId: { $in: patients.map((p) => p._id) } },
+        { patientId: { $in: patientIds } },
       ];
     }
 
-    const rows = await LabOrderModel.find(query)
-      .populate("patientId", PATIENT_BANNER_FIELDS)
-      .limit(500);
+    /**
+     * Ordered and cut by the database, in the order the queue is worked.
+     *
+     * This used to take 500 active orders in whatever order the index returned
+     * them and sort those. With thousands active — a busy morning, plus samples
+     * never collected — the STAT troponin could be order 501 and simply absent.
+     * Now each tier is read oldest-first from the queue index until 500 rows.
+     */
+    const rows = [];
+    const read = async (filter) => {
+      if (rows.length >= QUEUE_LIMIT) return [];
+      return await LabOrderModel.find(filter)
+        .select(QUEUE_FIELDS)
+        .populate("patientId", PATIENT_BANNER_FIELDS)
+        .sort({ requestedAt: 1 })
+        .limit(QUEUE_LIMIT - rows.length)
+        .lean();
+    };
 
     /**
      * One exception to urgency-then-age: a COMPLETED test holding a critical
@@ -364,12 +382,14 @@ class LaboratoryService {
      * about yet, and "completed but not reported" is the worst place in the
      * whole lifecycle for a potassium of 7 to sit.
      */
-    rows.sort((a, b) => {
-      const ca = a.status === "completed" && a.hasCritical ? 0 : 1;
-      const cb = b.status === "completed" && b.hasCritical ? 0 : 1;
-      if (ca !== cb) return ca - cb;
-      return compareQueue(a, b);
-    });
+    const criticalFirst = !status || status === "completed";
+    if (criticalFirst) {
+      rows.push(...(await read({ ...query, status: "completed", hasCritical: true })).sort(compareQueue));
+    }
+    const notCritical = criticalFirst ? { $nor: [{ status: "completed", hasCritical: true }] } : {};
+    for (const level of urgency ? [urgency] : ["stat", "urgent", "routine"]) {
+      rows.push(...(await read({ ...query, ...notCritical, urgency: level })));
+    }
 
     return rows.map((order) => ({ order, turnaround: turnaround(order, now) }));
   }
@@ -752,18 +772,25 @@ class LaboratoryService {
     if (scope === "mine") base.doctorId = actor.id;
     if (patientId) base.patientId = patientId;
 
+    // Every row but the frozen test definition. The inbox shows results, not the
+    // entry form; the definition was most of a 300-row inbox's size, and an
+    // order opened from here is loaded in full by getById.
     const [critical, rows] = await Promise.all([
       // Every unacknowledged critical in the hospital, not only this doctor's.
       // Escalation widens the audience to every doctor; they must be able to
       // see what they are being told about.
       LabOrderModel.find({ hospitalId, isDeleted: false, "critical.status": "unacknowledged" })
+        .select("-parameters")
         .populate("patientId", PATIENT_BANNER_FIELDS)
         .sort({ "critical.raisedAt": 1 })
-        .limit(100),
+        .limit(100)
+        .lean(),
       LabOrderModel.find(base)
+        .select("-parameters")
         .populate("patientId", PATIENT_BANNER_FIELDS)
         .sort({ requestedAt: -1 })
-        .limit(200),
+        .limit(200)
+        .lean(),
     ]);
 
     const reported = rows.filter((o) => o.status === "reported" && o.critical.status !== "unacknowledged");

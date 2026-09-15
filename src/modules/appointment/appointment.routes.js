@@ -36,7 +36,15 @@ const QUEUE = requirePermission(PERMISSIONS.OPD_QUEUE_MANAGE);
 const ROSTER_WRITE = requirePermission(PERMISSIONS.HOSPITAL_CONFIG);
 
 // ---- Roster (literal prefix, declared before /:id) --------------------------
-router.get("/roster", VIEW, validateRequest(listRosterSchema), appointmentController.listRoster);
+// Administration builds the roster, so it may read it — without holding
+// appointments.view, whose list and queue carry each patient's allergy band
+// (spec 6.8, section 5.2 "Appointment List: REC").
+router.get(
+  "/roster",
+  requirePermission(PERMISSIONS.APPOINTMENTS_VIEW, PERMISSIONS.APPOINTMENTS_MANAGE, PERMISSIONS.HOSPITAL_CONFIG),
+  validateRequest(listRosterSchema),
+  appointmentController.listRoster,
+);
 router.post(
   "/roster",
   ROSTER_WRITE,
@@ -58,9 +66,16 @@ router.delete(
 
 // Leave and blocks. A doctor's own absence is theirs to declare, so this is not
 // gated behind hospital configuration.
+// Read by whoever may write it (admin, the doctor declaring their own leave) as
+// well as by the desk that books around it.
 router.get(
   "/exceptions",
-  VIEW,
+  requirePermission(
+    PERMISSIONS.APPOINTMENTS_VIEW,
+    PERMISSIONS.APPOINTMENTS_MANAGE,
+    PERMISSIONS.HOSPITAL_CONFIG,
+    PERMISSIONS.CONSULTATION_MANAGE,
+  ),
   validateRequest(listExceptionsSchema),
   appointmentController.listExceptions,
 );

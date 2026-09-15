@@ -40,7 +40,11 @@ const READ = requirePermission(P.LAB_QUEUE_VIEW, P.LAB_REPORTS_VIEW, P.LAB_REQUE
 const ACKNOWLEDGE = requirePermission(P.CONSULTATION_MANAGE);
 
 const CATALOGUE_READ = requirePermission(P.LAB_REQUEST_CREATE, P.LAB_QUEUE_VIEW, P.HOSPITAL_CONFIG);
-const CATALOGUE_WRITE = requirePermission(P.LAB_RESULTS_MANAGE, P.HOSPITAL_CONFIG);
+// Administration only. A catalogue entry carries the test's price, and spec 6.4
+// says laboratory staff CANNOT "access pharmacy, billing or admin functions"
+// (PHASES 6: prices are set by administration). LAB_RESULTS_MANAGE used to be
+// here, which let the bench set what a test is charged at.
+const CATALOGUE_WRITE = requirePermission(P.HOSPITAL_CONFIG);
 
 // ---- Catalogue (literal paths first) ---------------------------------------
 router.get("/tests", CATALOGUE_READ, validateRequest(listTestsSchema), c.listTests);

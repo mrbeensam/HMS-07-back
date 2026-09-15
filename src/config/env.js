@@ -23,6 +23,14 @@ function bool(name, fallback = false) {
   return v === "true" || v === "1";
 }
 
+/** A whole number, zero allowed — unlike `num`, for which zero means "unset". */
+function count(name, fallback) {
+  const v = Number(process.env[name]);
+  return process.env[name] !== undefined && process.env[name] !== "" && Number.isInteger(v) && v >= 0
+    ? v
+    : fallback;
+}
+
 const NODE_ENV = optional("NODE_ENV", "development");
 const isProd = NODE_ENV === "production";
 
@@ -83,6 +91,23 @@ const env = Object.freeze({
   BACKUP_CRON: optional("BACKUP_CRON", "0 21 * * *"),
   BACKUP_RETENTION_DAYS: num("BACKUP_RETENTION_DAYS", 30),
   BACKUP_EMAIL: optional("BACKUP_EMAIL", ""),
+
+  // ---- Network ----
+  // Proxies between the internet and this process. Render puts one load
+  // balancer in front of a web service. Wrong in either direction breaks the
+  // rate limiters and the audit trail's client IP — see app.js.
+  TRUST_PROXY_HOPS: count("TRUST_PROXY_HOPS", 1),
 });
+
+// Three token kinds, three secrets. A shared value would let one kind verify as
+// another wherever the `use` claim is not checked, now or in some future route,
+// so production refuses to boot on it rather than relying on every verify
+// remembering.
+if (
+  isProd &&
+  new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.JWT_ADMIN_SECRET]).size !== 3
+) {
+  throw new Error("JWT_ACCESS_SECRET, JWT_REFRESH_SECRET and JWT_ADMIN_SECRET must all differ");
+}
 
 export { env };

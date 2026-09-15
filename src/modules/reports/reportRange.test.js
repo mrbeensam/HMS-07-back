@@ -47,3 +47,14 @@ test("CSV neutralises spreadsheet formulas", () => {
   const cells = csv.split("\r\n").slice(1);
   assert.ok(cells.every((c) => c.replace(/^"/, "").startsWith("'")));
 });
+
+test("CSV neutralises a formula hidden behind a tab or a full-width equals sign", () => {
+  const csv = toCsv([{ name: "\t=1+1" }, { name: "＝SUM(A1)" }], [{ key: "name", label: "Name" }]);
+  const cells = csv.split("\r\n").slice(1);
+  assert.ok(cells.every((c) => c.replace(/^"/, "").startsWith("'")));
+});
+
+test("CSV leaves real negative numbers as numbers, so the column still sums", () => {
+  const csv = toCsv([{ variance: -3 }, { variance: -0.5 }], [{ key: "variance", label: "Variance" }]);
+  assert.equal(csv, "Variance\r\n-3\r\n-0.5");
+});

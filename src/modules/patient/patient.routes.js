@@ -66,9 +66,20 @@ router.get("/", VIEW, validateRequest(listPatientsSchema), patientController.lis
 router.post("/", MANAGE, validateRequest(registerPatientSchema), patientController.register);
 
 router.get("/:id", VIEW, validateRequest(patientIdParamSchema), patientController.getById);
+// The identity band carries the allergy strip, so it has the scan's grant, not
+// patients.view. Spec section 2: billing "No — charges only", administrator
+// "No — governance only"; 6.6 / 6.8; CLINICAL_SAFETY §20. Both hold (or held)
+// patients.view and were being sent allergies (Phase 10 permission sweep).
 router.get(
   "/:id/banner",
-  VIEW,
+  requirePermission(
+    PERMISSIONS.PATIENTS_MANAGE,
+    PERMISSIONS.VITALS_RECORD,
+    PERMISSIONS.CONSULTATION_MANAGE,
+    PERMISSIONS.RECORD_VIEW,
+    PERMISSIONS.LAB_QUEUE_VIEW,
+    PERMISSIONS.PHARMACY_DISPENSE,
+  ),
   validateRequest(patientIdParamSchema),
   patientController.banner,
 );

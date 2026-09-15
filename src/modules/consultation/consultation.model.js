@@ -153,6 +153,8 @@ ConsultationSchema.index(
 ConsultationSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
 // A doctor's own work.
 ConsultationSchema.index({ hospitalId: 1, doctorId: 1, createdAt: -1 });
+// Consultations signed in a date range: the OPD report.
+ConsultationSchema.index({ hospitalId: 1, signedAt: 1 });
 
 ConsultationSchema.virtual("isSigned").get(function isSigned() {
   return Boolean(this.signedAt);

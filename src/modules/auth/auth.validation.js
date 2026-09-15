@@ -25,20 +25,31 @@ export const loginSchema = z.object({
   params: empty,
 });
 
+/**
+ * The password travels with the email. Without it this endpoint told anyone
+ * which hospitals a named person works at — see authService.#accountsMatching.
+ */
 export const hospitalsForEmailSchema = z.object({
-  body: z.object({ email: emailSchema() }),
+  body: z.object({
+    email: emailSchema(),
+    password: z.string().min(1, "Enter your password").max(128),
+  }),
   query: empty,
   params: empty,
 });
 
+// A token is a few hundred bytes. The ceiling stops a megabyte string being
+// handed to the JWT parser, which is where the work happens.
+const tokenSchema = z.string().min(10).max(4096);
+
 export const refreshSchema = z.object({
-  body: z.object({ refreshToken: z.string().min(10) }),
+  body: z.object({ refreshToken: tokenSchema }),
   query: empty,
   params: empty,
 });
 
 export const logoutSchema = z.object({
-  body: z.object({ refreshToken: z.string().min(10).optional() }),
+  body: z.object({ refreshToken: tokenSchema.optional() }),
   query: empty,
   params: empty,
 });

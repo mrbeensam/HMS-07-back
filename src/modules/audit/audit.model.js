@@ -88,6 +88,13 @@ AuditLogSchema.index({ hospitalId: 1, createdAt: -1 });
 AuditLogSchema.index({ hospitalId: 1, userId: 1, createdAt: -1 });
 AuditLogSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
 AuditLogSchema.index({ hospitalId: 1, action: 1, createdAt: -1 });
+// The trail's other filters — denied or failed attempts, emergency access, one
+// kind of entity — newest first within the hospital. The single-field indexes
+// on these fields span every hospital and cannot give one hospital's newest
+// entries without reading the rest.
+AuditLogSchema.index({ hospitalId: 1, outcome: 1, createdAt: -1 });
+AuditLogSchema.index({ hospitalId: 1, breakGlass: 1, createdAt: -1 });
+AuditLogSchema.index({ hospitalId: 1, entityType: 1, createdAt: -1 });
 
 function refuseMutation(next) {
   next(new Error("Audit entries are immutable and cannot be modified or deleted"));
@@ -96,23 +103,41 @@ function refuseMutation(next) {
 // Belt and braces. The repository exposes no mutation, but a future caller
 // reaching for the model directly gets an error rather than a silent rewrite of
 // the record that exists to be trustworthy.
-AuditLogSchema.pre("updateOne", function pre(next) {
+//
+// Every query-level write, including the replace forms the first version of
+// this list left out — `replaceOne` rewrote an entry wholesale with no hook in
+// the way.
+for (const op of [
+  "updateOne",
+  "updateMany",
+  "findOneAndUpdate",
+  "replaceOne",
+  "findOneAndReplace",
+  "deleteOne",
+  "deleteMany",
+  "findOneAndDelete",
+]) {
+  AuditLogSchema.pre(op, { query: true, document: false }, function pre(next) {
+    refuseMutation(next);
+  });
+}
+
+// And the document-level forms: `entry.deleteOne()`, `entry.updateOne()`, and
+// loading an entry, editing a field and calling `save()`, which query hooks
+// never see.
+AuditLogSchema.pre(["deleteOne", "updateOne"], { document: true, query: false }, function pre(next) {
   refuseMutation(next);
 });
-AuditLogSchema.pre("updateMany", function pre(next) {
-  refuseMutation(next);
+AuditLogSchema.pre("save", function pre(next) {
+  if (!this.isNew) return refuseMutation(next);
+  next();
 });
-AuditLogSchema.pre("findOneAndUpdate", function pre(next) {
-  refuseMutation(next);
-});
-AuditLogSchema.pre("deleteOne", function pre(next) {
-  refuseMutation(next);
-});
-AuditLogSchema.pre("deleteMany", function pre(next) {
-  refuseMutation(next);
-});
-AuditLogSchema.pre("findOneAndDelete", function pre(next) {
-  refuseMutation(next);
+
+// `bulkWrite` bypasses query and document middleware alike. Inserts are the
+// only operation an append-only log has.
+AuditLogSchema.pre("bulkWrite", function pre(next, ops) {
+  if ((ops || []).some((op) => !op.insertOne)) return refuseMutation(next);
+  next();
 });
 
 const AuditLogModel = mongoose.model("AuditLog", AuditLogSchema);

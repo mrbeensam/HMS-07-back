@@ -28,10 +28,10 @@ import { nextFormattedId } from "../common/counter.model.js";
 import { todayIn, addDays } from "../../utils/hospitalTime.js";
 import { AppError } from "../../utils/AppError.js";
 import { requireHospital, escapeRegex } from "../common/shared-crud/resourceRepositoryHelpers.js";
-import { PatientModel } from "../patient/patient.model.js";
+import { findPatientIds } from "../patient/patient.service.js";
 
 const QUEUE_STATUSES = ["pending_dispensing", "partially_dispensed"];
-const URGENCY_RANK = { stat: 0, urgent: 1, routine: 2 };
+const QUEUE_LIMIT = 300;
 const STATUS_RANK = { out_of_stock: 2, low_stock: 1, in_stock: 0 };
 
 const PATIENT_FIELDS =
@@ -53,33 +53,38 @@ class PharmacyService {
   async queue({ hospitalId, urgency, search }) {
     requireHospital(hospitalId, "pharmacyService.queue");
     const query = { hospitalId, isDeleted: false, status: { $in: QUEUE_STATUSES } };
-    if (urgency) query.urgency = urgency;
 
     if (search) {
       const rx = new RegExp(escapeRegex(search.trim()), "i");
-      const patients = await PatientModel.find({
-        hospitalId,
-        isDeleted: false,
-        $or: [{ firstName: rx }, { lastName: rx }, { patientId: rx }],
-      })
-        .select("_id")
-        .limit(100);
-      query.$or = [{ prescriptionNumber: rx }, { patientId: { $in: patients.map((p) => p._id) } }];
+      const patientIds = await findPatientIds(hospitalId, search, 100);
+      query.$or = [{ prescriptionNumber: rx }, { patientId: { $in: patientIds } }];
     }
 
-    const prescriptions = await PrescriptionModel.find(query)
-      .populate("patientId", PATIENT_FIELDS)
-      .populate("doctorId", "firstName lastName designation")
-      .limit(300);
-
-    prescriptions.sort(
-      (a, b) =>
-        (URGENCY_RANK[a.urgency] ?? 9) - (URGENCY_RANK[b.urgency] ?? 9) ||
-        a.createdAt.getTime() - b.createdAt.getTime(),
-    );
+    /**
+     * Most urgent first, oldest first — read in that order and cut at 300.
+     *
+     * This used to take 300 waiting prescriptions in index order and sort
+     * those. Prescriptions nobody collects stay waiting, so after a year there
+     * are tens of thousands, and the 300 taken were the oldest routine ones:
+     * this morning's STAT was not on the screen at all.
+     */
+    const prescriptions = [];
+    for (const level of urgency ? [urgency] : ["stat", "urgent", "routine"]) {
+      if (prescriptions.length >= QUEUE_LIMIT) break;
+      prescriptions.push(
+        ...(await PrescriptionModel.find({ ...query, urgency: level })
+          .populate("patientId", PATIENT_FIELDS)
+          .populate("doctorId", "firstName lastName designation")
+          .sort({ createdAt: 1 })
+          .limit(QUEUE_LIMIT - prescriptions.length)
+          .lean()),
+      );
+    }
 
     const medicineIds = [...new Set(prescriptions.flatMap((p) => p.lines.map((l) => String(l.medicineId))))];
-    const items = await InventoryItemModel.find({ hospitalId, medicineId: { $in: medicineIds }, isDeleted: false });
+    // `$type` states what the medicine index's partial filter requires, so the
+    // planner can use it instead of reading every stock item in the hospital.
+    const items = await InventoryItemModel.find({ hospitalId, medicineId: { $in: medicineIds, $type: "objectId" }, isDeleted: false }).lean();
     const itemByMedicine = new Map(items.map((i) => [String(i.medicineId), i]));
     const { summary } = await inventoryService.stockSummary(hospitalId, { itemIds: items.map((i) => i._id) });
 
@@ -139,7 +144,7 @@ class PharmacyService {
     const medicineIds = rx.lines.map((l) => l.medicineId);
     const [medicines, items] = await Promise.all([
       MedicineModel.find({ _id: { $in: medicineIds }, hospitalId }).lean(),
-      InventoryItemModel.find({ hospitalId, medicineId: { $in: medicineIds }, isDeleted: false }),
+      InventoryItemModel.find({ hospitalId, medicineId: { $in: medicineIds, $type: "objectId" }, isDeleted: false }),
     ]);
     const medicineById = new Map(medicines.map((m) => [String(m._id), m]));
     const itemByMedicine = new Map(items.map((i) => [String(i.medicineId), i]));
@@ -441,6 +446,11 @@ class PharmacyService {
 
   async dispensingsFor(hospitalId, prescriptionId) {
     requireHospital(hospitalId, "pharmacyService.dispensingsFor");
+    // An empty list reads as "nothing dispensed yet" — the wrong answer for a
+    // prescription this hospital does not have.
+    if (!(await PrescriptionModel.exists({ _id: prescriptionId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Prescription not found", 404);
+    }
     return await DispensingModel.find({ hospitalId, prescriptionId }).sort({ dispensedAt: -1 });
   }
 

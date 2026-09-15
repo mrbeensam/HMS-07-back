@@ -8,6 +8,8 @@ import { calculateNews2, compareToPrevious, RISK_BANDS } from "./news2.js";
 import { buildDayRound } from "./drugRound.js";
 import { AdmissionModel } from "../admission/admission.model.js";
 import { PrescriptionModel } from "../prescription/prescription.model.js";
+import { PatientModel } from "../patient/patient.model.js";
+import { UserModel } from "../user/user.model.js";
 import { hospitalTimezone } from "../roster/roster.service.js";
 import { toInstant, todayIn, toWallTime } from "../../utils/hospitalTime.js";
 import { AppError } from "../../utils/AppError.js";
@@ -79,6 +81,12 @@ class NursingService {
 
     const patientId = admission ? admission.patientId : data.patientId;
     if (!patientId) throw new AppError("A patient is required", 400);
+    // Without an admission the id is only what the client sent, and the
+    // escalation board populates it: another hospital's patient would appear,
+    // by name, on this ward's screen.
+    if (!admission && !(await PatientModel.exists({ _id: patientId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Patient not found", 404);
+    }
 
     /**
      * Scale 2 comes from the admission, never from the request body.
@@ -336,6 +344,9 @@ class NursingService {
       isDeleted: false,
     });
     if (!admission) throw new AppError("Admission not found", 404);
+    if (data.correctsNoteId && !(await NursingNoteModel.exists({ _id: data.correctsNoteId, hospitalId, isDeleted: false }))) {
+      throw new AppError("The note being corrected was not found", 404);
+    }
 
     const tz = await hospitalTimezone(hospitalId);
     const takenAt = resolveTakenAt(data.takenAt, new Date(), admission.admittedAt);
@@ -418,12 +429,17 @@ class NursingService {
     const tz = await hospitalTimezone(hospitalId);
     const day = date || todayIn(tz);
 
+    // Only what the round is built from. A long-stay patient's full prescription
+    // history, hydrated with every safety alert, was most of the bedside chart's time.
     const prescriptions = await PrescriptionModel.find({
       hospitalId,
       patientId: admission.patientId?._id || admission.patientId,
       status: { $ne: "cancelled" },
       isDeleted: false,
-    }).sort({ createdAt: -1 });
+    })
+      .select("prescriptionNumber lines")
+      .sort({ createdAt: -1 })
+      .lean();
 
     const slots = buildDayRound({ prescriptions, date: day });
 
@@ -504,6 +520,9 @@ class NursingService {
     if (!item) throw new AppError("That medicine is not on this prescription", 404);
     if (item.status === "cancelled") {
       throw new AppError("That medicine has been cancelled", 409, { code: "ITEM_CANCELLED" });
+    }
+    if (data.witnessedBy && !(await UserModel.exists({ _id: data.witnessedBy, hospitalId, isDeleted: false }))) {
+      throw new AppError("Witness not found", 404);
     }
 
     // Anything other than a plain administration needs a reason. "Omitted" with
@@ -649,12 +668,16 @@ class NursingService {
     ]);
 
     const latest = observations.find((o) => o.news2Complete) || null;
+    // `drugRound` already loaded it fully populated. The fallback is only
+    // reached when the round threw — a patient with no prescription still
+    // needs a header saying who and where they are.
+    const admission = round?.admission || (await this.admissionHeader({ hospitalId, admissionId }));
+    // Otherwise an admission this hospital does not have answers 200 with an
+    // empty chart, as though the patient simply had no observations yet.
+    if (!admission) throw new AppError("Admission not found", 404);
 
     return {
-      // `drugRound` already loaded it fully populated. The fallback is only
-      // reached when the round threw — a patient with no prescription still
-      // needs a header saying who and where they are.
-      admission: round?.admission || (await this.admissionHeader({ hospitalId, admissionId })),
+      admission,
       observations,
       notes,
       handovers,

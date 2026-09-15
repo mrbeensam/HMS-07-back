@@ -1,6 +1,7 @@
 import { admissionService } from "./admission.service.js";
 import { toAdmissionDto, toAdmissionListDto } from "./admission.dto.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
+import { breakGlassService } from "../breakglass/breakglass.service.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
@@ -62,6 +63,8 @@ const admissionController = {
   }),
 
   getById: asyncHandler(async (req, res) => {
+    // A restricted patient's admission is part of their record.
+    const access = await breakGlassService.assertCanReadClinical(req.user, { admissionId: req.validated.params.id });
     const admission = await admissionService.getById(
       req.validated.params.id,
       req.user.hospitalId,
@@ -71,7 +74,9 @@ const admissionController = {
       entityType: "Admission",
       entityId: admission._id,
       patientId: admission.patientId?._id || admission.patientId,
-      description: `Viewed admission ${admission.admissionNumber}`,
+      breakGlass: Boolean(access.viaBreakGlass),
+      reason: access.viaBreakGlass ? access.grant.reason : "",
+      description: `${access.viaBreakGlass ? "EMERGENCY ACCESS: viewed" : "Viewed"} admission ${admission.admissionNumber}`,
     });
     sendSuccess(res, { data: toAdmissionDto(admission) });
   }),

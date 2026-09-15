@@ -142,12 +142,42 @@ class BreakGlassService {
       {
         code: "RECORD_RESTRICTED",
         details: {
+          // Named, because a ward screen asks by admission: the prompt needs to
+          // know whose record it is offering to open.
+          patientId: String(patient._id),
           canBreakGlass: hasClinicalScope(user),
           categories: BREAK_GLASS_CATEGORIES,
           minutes: BREAK_GLASS_MINUTES,
         },
       },
     );
+  }
+
+  /**
+   * The same gate for everything that reaches a patient through an admission
+   * or a patient id instead of the record itself — the bedside chart,
+   * observations, notes, the drug round, handovers, the admission.
+   *
+   * Without this a restriction held on the medical record and nowhere else: a
+   * clinician refused the record could read the same patient's chart from the
+   * ward. Writes are not gated here — a nurse must always be able to chart
+   * vitals on the patient in front of her — only reads.
+   *
+   * Resolves quietly when the admission or patient is not in this hospital;
+   * the handler's own lookup answers that with its 404, as it always has.
+   */
+  async assertCanReadClinical(user, { admissionId, patientId } = {}) {
+    let pid = patientId;
+    if (!pid && admissionId) {
+      const admission = await AdmissionModel.findOne({ _id: admissionId, hospitalId: user.hospitalId })
+        .select("patientId")
+        .lean();
+      pid = admission?.patientId;
+    }
+    if (!pid) return { allowed: true, viaBreakGlass: false };
+    const patient = await PatientModel.findOne({ _id: pid, hospitalId: user.hospitalId }).select("accessRestricted").lean();
+    if (!patient) return { allowed: true, viaBreakGlass: false };
+    return this.checkRecordAccess(user, patient);
   }
 
   async breakGlass(user, patientId, { category, reason }) {
@@ -216,6 +246,11 @@ class BreakGlassService {
   }
 
   async activeGrant(user, patientId) {
+    // A patient this hospital does not have is a 404 here as on every other
+    // patient route; `null` is reserved for "yours, but no grant".
+    if (!(await PatientModel.exists({ _id: patientId, hospitalId: user.hospitalId, isDeleted: false }))) {
+      throw new AppError("Patient not found", 404);
+    }
     return await BreakGlassGrantModel.findOne({
       hospitalId: user.hospitalId,
       userId: user.id,

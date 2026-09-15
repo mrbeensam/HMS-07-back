@@ -2,6 +2,7 @@ import { PrescriptionModel } from "./prescription.model.js";
 import { MedicineModel } from "../medicine/medicine.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { ConsultationModel } from "../consultation/consultation.model.js";
+import { AdmissionModel } from "../admission/admission.model.js";
 import { nextSequence } from "../common/counter.model.js";
 import {
   checkPrescription,
@@ -226,6 +227,9 @@ class PrescriptionService {
           code: "PATIENT_MISMATCH",
         });
       }
+    }
+    if (data.admissionId && !(await AdmissionModel.exists({ _id: data.admissionId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Admission not found", 404);
     }
 
     const medicines = await this.#resolveMedicines(hospitalId, data.lines);

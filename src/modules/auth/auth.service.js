@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import crypto, { randomUUID } from "node:crypto";
 
 import { env } from "../../config/env.js";
+import { JWT_ALGORITHM, TOKEN_USE } from "../../config/jwt.js";
 import { AppError } from "../../utils/AppError.js";
 import { logger } from "../../config/logger.js";
 import { UserModel, hashPassword, verifyPassword } from "../user/user.model.js";
@@ -10,6 +11,7 @@ import { HospitalModel } from "../hospital/hospital.model.js";
 import { SessionModel } from "./session.model.js";
 import { defaultPermissionsFor } from "../../config/roles.js";
 import { sendPasswordResetEmail } from "../../utils/emailService.js";
+import { assertActiveHospital } from "../../middlewares/auth.js";
 
 /**
  * A bcrypt hash of a value nobody knows.
@@ -18,30 +20,54 @@ import { sendPasswordResetEmail } from "../../utils/emailService.js";
  * password take the same time. Without it, response timing tells an attacker
  * which addresses belong to real staff — and hospital staff directories are
  * usually semi-public, which makes the confirmation worth more than it looks.
+ *
+ * Hashed at the SAME cost as real passwords. It was once fixed at 10 rounds
+ * against real hashes at 12: an unknown email answered four times faster than
+ * a known one, which is the very signal this exists to remove.
  */
-const DUMMY_HASH = bcrypt.hashSync("no-such-account-placeholder", 10);
+const DUMMY_HASH = bcrypt.hashSync("no-such-account-placeholder", env.BCRYPT_ROUNDS);
 
 const RESET_CODE_TTL_MINUTES = 15;
 const RESET_MAX_ATTEMPTS = 5;
 
-function signAccessToken(user) {
+/**
+ * How long the refresh token that was just rotated away is answered with a
+ * plain refusal rather than treated as theft. Two tabs, or a retry after a
+ * response lost on the wire, present it within a second or two; a stolen copy
+ * turns up later.
+ */
+const REFRESH_REUSE_GRACE_MS = 30_000;
+
+const invalidCredentials = () =>
+  new AppError("Email or password is incorrect", 401, { code: "INVALID_CREDENTIALS" });
+
+const refreshInvalid = () =>
+  new AppError("Session expired. Sign in again.", 401, { code: "REFRESH_INVALID" });
+
+function signAccessToken(user, sessionId) {
   return jwt.sign(
     {
       sub: String(user._id),
       hos: String(user.hospitalId),
       role: user.role,
-      use: "access",
+      use: TOKEN_USE.ACCESS,
+      ...(sessionId ? { sid: String(sessionId) } : {}),
     },
     env.JWT_ACCESS_SECRET,
-    { expiresIn: env.JWT_ACCESS_EXPIRES_IN },
+    { expiresIn: env.JWT_ACCESS_EXPIRES_IN, algorithm: JWT_ALGORITHM },
   );
 }
 
-function signRefreshToken(user, tokenId) {
+function signRefreshToken(user, tokenId, sessionId) {
   return jwt.sign(
-    { sub: String(user._id), jti: tokenId, use: "refresh" },
+    {
+      sub: String(user._id),
+      jti: tokenId,
+      use: TOKEN_USE.REFRESH,
+      ...(sessionId ? { sid: String(sessionId) } : {}),
+    },
     env.JWT_REFRESH_SECRET,
-    { expiresIn: env.JWT_REFRESH_EXPIRES_IN },
+    { expiresIn: env.JWT_REFRESH_EXPIRES_IN, algorithm: JWT_ALGORITHM },
   );
 }
 
@@ -52,14 +78,44 @@ function expiryFromNow(spec) {
   return new Date(Date.now() + ms);
 }
 
+/**
+ * What is stored for a reset code: an HMAC bound to the account.
+ *
+ * A plain SHA-256 of a six-digit code is reversed by hashing all million codes,
+ * which takes well under a second — so a read of the users collection handed
+ * over every outstanding code. Keyed with a server secret and the user id, the
+ * stored value is useless without the secret and cannot be precomputed once
+ * for every account.
+ */
+function hashResetCode(userId, code) {
+  return crypto
+    .createHmac("sha256", env.JWT_REFRESH_SECRET)
+    .update(`password-reset:${String(userId)}:${String(code)}`)
+    .digest("hex");
+}
+
+function sameHash(a, b) {
+  const left = Buffer.from(String(a || ""), "utf8");
+  const right = Buffer.from(String(b || ""), "utf8");
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function lockedError(lockedUntil) {
+  const minutes = Math.ceil((lockedUntil.getTime() - Date.now()) / 60000);
+  return new AppError(
+    `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    423,
+    { code: "ACCOUNT_LOCKED", details: { lockedUntil } },
+  );
+}
+
 class AuthService {
   /**
    * Resolve the account an email belongs to.
    *
-   * A person may hold accounts at more than one hospital on the platform. When
-   * they do, the caller must say which — silently picking the first would sign a
-   * locum into the wrong hospital's patient list, which is both a data breach
-   * and a clinical hazard.
+   * Internal only — used to file a failed sign-in under the right hospital's
+   * audit trail. It is NOT an answer to an unauthenticated caller: that is
+   * `hospitalsForCredentials`, which needs the password first.
    */
   async resolveAccounts(email) {
     const users = await UserModel.find({
@@ -78,6 +134,63 @@ class AuthService {
       }));
   }
 
+  /** The picker entries for accounts whose password has already been verified. */
+  async #hospitalChoices(users) {
+    const hospitals = await HospitalModel.find({
+      _id: { $in: users.map((u) => u.hospitalId) },
+      isDeleted: false,
+    }).select("name code");
+    return hospitals.map((h) => ({
+      hospitalId: String(h._id),
+      hospitalName: h.name,
+      hospitalCode: h.code,
+    }));
+  }
+
+  /**
+   * The accounts among `candidates` this password opens, or a refusal.
+   *
+   * A person with accounts at two hospitals is asked which one to use. That
+   * question used to be asked BEFORE the password was checked, and the picker
+   * listed every hospital the address belonged to — so anyone could type a
+   * doctor's email and learn where they work. Now the password is checked
+   * first, and only the hospitals it actually opens are named.
+   */
+  async #accountsMatching(candidates, password) {
+    const unlocked = candidates.filter((c) => !c.isLocked());
+    if (!unlocked.length) {
+      const soonest = candidates
+        .map((c) => c.lockedUntil)
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+      throw lockedError(soonest);
+    }
+
+    const matched = [];
+    for (const candidate of unlocked) {
+      if (await verifyPassword(password, candidate.passwordHash)) matched.push(candidate);
+    }
+    if (!matched.length) {
+      await Promise.all(unlocked.map((c) => this.#registerFailedAttempt(c)));
+      throw invalidCredentials();
+    }
+    return matched;
+  }
+
+  /** Which hospitals this email AND password open — the login picker. */
+  async hospitalsForCredentials({ email, password }) {
+    const candidates = await UserModel.find({
+      email: String(email).toLowerCase().trim(),
+      isDeleted: false,
+    }).select("+passwordHash");
+
+    if (!candidates.length) {
+      await bcrypt.compare(password, DUMMY_HASH);
+      throw invalidCredentials();
+    }
+    const matched = await this.#accountsMatching(candidates, password);
+    return await this.#hospitalChoices(matched);
+  }
+
   async login({ email, password, hospitalId, deviceId, deviceName, ip, userAgent }) {
     const normalised = String(email).toLowerCase().trim();
 
@@ -87,11 +200,14 @@ class AuthService {
       ...(hospitalId ? { hospitalId } : {}),
     }).select("+passwordHash");
 
-    // More than one match and no hospital named — ask, do not guess.
+    // More than one match and no hospital named — ask, do not guess. Silently
+    // picking the first would sign a locum into the wrong hospital's patient
+    // list, which is both a data breach and a clinical hazard.
     if (!hospitalId && candidates.length > 1) {
+      const matched = await this.#accountsMatching(candidates, password);
       throw new AppError("Choose which hospital to sign in to", 409, {
         code: "HOSPITAL_SELECTION_REQUIRED",
-        details: { hospitals: await this.resolveAccounts(normalised) },
+        details: { hospitals: await this.#hospitalChoices(matched) },
       });
     }
 
@@ -100,29 +216,18 @@ class AuthService {
     // Unknown email: still spend the bcrypt time, still answer identically.
     if (!user) {
       await bcrypt.compare(password, DUMMY_HASH);
-      throw new AppError("Email or password is incorrect", 401, {
-        code: "INVALID_CREDENTIALS",
-      });
+      throw invalidCredentials();
     }
 
     // Lockout is checked BEFORE the password compare. Checking after would let
     // an attacker keep testing passwords against a locked account and learn
     // which one was right from the response.
-    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-      const minutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
-      throw new AppError(
-        `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
-        423,
-        { code: "ACCOUNT_LOCKED", details: { lockedUntil: user.lockedUntil } },
-      );
-    }
+    if (user.isLocked()) throw lockedError(user.lockedUntil);
 
     const ok = await verifyPassword(password, user.passwordHash);
     if (!ok) {
       await this.#registerFailedAttempt(user);
-      throw new AppError("Email or password is incorrect", 401, {
-        code: "INVALID_CREDENTIALS",
-      });
+      throw invalidCredentials();
     }
 
     if (!user.isActive) {
@@ -132,21 +237,8 @@ class AuthService {
     }
 
     const hospital = await HospitalModel.findById(user.hospitalId);
-    if (!hospital || hospital.isDeleted) {
-      throw new AppError("Email or password is incorrect", 401, {
-        code: "INVALID_CREDENTIALS",
-      });
-    }
-    if (hospital.approvalStatus === "pending") {
-      throw new AppError("This hospital is awaiting approval", 403, {
-        code: "HOSPITAL_PENDING_APPROVAL",
-      });
-    }
-    if (hospital.approvalStatus === "rejected" || !hospital.isActive) {
-      throw new AppError("This hospital account is not active", 403, {
-        code: "HOSPITAL_INACTIVE",
-      });
-    }
+    if (!hospital || hospital.isDeleted) throw invalidCredentials();
+    await assertActiveHospital(user.hospitalId);
 
     // Clean slate on success.
     user.failedLoginAttempts = 0;
@@ -176,6 +268,9 @@ class AuthService {
    * refresh: a ward tablet coming back from a power cut must not be told it has
    * hit a limit, because the person holding it needs the record now and has no
    * idea what a device slot is.
+   *
+   * Both tokens carry the session id, so signing this device out ends its
+   * access token as well as its refresh token.
    */
   async #issueSession(user, { deviceId, deviceName, ip, userAgent }) {
     const limit = env.MAX_DEVICES_PER_USER;
@@ -197,21 +292,25 @@ class AuthService {
     }
 
     const tokenId = randomUUID();
-    const accessToken = signAccessToken(user);
-    const refreshToken = signRefreshToken(user, tokenId);
+    // Stamped before the tokens are signed, so their `iat` is never earlier
+    // than the session they belong to.
+    const startedAt = new Date();
     const expiresAt = expiryFromNow(env.JWT_REFRESH_EXPIRES_IN);
 
-    await SessionModel.findOneAndUpdate(
+    const session = await SessionModel.findOneAndUpdate(
       { userId: user._id, deviceId },
       {
         hospitalId: user.hospitalId,
         userId: user._id,
         tokenId,
+        previousTokenId: null,
+        rotatedAt: null,
+        startedAt,
         deviceId,
         deviceName: deviceName || "",
         ip: ip || "",
         userAgent: userAgent || "",
-        lastUsedAt: new Date(),
+        lastUsedAt: startedAt,
         expiresAt,
         revokedAt: null,
         revokedReason: "",
@@ -219,47 +318,67 @@ class AuthService {
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
 
-    return { accessToken, refreshToken };
+    return {
+      accessToken: signAccessToken(user, session._id),
+      refreshToken: signRefreshToken(user, tokenId, session._id),
+    };
   }
 
   /**
-   * Rotate a refresh token.
+   * Rotate a refresh token, and treat a replay as theft.
    *
-   * Every refresh issues a new `jti` and overwrites the stored one, so a token
-   * that is presented twice is either a replay or a stolen copy. Either way the
-   * second presentation fails, because the stored jti no longer matches.
+   * Every refresh issues a new `jti`. A token presented after its jti was
+   * rotated away is either a stolen copy or the legitimate client arriving
+   * second to a thief — and there is no telling which. Both mean the session is
+   * compromised, so it is revoked: the thief's next refresh fails too, and the
+   * real user signs in again, which is the only step that re-establishes who
+   * holds the device.
+   *
+   * The one exception is the immediately previous token within a few seconds
+   * — two tabs refreshing at the same moment — which is refused without
+   * revoking anything.
    */
   async refresh({ refreshToken, ip, userAgent }) {
     let payload;
     try {
-      payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET);
+      payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, { algorithms: [JWT_ALGORITHM] });
     } catch {
-      throw new AppError("Session expired. Sign in again.", 401, {
-        code: "REFRESH_INVALID",
-      });
+      throw refreshInvalid();
     }
-    if (payload.use !== "refresh") {
-      throw new AppError("Session expired. Sign in again.", 401, {
-        code: "REFRESH_INVALID",
-      });
+    if (
+      payload.use !== TOKEN_USE.REFRESH ||
+      typeof payload.sub !== "string" ||
+      typeof payload.jti !== "string"
+    ) {
+      throw refreshInvalid();
     }
 
-    const session = await SessionModel.findOne({
-      userId: payload.sub,
-      tokenId: payload.jti,
-    });
-    if (!session || !session.isLive()) {
-      throw new AppError("Session expired. Sign in again.", 401, {
-        code: "REFRESH_INVALID",
-      });
+    const session = await (payload.sid
+      ? SessionModel.findOne({ _id: payload.sid, userId: payload.sub })
+      : SessionModel.findOne({ userId: payload.sub, tokenId: payload.jti })
+    ).catch(() => null);
+    if (!session || !session.isLive()) throw refreshInvalid();
+
+    if (session.tokenId !== payload.jti) {
+      const justRotated =
+        session.previousTokenId === payload.jti &&
+        session.rotatedAt &&
+        Date.now() - session.rotatedAt.getTime() < REFRESH_REUSE_GRACE_MS;
+      if (!justRotated) {
+        await SessionModel.updateOne(
+          { _id: session._id, revokedAt: null },
+          { revokedAt: new Date(), revokedReason: "refresh token reuse detected" },
+        );
+        logger.warn(
+          { userId: String(session.userId), sessionId: String(session._id) },
+          "Refresh token reuse detected — session revoked",
+        );
+      }
+      throw refreshInvalid();
     }
 
     const user = await UserModel.findById(payload.sub);
-    if (!user || user.isDeleted) {
-      throw new AppError("Session expired. Sign in again.", 401, {
-        code: "REFRESH_INVALID",
-      });
-    }
+    if (!user || user.isDeleted) throw refreshInvalid();
     if (!user.isActive) {
       await SessionModel.updateOne(
         { _id: session._id },
@@ -269,36 +388,70 @@ class AuthService {
         code: "ACCOUNT_DISABLED",
       });
     }
+    // A suspended hospital's staff stop getting fresh tokens, not merely
+    // refused on each use of one.
+    await assertActiveHospital(user.hospitalId);
 
+    // Conditional on the jti still being the one presented. Two refreshes
+    // racing with the same token otherwise both rotate, and the loser walks
+    // away holding a token that was never stored — which its next refresh
+    // would report as theft.
     const tokenId = randomUUID();
-    session.tokenId = tokenId;
-    session.lastUsedAt = new Date();
-    session.expiresAt = expiryFromNow(env.JWT_REFRESH_EXPIRES_IN);
-    if (ip) session.ip = ip;
-    if (userAgent) session.userAgent = userAgent;
-    await session.save();
+    const rotated = await SessionModel.findOneAndUpdate(
+      { _id: session._id, tokenId: payload.jti, revokedAt: null },
+      {
+        $set: {
+          tokenId,
+          previousTokenId: payload.jti,
+          rotatedAt: new Date(),
+          lastUsedAt: new Date(),
+          expiresAt: expiryFromNow(env.JWT_REFRESH_EXPIRES_IN),
+          ...(ip ? { ip } : {}),
+          ...(userAgent ? { userAgent } : {}),
+        },
+      },
+      { new: true },
+    );
+    if (!rotated) throw refreshInvalid();
 
     return {
-      accessToken: signAccessToken(user),
-      refreshToken: signRefreshToken(user, tokenId),
+      accessToken: signAccessToken(user, rotated._id),
+      refreshToken: signRefreshToken(user, tokenId, rotated._id),
       user,
     };
   }
 
+  /**
+   * Revoke the session a refresh token belongs to. Returns the session, when
+   * one was signed out, so the controller can audit it — the request carries
+   * no access token to say who was signing out.
+   */
   async logout({ refreshToken }) {
-    if (!refreshToken) return { message: "Signed out" };
+    if (!refreshToken) return { message: "Signed out", session: null };
     try {
-      const payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET);
-      await SessionModel.updateOne(
-        { userId: payload.sub, tokenId: payload.jti },
+      const payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, {
+        algorithms: [JWT_ALGORITHM],
+      });
+      if (payload.use !== TOKEN_USE.REFRESH) return { message: "Signed out", session: null };
+      const filter = payload.sid
+        ? {
+            _id: payload.sid,
+            userId: payload.sub,
+            $or: [{ tokenId: payload.jti }, { previousTokenId: payload.jti }],
+          }
+        : { userId: payload.sub, tokenId: payload.jti };
+      const session = await SessionModel.findOneAndUpdate(
+        { ...filter, revokedAt: null },
         { revokedAt: new Date(), revokedReason: "signed out" },
+        { new: true },
       );
+      return { message: "Signed out", session };
     } catch {
       // An expired or malformed token is already unusable. Reporting an error
       // would leave a client unable to complete a sign-out it can see no way
       // to fix.
+      return { message: "Signed out", session: null };
     }
-    return { message: "Signed out" };
   }
 
   async listSessions(userId) {
@@ -407,17 +560,21 @@ class AuthService {
 
     if (user) {
       const code = String(crypto.randomInt(100000, 1000000));
-      user.resetCodeHash = crypto.createHash("sha256").update(code).digest("hex");
+      user.resetCodeHash = hashResetCode(user._id, code);
       user.resetCodeExpiresAt = new Date(Date.now() + RESET_CODE_TTL_MINUTES * 60_000);
       user.resetAttempts = 0;
       await user.save();
 
-      await sendPasswordResetEmail({
+      // Not awaited. Delivery takes as long as the mail server does — often
+      // hundreds of milliseconds — and only for addresses that exist, so
+      // awaiting it answered "is this a real account" through the response
+      // time while the body carefully said nothing.
+      sendPasswordResetEmail({
         to: user.email,
         name: user.firstName,
         code,
         expiresInMinutes: RESET_CODE_TTL_MINUTES,
-      });
+      }).catch((err) => logger.error({ err }, "Reset email could not be queued"));
     }
 
     return {
@@ -433,9 +590,12 @@ class AuthService {
    * against one account with an attempt limit.
    */
   async resetPassword({ email, code, newPassword, hospitalId }) {
+    // The account with a live code, when the address has accounts at more
+    // than one hospital and the caller did not say which.
     const user = await UserModel.findOne({
       email: String(email).toLowerCase().trim(),
       isDeleted: false,
+      resetCodeExpiresAt: { $gt: new Date() },
       ...(hospitalId ? { hospitalId } : {}),
     }).select("+resetCodeHash +passwordHash");
 
@@ -443,8 +603,7 @@ class AuthService {
       code: "RESET_CODE_INVALID",
     });
 
-    if (!user || !user.resetCodeHash || !user.resetCodeExpiresAt) throw invalid;
-    if (user.resetCodeExpiresAt.getTime() < Date.now()) throw invalid;
+    if (!user || !user.resetCodeHash) throw invalid;
 
     if ((user.resetAttempts || 0) >= RESET_MAX_ATTEMPTS) {
       user.resetCodeHash = null;
@@ -455,8 +614,7 @@ class AuthService {
       });
     }
 
-    const hash = crypto.createHash("sha256").update(String(code)).digest("hex");
-    if (hash !== user.resetCodeHash) {
+    if (!sameHash(hashResetCode(user._id, code), user.resetCodeHash)) {
       user.resetAttempts = (user.resetAttempts || 0) + 1;
       await user.save();
       throw invalid;
@@ -489,4 +647,4 @@ class AuthService {
 }
 
 export const authService = new AuthService();
-export { signAccessToken, signRefreshToken, expiryFromNow };
+export { signAccessToken, signRefreshToken, expiryFromNow, hashResetCode };

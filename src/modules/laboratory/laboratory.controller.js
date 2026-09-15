@@ -144,9 +144,9 @@ const laboratoryController = {
 
     if (to === "reported") {
       // LB-05: the result reaches the ordering doctor's screen when it exists.
+      // Ids only, like every realtime event — the client refetches the report.
       emitToUser(String(order.doctorId), "lab:reported", {
         orderId: String(order._id),
-        testName: order.testName,
         hasCritical: order.hasCritical,
       });
     }

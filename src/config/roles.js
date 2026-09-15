@@ -156,10 +156,14 @@ export const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
 
   // Full clinical. Explicitly NOT billing — "Billing sees what a service cost,
   // never why it was ordered" has a mirror: the doctor never sees the amount.
+  //
+  // No APPOINTMENTS_VIEW: section 5.2 gives the Appointment List to REC only and
+  // AP-04 says a doctor "sees only their own appointments" — that is
+  // /appointments/my-schedule (consultation.manage). The OPD queue stays
+  // reachable through OPD_QUEUE_MANAGE (5.2 "OPD Queue: REC, DOC").
   [ROLES.DOCTOR]: [
     P.DASHBOARD_VIEW,
     P.PATIENTS_VIEW,
-    P.APPOINTMENTS_VIEW,
     P.OPD_QUEUE_MANAGE,
     P.RECORD_VIEW,
     P.CONSULTATION_MANAGE,
@@ -226,10 +230,13 @@ export const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
   // without being able to read it — RECORD_VIEW is deliberately absent, and
   // `resolvePermissions` does NOT blanket-grant everything to admins the way a
   // simpler system would.
+  //
+  // No PATIENTS_VIEW and no APPOINTMENTS_VIEW either (Phase 10 sweep): section
+  // 5.2 lists neither patient search nor the appointment list for ADM, section 2
+  // gives the administrator "No — governance only", and the appointment payloads
+  // carry each patient's allergy band. Roster reads go through HOSPITAL_CONFIG.
   [ROLES.ADMIN]: [
     P.DASHBOARD_VIEW,
-    P.PATIENTS_VIEW,
-    P.APPOINTMENTS_VIEW,
     P.BEDS_VIEW,
     P.BEDS_MANAGE,
     P.BILLING_VIEW,

@@ -8,6 +8,7 @@ const STATUS_CODE_TO_ERROR_CODE = {
   404: "NOT_FOUND",
   409: "CONFLICT",
   410: "GONE",
+  413: "PAYLOAD_TOO_LARGE",
   422: "UNPROCESSABLE_ENTITY",
   423: "LOCKED",
   429: "TOO_MANY_REQUESTS",
@@ -87,6 +88,16 @@ function errorHandler(err, _req, res, _next) {
     });
   }
 
+  // An id that is not an ObjectId, reaching a query that was not validated.
+  // A 500 here logged a stack for every mistyped URL, and its message named
+  // the model and the path the value was cast for.
+  if (!isAppError && err && err.name === "CastError") {
+    return res.status(400).json({
+      success: false,
+      error: { code: "VALIDATION_ERROR", message: "Not a valid id" },
+    });
+  }
+
   const upload = isAppError ? null : uploadError(err);
   const bodyStatus =
     !isAppError && err && err.expose === true && isClientStatus(err.status)
@@ -96,19 +107,28 @@ function errorHandler(err, _req, res, _next) {
   const statusCode = isAppError
     ? err.statusCode
     : (upload?.status ?? bodyStatus ?? 500);
-  const message = isAppError
-    ? err.message
-    : upload
-      ? upload.message
-      : bodyStatus
-        ? clientBodyMessage(err)
-        : "Internal server error";
-  const details = isAppError ? err.details : undefined;
   const code = getErrorCode(statusCode, err, isAppError);
 
-  if (statusCode >= 500) {
+  // A server-side failure never describes itself to the client, even when a
+  // service threw it as an AppError: the message of a 500 is written for the
+  // developer reading the log, and in production it goes only there.
+  const serverFault = statusCode >= 500;
+  const hideDetail = serverFault && process.env.NODE_ENV === "production";
+
+  const message = hideDetail
+    ? "Internal server error"
+    : isAppError
+      ? err.message
+      : upload
+        ? upload.message
+        : bodyStatus
+          ? clientBodyMessage(err)
+          : "Internal server error";
+  const details = isAppError && !hideDetail ? err.details : undefined;
+
+  if (serverFault) {
     logger.error(err, "Unhandled server error");
-  } else if (!process.env.NODE_ENV || process.env.NODE_ENV !== "production") {
+  } else if (process.env.NODE_ENV !== "production") {
     logger.debug({ code, statusCode, message }, "Request error");
   }
 

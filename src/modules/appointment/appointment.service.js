@@ -5,6 +5,7 @@ import {
 } from "./appointment.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { UserModel } from "../user/user.model.js";
+import { DepartmentModel } from "../department/department.model.js";
 import { rosterService, hospitalTimezone } from "../roster/roster.service.js";
 import { patientService } from "../patient/patient.service.js";
 import { nextSequence } from "../common/counter.model.js";
@@ -19,6 +20,7 @@ import { isDuplicateClientOp } from "../common/clientOp.js";
 import {
   runPagedQuery,
   requireHospital,
+  escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 /**
@@ -61,6 +63,7 @@ class AppointmentService {
       isActive: true,
     });
     if (!doctor) throw new AppError("Doctor not found", 404);
+    await this.#assertDepartment(hospitalId, data.departmentId);
 
     const tz = await hospitalTimezone(hospitalId);
     const scheduledDate = coerceCalendarDate(data.date, tz);
@@ -168,6 +171,7 @@ class AppointmentService {
       isActive: true,
     });
     if (!doctor) throw new AppError("Doctor not found", 404);
+    await this.#assertDepartment(hospitalId, data.departmentId);
 
     const now = new Date();
     const tz = await hospitalTimezone(hospitalId);
@@ -208,6 +212,13 @@ class AppointmentService {
     return await nextSequence(hospitalId, `token:${calendarDate}`);
   }
 
+  /** Populated on every appointment read; another hospital's id would show its name. */
+  async #assertDepartment(hospitalId, departmentId) {
+    if (departmentId && !(await DepartmentModel.exists({ _id: departmentId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Department not found", 404);
+    }
+  }
+
   /**
    * AP-02: reschedule.
    *
@@ -236,6 +247,7 @@ class AppointmentService {
     }
 
     const doctorId = data.doctorId || original.doctorId;
+    await this.#assertDepartment(hospitalId, data.departmentId);
     const tz = await hospitalTimezone(hospitalId);
     const scheduledDate = coerceCalendarDate(data.date, tz);
     if (!scheduledDate) throw new AppError("Enter a valid date", 400);
@@ -466,7 +478,9 @@ class AppointmentService {
     }
 
     if (search) {
-      query.appointmentNumber = new RegExp(String(search).trim(), "i");
+      // Escaped like every other search box. This one alone compiled the typed
+      // text as a pattern, so "(a+)+$" from the booking screen was a ReDoS.
+      query.appointmentNumber = new RegExp(escapeRegex(String(search).trim()), "i");
     }
 
     return await runPagedQuery({

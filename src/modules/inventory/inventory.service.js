@@ -658,12 +658,46 @@ class InventoryService {
    */
   async lowStock(hospitalId) {
     requireHospital(hospitalId, "inventoryService.lowStock");
-    const items = await InventoryItemModel.find({ hospitalId, isDeleted: false, isActive: true }).sort({ name: 1 });
-    const { summary, today } = await this.stockSummary(hospitalId, { itemIds: items.map((i) => i._id) });
+    const { low, today } = await this.#lowItems(hospitalId);
 
-    const everStocked = new Set(
-      (await StockBatchModel.distinct("itemId", { hospitalId })).map(String),
-    );
+    const shortCutoff = addDays(today, SHORT_DATED_DAYS);
+    const [expiring, expired] = await Promise.all([
+      StockBatchModel.find({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $gte: today, $lte: shortCutoff } })
+        .populate("itemId", "code name unit")
+        .sort({ expiryDate: 1 })
+        .limit(200)
+        .lean(),
+      StockBatchModel.find({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $lt: today } })
+        .populate("itemId", "code name unit")
+        .sort({ expiryDate: 1 })
+        .limit(200)
+        .lean(),
+    ]);
+
+    return { low, expiring, expired, today };
+  }
+
+  /**
+   * Items at or below their reorder level.
+   *
+   * Every batch in the hospital is summarised in one aggregation rather than
+   * filtered by an `$in` of every item id — for a full catalogue that list is
+   * thousands long and costs more to match than the batches it narrows.
+   */
+  async #lowItems(hospitalId) {
+    // Three reads that do not depend on each other, side by side: on a full
+    // catalogue each is tens of milliseconds, and in sequence they were the
+    // whole of the low-stock screen's wait.
+    const [items, { summary, today }, stocked] = await Promise.all([
+      InventoryItemModel.find({ hospitalId, isDeleted: false, isActive: true })
+        .select("code name category medicineId unit reorderLevel unitPrice isActive")
+        .sort({ name: 1 })
+        .lean(),
+      this.stockSummary(hospitalId),
+      StockBatchModel.distinct("itemId", { hospitalId }),
+    ]);
+
+    const everStocked = new Set(stocked.map(String));
 
     const low = [];
     for (const item of items) {
@@ -675,20 +709,7 @@ class InventoryService {
           : usable === 0 && everStocked.has(String(item._id));
       if (flagged) low.push({ item, stock: s, usable });
     }
-
-    const shortCutoff = addDays(today, SHORT_DATED_DAYS);
-    const [expiring, expired] = await Promise.all([
-      StockBatchModel.find({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $gte: today, $lte: shortCutoff } })
-        .populate("itemId", "code name unit")
-        .sort({ expiryDate: 1 })
-        .limit(200),
-      StockBatchModel.find({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $lt: today } })
-        .populate("itemId", "code name unit")
-        .sort({ expiryDate: 1 })
-        .limit(200),
-    ]);
-
-    return { low, expiring, expired, today };
+    return { low, today };
   }
 
   async movements({ hospitalId, itemId, batchId, type, reference, page, limit }) {
@@ -698,7 +719,9 @@ class InventoryService {
     if (batchId) query.batchId = batchId;
     if (type) query.type = type;
     if (reference) query.reference = reference;
-    return await runPagedQuery({ model: StockMovementModel, query, page, limit: limit || 50, sortBy: "at", sortDir: "desc" });
+    // Counted to 10,000: an exact total of a year's ledger walked hundreds of
+    // thousands of keys on every page turn. See runPagedQuery.
+    return await runPagedQuery({ model: StockMovementModel, query, page, limit: limit || 50, sortBy: "at", sortDir: "desc", countLimit: 10_000, lean: true });
   }
 
   /** Pharmacy batches for a set of items, for the dispensing screen. */
@@ -708,9 +731,20 @@ class InventoryService {
       .session(session);
   }
 
+  /**
+   * The dashboard tiles: counts, without loading and populating the lists the
+   * low-stock screen shows. Expiring and expired are exact counts, where the
+   * lists stop at 200.
+   */
   async pendingCounts(hospitalId) {
-    const { low, expiring, expired } = await this.lowStock(hospitalId);
-    return { lowStock: low.length, expiringSoon: expiring.length, expiredOnShelf: expired.length };
+    requireHospital(hospitalId, "inventoryService.pendingCounts");
+    const { low, today } = await this.#lowItems(hospitalId);
+    const shortCutoff = addDays(today, SHORT_DATED_DAYS);
+    const [expiringSoon, expiredOnShelf] = await Promise.all([
+      StockBatchModel.countDocuments({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $gte: today, $lte: shortCutoff } }),
+      StockBatchModel.countDocuments({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $lt: today } }),
+    ]);
+    return { lowStock: low.length, expiringSoon, expiredOnShelf };
   }
 }
 

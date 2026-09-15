@@ -317,6 +317,15 @@ LabOrderSchema.index({ hospitalId: 1, patientId: 1, testCode: 1, reportedAt: -1 
 LabOrderSchema.index({ hospitalId: 1, "critical.status": 1, "critical.lastEscalatedAt": 1 });
 // A doctor's own results.
 LabOrderSchema.index({ hospitalId: 1, doctorId: 1, status: 1, reportedAt: -1 });
+// A patient's tests by stage: what is still pending, on the record and the
+// consultation screen.
+LabOrderSchema.index({ hospitalId: 1, patientId: 1, status: 1, requestedAt: -1 });
+// The doctor's inbox, newest request first, across every status.
+LabOrderSchema.index({ hospitalId: 1, doctorId: 1, requestedAt: -1 });
+// The laboratory report's range.
+// isDeleted is in the key so the laboratory report's daily count reads the
+// index alone rather than every order of the year.
+LabOrderSchema.index({ hospitalId: 1, requestedAt: 1, isDeleted: 1 });
 // A tube label scanned at the bench or the bedside. Partial: most orders have
 // no sample yet, and an index full of empty strings would help nobody.
 LabOrderSchema.index({ hospitalId: 1, sampleId: 1 }, { partialFilterExpression: { sampleId: { $gt: "" } } });

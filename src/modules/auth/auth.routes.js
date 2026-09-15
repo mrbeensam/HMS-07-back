@@ -1,8 +1,14 @@
 import express from "express";
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 import { authenticate } from "../../middlewares/auth.js";
 import { validateRequest } from "../../middlewares/validateRequest.js";
+import {
+  credentialLimiter,
+  credentialFailureLimiter,
+  resetRequestLimiter,
+  refreshLimiter,
+  passwordChangeLimiter,
+} from "../../middlewares/rateLimiters.js";
 import { authController } from "./auth.controller.js";
 import {
   loginSchema,
@@ -18,51 +24,37 @@ import {
 
 const router = express.Router();
 
-/**
- * Tighter than the global limiter, and keyed on IP **plus** the email being
- * tried.
- *
- * IP alone is the wrong key here: an entire hospital sits behind one public
- * address, so a per-IP limit strict enough to stop credential stuffing would
- * lock out the day shift at handover. Including the email means an attacker
- * grinding one account is stopped without affecting anybody else on that
- * network.
- */
-const credentialLimiter = rateLimit({
-  windowMs: 15 * 60_000,
-  limit: 20,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  keyGenerator: (req) =>
-    `${ipKeyGenerator(req.ip)}|${String(req.body?.email || "").toLowerCase()}`,
-  handler: (_req, res) =>
-    res.status(429).json({
-      success: false,
-      error: {
-        code: "TOO_MANY_REQUESTS",
-        message: "Too many attempts. Wait a few minutes and try again.",
-      },
-    }),
-});
+// Limiters run BEFORE validation, so a malformed body still spends an attempt.
+// Otherwise the cheapest way to probe would be the one that is never counted.
+// How each is keyed, and why, is in rateLimiters.js.
 
 // ---- Public ----------------------------------------------------------------
 router.post(
   "/hospitals",
+  credentialFailureLimiter,
   credentialLimiter,
   validateRequest(hospitalsForEmailSchema),
   authController.hospitalsForEmail,
 );
-router.post("/login", credentialLimiter, validateRequest(loginSchema), authController.login);
-router.post("/refresh", validateRequest(refreshSchema), authController.refresh);
+router.post(
+  "/login",
+  credentialFailureLimiter,
+  credentialLimiter,
+  validateRequest(loginSchema),
+  authController.login,
+);
+router.post("/refresh", refreshLimiter, validateRequest(refreshSchema), authController.refresh);
 router.post("/logout", validateRequest(logoutSchema), authController.logout);
 router.post(
   "/forgot-password",
+  resetRequestLimiter,
   credentialLimiter,
   validateRequest(forgotPasswordSchema),
   authController.forgotPassword,
 );
 router.post(
   "/reset-password",
+  credentialFailureLimiter,
   credentialLimiter,
   validateRequest(resetPasswordSchema),
   authController.resetPassword,
@@ -75,6 +67,7 @@ router.post(
 router.post(
   "/change-password",
   authenticate,
+  passwordChangeLimiter,
   validateRequest(changePasswordSchema),
   authController.changePassword,
 );

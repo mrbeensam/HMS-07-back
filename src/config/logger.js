@@ -1,5 +1,6 @@
 import pino from "pino";
 import { env } from "./env.js";
+import { REDACT_PATHS, REDACT_CENSOR } from "./logRedaction.js";
 
 /**
  * One logger for the process.
@@ -11,6 +12,7 @@ import { env } from "./env.js";
  */
 const logger = pino({
   level: env.isProd ? "info" : "debug",
+  redact: { paths: [...REDACT_PATHS], censor: REDACT_CENSOR },
   ...(env.isProd
     ? {}
     : {

@@ -50,9 +50,12 @@ const NOTES = requirePermission(PERMISSIONS.NURSING_NOTES_MANAGE);
  */
 const ACKNOWLEDGE = requirePermission(
   PERMISSIONS.CONSULTATION_MANAGE,
-  PERMISSIONS.PRESCRIPTION_MANAGE,
+  // Was PRESCRIPTION_MANAGE, which does not exist and so matched nobody.
+  PERMISSIONS.PRESCRIPTION_CREATE,
   PERMISSIONS.ADMISSION_MANAGE,
 );
+/** NU-05 / nav "Shift handover" are gated on handover.manage; the API now agrees. */
+const HANDOVER = requirePermission(PERMISSIONS.HANDOVER_MANAGE);
 
 // ---- Observations -----------------------------------------------------------
 router.post(
@@ -96,16 +99,20 @@ router.get(
 /**
  * Administering is narrower than reading the round. The ward clerk who can see
  * what is due must not be able to sign for it.
+ *
+ * Spec 6.3 CAN "Record medication administered" is the `medication.administer`
+ * grant. It was gated on notes/vitals instead, leaving that permission
+ * enforcing nothing (Phase 10 permission sweep).
  */
 router.post(
   "/administrations",
-  requirePermission(PERMISSIONS.NURSING_NOTES_MANAGE, PERMISSIONS.VITALS_RECORD),
+  requirePermission(PERMISSIONS.MEDICATION_ADMINISTER),
   validateRequest(administerSchema),
   nursingController.administer,
 );
 
 // ---- NU-05: SBAR handover ---------------------------------------------------
-router.post("/handovers", NOTES, validateRequest(handoverSchema), nursingController.submitHandover);
+router.post("/handovers", HANDOVER, validateRequest(handoverSchema), nursingController.submitHandover);
 router.get(
   "/handovers",
   VIEW_VITALS,
@@ -114,7 +121,7 @@ router.get(
 );
 router.post(
   "/handovers/:id/receive",
-  NOTES,
+  HANDOVER,
   validateRequest(idParamSchema),
   nursingController.acknowledgeHandover,
 );

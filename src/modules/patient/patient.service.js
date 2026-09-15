@@ -1,4 +1,4 @@
-import { PatientModel, describeAge } from "./patient.model.js";
+import { PatientModel, NAME_COLLATION, describeAge } from "./patient.model.js";
 import { HospitalModel } from "../hospital/hospital.model.js";
 import { LabOrderModel } from "../laboratory/laboratory.model.js";
 import { parseScanCode, SCAN_REFUSAL_MESSAGES } from "./scanCode.js";
@@ -26,6 +26,120 @@ const IMMUTABLE = [
   "createdAt",
 ];
 
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+//
+// One box, three kinds of term — a name, a hospital number, a phone number —
+// and every one of them answered from an index range. An unanchored regex
+// ("contains") cannot use an index at all: on an 80,000-patient register each
+// keystroke read every patient in the hospital.
+//
+// Names match from the start of the first or last name, case-insensitively.
+// Numbers match from the start. Every piece of user text is escaped before it
+// reaches a pattern.
+
+/**
+ * "Starts with", as a range under NAME_COLLATION.
+ *
+ * U+FFFF carries the highest primary weight in ICU collation, after every real
+ * character, so [prefix, prefix + U+FFFF) holds exactly the names beginning
+ * with the prefix — and, unlike a regex, it is a bound the collated index can
+ * seek to.
+ */
+const startsWith = (prefix) => ({ $gte: prefix, $lt: `${prefix}￿` });
+
+/** "PRF-P000123", or the start of one. Always contains the hyphen. */
+const HOSPITAL_NUMBER = /^[A-Z0-9]+-P?\d*$/;
+
+/**
+ * The stored forms a mobile number beginning with these digits can take.
+ *
+ * `phoneSchema` keeps what the desk typed: ten digits, or a country code in
+ * front with or without "+" and a separator. Each form is an anchored prefix —
+ * a tight range on the mobile index — where an unanchored or suffix match reads
+ * every key. The country code spelled out is 91, the one these hospitals see.
+ */
+function phonePrefixes(digits) {
+  const national = digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
+  const forms = new Set([
+    digits,
+    `+${digits}`,
+    national,
+    `91${national}`,
+    `+91${national}`,
+    `91 ${national}`,
+    `+91 ${national}`,
+    `91-${national}`,
+    `+91-${national}`,
+  ]);
+  return [...forms].map((form) => new RegExp(`^${escapeRegex(form)}`));
+}
+
+const compactTerm = (term) => term.replace(/\s+/g, "").toUpperCase();
+
+function isNameTerm(term) {
+  const compact = compactTerm(term);
+  return /\p{L}/u.test(term) && !HOSPITAL_NUMBER.test(compact) && !/^P\d{1,6}$/.test(compact);
+}
+
+/** "Meera", "Gowda", "Meera Gowda", "Gowda Meera". Use with NAME_COLLATION. */
+function nameBranches(term) {
+  const tokens = term.split(/\s+/).filter(Boolean);
+  if (tokens.length === 1) return [{ firstName: startsWith(tokens[0]) }, { lastName: startsWith(tokens[0]) }];
+  const [first, ...rest] = tokens;
+  const others = rest.join(" ");
+  return [
+    { firstName: startsWith(first), lastName: startsWith(others) },
+    { lastName: startsWith(first), firstName: startsWith(others) },
+  ];
+}
+
+async function hospitalCode(hospitalId) {
+  const hospital = await HospitalModel.findById(hospitalId).select("code").lean();
+  return hospital?.code || "HMS";
+}
+
+/** Hospital-number and phone branches for a term. Empty for a plain name. */
+async function numberBranches(hospitalId, term) {
+  const compact = compactTerm(term);
+  const or = [];
+  if (HOSPITAL_NUMBER.test(compact)) or.push({ patientId: new RegExp(`^${escapeRegex(compact)}`) });
+
+  const digits = term.replace(/[\s()+-]/g, "");
+  if (/^\d+$/.test(digits)) {
+    if (digits.length >= 4) {
+      for (const rx of phonePrefixes(digits)) or.push({ mobile: rx }, { alternatePhone: rx });
+    }
+    // The number off a wristband without its prefix: "40159" is PRF-P040159.
+    if (digits.length <= 6) or.push({ patientId: `${await hospitalCode(hospitalId)}-P${digits.padStart(6, "0")}` });
+  } else if (/^P\d{1,6}$/.test(compact)) {
+    or.push({ patientId: `${await hospitalCode(hospitalId)}-P${compact.slice(1).padStart(6, "0")}` });
+  }
+  return or;
+}
+
+/**
+ * Ids of the patients a search term finds, for other modules' search boxes —
+ * the laboratory and pharmacy queues, the bills list — so every screen that
+ * finds a patient finds the same ones, the same way.
+ */
+export async function findPatientIds(hospitalId, search, limit = 100) {
+  requireHospital(hospitalId, "findPatientIds");
+  const term = String(search ?? "").trim();
+  if (!term) return [];
+  const base = { hospitalId, isDeleted: false };
+  const numbers = await numberBranches(hospitalId, term);
+  const [byNumber, byName] = await Promise.all([
+    numbers.length ? PatientModel.find({ ...base, $or: numbers }).select("_id").limit(limit).lean() : [],
+    isNameTerm(term)
+      ? PatientModel.find({ ...base, $or: nameBranches(term) }).collation(NAME_COLLATION).select("_id").limit(limit).lean()
+      : [],
+  ]);
+  const ids = new Map([...byNumber, ...byName].map((p) => [String(p._id), p._id]));
+  return [...ids.values()].slice(0, limit);
+}
+
 class PatientService {
   /**
    * Candidates worth scoring.
@@ -35,32 +149,32 @@ class PatientService {
    * that cannot express "similar name", or loading every patient in the
    * hospital, which on a 200,000-record register is not a query anyone wants
    * on the registration screen.
+   *
+   * Numbers and names are two queries. A name lookup needs the case-insensitive
+   * collation and a phone lookup must not have it, and a single query mixing
+   * the two can use neither index. Separate also means sixty people called
+   * "Priya" cannot crowd out the one record with the same mobile number.
    */
   async #candidatesFor(hospitalId, details) {
+    const base = { hospitalId, isDeleted: false };
     const phone = normalisePhone(details.mobile);
-    const or = [];
 
-    if (phone) {
-      // Suffix match, so a record stored as +919876543210 is still found when
-      // the desk types 9876543210.
-      const phoneRx = new RegExp(`${escapeRegex(phone)}$`);
-      or.push({ mobile: phoneRx }, { alternatePhone: phoneRx });
-    }
-    if (details.firstName) {
-      or.push({ firstName: new RegExp(`^${escapeRegex(details.firstName)}`, "i") });
-    }
-    if (details.lastName) {
-      or.push({ lastName: new RegExp(`^${escapeRegex(details.lastName)}`, "i") });
-    }
-    if (details.abhaNumber) {
-      or.push({ abhaNumber: details.abhaNumber });
-    }
+    const byNumber = [];
+    // Every stored form of the number, so a record kept as +919876543210 is
+    // still found when the desk types 9876543210.
+    if (phone) for (const rx of phonePrefixes(phone)) byNumber.push({ mobile: rx }, { alternatePhone: rx });
+    if (details.abhaNumber) byNumber.push({ abhaNumber: details.abhaNumber });
 
-    if (or.length === 0) return [];
+    const byName = [];
+    if (details.firstName?.trim()) byName.push({ firstName: startsWith(details.firstName.trim()) });
+    if (details.lastName?.trim()) byName.push({ lastName: startsWith(details.lastName.trim()) });
 
-    return await PatientModel.find({ hospitalId, isDeleted: false, $or: or })
-      .limit(60)
-      .lean();
+    const [numbers, names] = await Promise.all([
+      byNumber.length ? PatientModel.find({ ...base, $or: byNumber }).limit(60).lean() : [],
+      byName.length ? PatientModel.find({ ...base, $or: byName }).collation(NAME_COLLATION).limit(60).lean() : [],
+    ]);
+    const unique = new Map([...numbers, ...names].map((p) => [String(p._id), p]));
+    return [...unique.values()].slice(0, 60);
   }
 
   /** RG-01: run before a record can be saved, and again inside `register`. */
@@ -138,7 +252,8 @@ class PatientService {
    * RG-04: one search returns the patient with enough to recognise them.
    *
    * Searches patient ID, name and phone in one box. Reception has a queue in
-   * front of them and does not want to choose a field first.
+   * front of them and does not want to choose a field first. See "Search"
+   * above for how each kind of term is matched.
    */
   async list({ hospitalId, page, limit, search, status, gender, sortBy, sortDir }) {
     requireHospital(hospitalId, "patientService.list");
@@ -147,16 +262,24 @@ class PatientService {
     if (status) query.status = status;
     if (gender) query.gender = gender;
 
-    if (search) {
-      const term = String(search).trim();
-      const rx = new RegExp(escapeRegex(term), "i");
-      const digits = term.replace(/\D/g, "");
-      const or = [{ firstName: rx }, { lastName: rx }, { patientId: rx }];
-      if (digits.length >= 4) {
-        const phoneRx = new RegExp(`${escapeRegex(digits)}`);
-        or.push({ mobile: phoneRx }, { alternatePhone: phoneRx });
-      }
-      query.$or = or;
+    const term = String(search ?? "").trim();
+    if (term && isNameTerm(term)) {
+      const tokens = term.split(/\s+/).filter(Boolean);
+      if (tokens.length === 1 && !sortBy) return await this.#listByNamePrefix({ query, prefix: tokens[0], page, limit });
+      return await runPagedQuery({
+        model: PatientModel,
+        query: { ...query, $or: nameBranches(term) },
+        page,
+        limit,
+        sortBy: sortBy || "firstName",
+        sortDir: sortDir || "asc",
+        collation: NAME_COLLATION,
+      });
+    }
+    if (term) {
+      const or = await numberBranches(hospitalId, term);
+      // Nothing a number could match: no results, rather than every patient.
+      query.$or = or.length ? or : [{ _id: null }];
     }
 
     return await runPagedQuery({
@@ -167,6 +290,38 @@ class PatientService {
       sortBy: sortBy || "createdAt",
       sortDir: sortDir || "desc",
     });
+  }
+
+  /**
+   * One name, in alphabetical order: first-name matches, then surname matches.
+   *
+   * Two index-ordered reads rather than one "first OR last name" query sorted
+   * by registration date. That query has to fetch and sort every match before
+   * it can return twenty — a thousand documents for "Mee" on a full register —
+   * where each of these reads exactly the page it returns.
+   */
+  async #listByNamePrefix({ query, prefix, page, limit }) {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 20));
+    const skip = (safePage - 1) * safeLimit;
+
+    const byFirst = { ...query, firstName: startsWith(prefix) };
+    // Surname matches whose first name did not already match, so nobody is listed twice.
+    const byLast = { ...query, lastName: startsWith(prefix), firstName: { $not: startsWith(prefix) } };
+    const read = (filter, sort, from, n) =>
+      PatientModel.find(filter).collation(NAME_COLLATION).sort(sort).skip(from).limit(n);
+
+    const [firstCount, lastCount] = await Promise.all([
+      PatientModel.countDocuments(byFirst).collation(NAME_COLLATION),
+      PatientModel.countDocuments(byLast).collation(NAME_COLLATION),
+    ]);
+    const items = skip < firstCount ? await read(byFirst, { firstName: 1, lastName: 1 }, skip, safeLimit) : [];
+    if (items.length < safeLimit && lastCount > 0) {
+      items.push(...(await read(byLast, { lastName: 1, firstName: 1 }, Math.max(0, skip - firstCount), safeLimit - items.length)));
+    }
+
+    const total = firstCount + lastCount;
+    return { items, total, page: safePage, limit: safeLimit, totalPages: Math.max(1, Math.ceil(total / safeLimit)) };
   }
 
   async getById(id, hospitalId) {

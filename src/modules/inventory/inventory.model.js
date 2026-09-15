@@ -174,6 +174,14 @@ const StockMovementSchema = new mongoose.Schema(
 );
 StockMovementSchema.index({ hospitalId: 1, itemId: 1, at: -1 });
 StockMovementSchema.index({ hospitalId: 1, batchId: 1, at: -1 });
+// The ledger unfiltered, and by movement type — newest first; also the
+// inventory report's range. The single-field `at` index is not tenant-scoped
+// and walked every hospital's movements to find one hospital's page.
+StockMovementSchema.index({ hospitalId: 1, at: -1 });
+StockMovementSchema.index({ hospitalId: 1, type: 1, at: -1 });
+// Covers the inventory report's totals: a year of movements summed by type
+// from the index, without fetching a document.
+StockMovementSchema.index({ hospitalId: 1, at: 1, type: 1, quantityChange: 1, unitCost: 1 });
 
 const APPEND_ONLY = [
   "updateOne",

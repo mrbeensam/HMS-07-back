@@ -5,6 +5,7 @@ import {
   BedModel,
   UNAVAILABLE_BED_STATUSES,
 } from "./ward.model.js";
+import { DepartmentModel } from "../department/department.model.js";
 import { AppError } from "../../utils/AppError.js";
 import {
   runPagedQuery,
@@ -31,11 +32,19 @@ const MANUAL_TRANSITIONS = Object.freeze({
   occupied: [],
 });
 
+/** Populated on every ward read; another hospital's id would show its department here. */
+async function assertDepartment(hospitalId, departmentId) {
+  if (departmentId && !(await DepartmentModel.exists({ _id: departmentId, hospitalId, isDeleted: false }))) {
+    throw new AppError("Department not found", 404);
+  }
+}
+
 class WardService {
   // ---- Wards --------------------------------------------------------------
 
   async createWard(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createWard");
+    await assertDepartment(hospitalId, data.departmentId);
     const clash = await WardModel.findOne({
       hospitalId,
       isDeleted: false,
@@ -71,6 +80,7 @@ class WardService {
 
   async updateWard(id, hospitalId, patch) {
     requireHospital(hospitalId, "wardService.updateWard");
+    await assertDepartment(hospitalId, patch.departmentId);
     const updated = await WardModel.findOneAndUpdate(
       { _id: id, hospitalId, isDeleted: false },
       patch,

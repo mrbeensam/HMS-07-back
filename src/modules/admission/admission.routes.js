@@ -42,9 +42,13 @@ router.post("/", MANAGE, validateRequest(admitSchema), admissionController.admit
 router.get("/:id", VIEW, validateRequest(admissionIdParamSchema), admissionController.getById);
 
 router.post("/:id/transfer", MANAGE, validateRequest(transferSchema), admissionController.transfer);
+// Discharge carries its own grant. Spec 6.2 CAN "Admit, transfer and discharge";
+// 6.3 nurse CANNOT "Discharge a patient". Gating it on ADMISSION_MANAGE left
+// `discharge.manage` enforcing nothing, so revoking it from a doctor changed
+// nothing (Phase 10 permission sweep).
 router.post(
   "/:id/discharge",
-  MANAGE,
+  requirePermission(PERMISSIONS.DISCHARGE_MANAGE),
   validateRequest(dischargeSchema),
   admissionController.discharge,
 );
@@ -68,7 +72,9 @@ router.post(
  */
 router.post(
   "/:id/news2-scale",
-  requirePermission(PERMISSIONS.PRESCRIPTION_MANAGE, PERMISSIONS.ADMISSION_MANAGE),
+  // PRESCRIPTION_CREATE, not the non-existent PRESCRIPTION_MANAGE this once named
+  // (an undefined permission silently grants nothing). Spec 6.2 "Prescribe".
+  requirePermission(PERMISSIONS.PRESCRIPTION_CREATE, PERMISSIONS.ADMISSION_MANAGE),
   validateRequest(news2ScaleSchema),
   admissionController.setNews2Scale,
 );

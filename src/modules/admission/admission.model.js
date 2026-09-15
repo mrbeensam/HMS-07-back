@@ -158,6 +158,9 @@ AdmissionSchema.index({ hospitalId: 1, status: 1, wardId: 1 });
 AdmissionSchema.index({ hospitalId: 1, assignedNurseId: 1, status: 1 });
 // The patient's admission history.
 AdmissionSchema.index({ hospitalId: 1, patientId: 1, admittedAt: -1 });
+// Admissions and discharges in a date range: the admissions and bed-occupancy reports.
+AdmissionSchema.index({ hospitalId: 1, admittedAt: 1 });
+AdmissionSchema.index({ hospitalId: 1, dischargedAt: 1 });
 
 /**
  * One patient cannot be admitted twice at once.

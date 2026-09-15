@@ -21,6 +21,8 @@ import { runAtomically } from "../inventory/inventory.service.js";
 import { AdmissionModel } from "../admission/admission.model.js";
 import { BedModel } from "../ward/ward.model.js";
 import { PatientModel } from "../patient/patient.model.js";
+import { findPatientIds } from "../patient/patient.service.js";
+import { departmentForBill } from "./billDepartment.js";
 import { HospitalModel } from "../hospital/hospital.model.js";
 import { hospitalTimezone } from "../roster/roster.service.js";
 import { nextFormattedId } from "../common/counter.model.js";
@@ -55,6 +57,7 @@ import { requireHospital, runPagedQuery, escapeRegex } from "../common/shared-cr
  */
 
 const OPD_CONSULTATION_TYPES = ["opd", "follow_up", "emergency", "teleconsult"];
+const OUTSTANDING_ROWS = 1000;
 export const BILL_PATIENT_FIELDS = "patientId firstName lastName gender dateOfBirth approximateAgeYears approximateAgeMonths mobile";
 
 const fullName = (u) => (u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "");
@@ -352,6 +355,7 @@ class BillingService {
     try {
       const bill = await BillModel.create({
         ...scope,
+        departmentId: await departmentForBill(hospitalId, { billType, admissionId: scope.admissionId, lines }),
         billNumber,
         status: "draft",
         lines,
@@ -386,14 +390,15 @@ class BillingService {
     if (status) query.status = status;
     if (patientId) query.patientId = patientId;
     if (search) {
-      const rx = new RegExp(escapeRegex(search.trim()), "i");
-      const patients = await PatientModel.find({
-        hospitalId,
-        $or: [{ firstName: rx }, { lastName: rx }, { patientId: rx }, { mobile: rx }],
-      })
-        .select("_id")
-        .limit(100);
-      query.$or = [{ billNumber: rx }, { patientId: { $in: patients.map((p) => p._id) } }];
+      const term = search.trim();
+      const patientIds = await findPatientIds(hospitalId, term, 100);
+      // A bill number from its start, as printed ("BIL-0004"), or the bare
+      // number ("4" is BIL-000004) — an index lookup either way, where a
+      // "contains" match read every bill in the hospital.
+      const billNumber = /^\d{1,6}$/.test(term)
+        ? `BIL-${term.padStart(6, "0")}`
+        : new RegExp(`^${escapeRegex(term.toUpperCase())}`);
+      query.$or = [{ billNumber }, { patientId: { $in: patientIds } }];
     }
     return await runPagedQuery({
       model: BillModel,
@@ -402,7 +407,10 @@ class BillingService {
       limit,
       sortBy: "createdAt",
       sortDir: "desc",
+      // A row needs the line count, not the lines: `lines._id` keeps the array's length.
+      select: "billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id",
       populate: [{ path: "patientId", select: BILL_PATIENT_FIELDS }],
+      lean: true,
     });
   }
 
@@ -464,6 +472,15 @@ class BillingService {
       admissionId: bill.admissionId,
     });
     if (lines.length) bill.lines.push(...lines);
+    // A draft generated before its consultation charge arrived had no
+    // department; the charge that arrives now gives it one.
+    if (lines.length && !bill.departmentId) {
+      bill.departmentId = await departmentForBill(actor.hospitalId, {
+        billType: bill.billType,
+        admissionId: bill.admissionId,
+        lines: bill.lines,
+      });
+    }
     if (lines.length || repriced) {
       this.#recompute(bill, { chargesChanged: true });
       await this.#save(bill);
@@ -619,10 +636,14 @@ class BillingService {
     // index on source keys remains the control; these flags are a convenience.
     const labIds = updated.lines.filter((l) => l.sourceType === "lab").map((l) => l.sourceId);
     const dispensingIds = updated.lines.filter((l) => l.sourceType === "dispensing").map((l) => l.sourceId);
+    // Scoped to the hospital even though the ids come from this bill's own
+    // lines: a write keyed only on ids trusts every path that ever put an id on
+    // a line, and the tenant tripwire exists because that trust fails quietly.
+    const hospitalId = actor.hospitalId;
     await Promise.all([
-      labIds.length ? LabOrderModel.updateMany({ _id: { $in: labIds } }, { $set: { billed: true } }) : null,
+      labIds.length ? LabOrderModel.updateMany({ _id: { $in: labIds }, hospitalId }, { $set: { billed: true } }) : null,
       dispensingIds.length
-        ? DispensingModel.updateMany({ _id: { $in: dispensingIds } }, { $set: { billed: true, billId: updated._id } })
+        ? DispensingModel.updateMany({ _id: { $in: dispensingIds }, hospitalId }, { $set: { billed: true, billId: updated._id } })
         : null,
     ]);
     return updated;
@@ -791,24 +812,66 @@ class BillingService {
   // BL-05: outstanding
   // =========================================================================
 
+  /**
+   * The oldest thousand unpaid bills, and totals over ALL of them.
+   *
+   * The totals used to be summed from the thousand rows, so a hospital with
+   * more outstanding bills than that was shown an outstanding figure — and
+   * ageing buckets — that silently left the rest out. They are now one
+   * aggregation over every payable bill, bucketed exactly as `agingBucket`
+   * does.
+   */
   async outstanding(hospitalId, now = new Date()) {
     requireHospital(hospitalId, "billingService.outstanding");
-    const bills = await BillModel.find({ hospitalId, status: { $in: PAYABLE_STATUSES }, balanceDuePaise: { $gt: 0 } })
-      .populate("patientId", BILL_PATIENT_FIELDS)
-      .sort({ finalisedAt: 1 })
-      .limit(1000);
+    const match = {
+      hospitalId: new mongoose.Types.ObjectId(String(hospitalId)),
+      status: { $in: PAYABLE_STATUSES },
+      balanceDuePaise: { $gt: 0 },
+    };
+    const days = { $max: [0, { $floor: { $divide: [{ $subtract: [now, "$finalisedAt"] }, 86_400_000] } }] };
+
+    const [bills, groups] = await Promise.all([
+      BillModel.find(match)
+        // A row needs the line count, not the lines: `lines._id` keeps the array's length.
+        .select("billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id")
+        .populate("patientId", BILL_PATIENT_FIELDS)
+        .sort({ finalisedAt: 1 })
+        .limit(OUTSTANDING_ROWS)
+        .lean(),
+      BillModel.aggregate([
+        { $match: match },
+        {
+          $group: {
+            _id: {
+              $switch: {
+                branches: [
+                  { case: { $lte: [days, 30] }, then: "0_30" },
+                  { case: { $lte: [days, 60] }, then: "31_60" },
+                  { case: { $lte: [days, 90] }, then: "61_90" },
+                ],
+                default: "90_plus",
+              },
+            },
+            amount: { $sum: "$balanceDuePaise" },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
 
     const buckets = { "0_30": 0, "31_60": 0, "61_90": 0, "90_plus": 0 };
+    for (const g of groups) buckets[g._id] = g.amount;
     const rows = bills.map((bill) => {
-      const days = ageDays(bill.finalisedAt, now);
-      const bucket = agingBucket(days);
-      buckets[bucket] += bill.balanceDuePaise;
-      return { bill, ageDays: days, bucket };
+      const age = ageDays(bill.finalisedAt, now);
+      return { bill, ageDays: age, bucket: agingBucket(age) };
     });
+    const billCount = groups.reduce((n, g) => n + g.count, 0);
     return {
       rows,
-      totalPaise: rows.reduce((n, r) => n + r.bill.balanceDuePaise, 0),
+      totalPaise: groups.reduce((n, g) => n + g.amount, 0),
       buckets,
+      billCount,
+      truncated: billCount > rows.length,
     };
   }
 

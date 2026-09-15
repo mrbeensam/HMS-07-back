@@ -1,6 +1,7 @@
 import { ConsultationModel } from "./consultation.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { AppointmentModel } from "../appointment/appointment.model.js";
+import { AdmissionModel } from "../admission/admission.model.js";
 import { appointmentService } from "../appointment/appointment.service.js";
 import { nextSequence } from "../common/counter.model.js";
 import { AppError } from "../../utils/AppError.js";
@@ -47,6 +48,15 @@ class ConsultationService {
       isDeleted: false,
     });
     if (!patient) throw new AppError("Patient not found", 404);
+
+    // Both are stored on the note and followed later. Checked against this
+    // hospital, or a note could be filed against another hospital's visit.
+    if (appointmentId && !(await AppointmentModel.exists({ _id: appointmentId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Appointment not found", 404);
+    }
+    if (admissionId && !(await AdmissionModel.exists({ _id: admissionId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Admission not found", 404);
+    }
 
     if (appointmentId) {
       const existing = await ConsultationModel.findOne({

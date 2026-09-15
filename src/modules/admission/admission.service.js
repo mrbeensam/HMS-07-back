@@ -4,6 +4,8 @@ import { AdmissionModel } from "./admission.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { UserModel } from "../user/user.model.js";
 import { BedModel, WardModel, UNAVAILABLE_BED_STATUSES } from "../ward/ward.model.js";
+import { DepartmentModel } from "../department/department.model.js";
+import { ConsultationModel } from "../consultation/consultation.model.js";
 import { patientService } from "../patient/patient.service.js";
 import { nextSequence } from "../common/counter.model.js";
 import { txSupported } from "../../config/db.js";
@@ -102,6 +104,14 @@ class AdmissionService {
     if (!patient) throw new AppError("Patient not found", 404);
     if (!doctor) throw new AppError("Admitting doctor not found", 404);
     if (!bed) throw new AppError("Bed not found", 404);
+    // Stored on the admission and populated when it is read, so an unchecked id
+    // from another hospital would show that hospital's department here.
+    if (data.departmentId && !(await DepartmentModel.exists({ _id: data.departmentId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Department not found", 404);
+    }
+    if (data.consultationId && !(await ConsultationModel.exists({ _id: data.consultationId, hospitalId, isDeleted: false }))) {
+      throw new AppError("Consultation not found", 404);
+    }
 
     if (patient.status === "admitted") {
       const existing = await AdmissionModel.findOne({

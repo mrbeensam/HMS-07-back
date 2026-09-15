@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
+import { escapeHtml, singleLine } from "./escapeHtml.js";
 
 let transporter = null;
 
@@ -36,7 +37,7 @@ async function send({ to, subject, text, html }) {
     return { delivered: false };
   }
   try {
-    await tx.sendMail({ from: env.EMAIL_FROM, to, subject, text, html });
+    await tx.sendMail({ from: env.EMAIL_FROM, to, subject: singleLine(subject), text, html });
     return { delivered: true };
   } catch (err) {
     // Never throws into the caller. A failed notification must not fail the
@@ -46,10 +47,18 @@ async function send({ to, subject, text, html }) {
   }
 }
 
+/**
+ * Every value placed in an HTML body goes through `escapeHtml` — names,
+ * hospital names, employee ids, codes, passwords, addresses — including values
+ * that "cannot" contain markup today. Names and hospital names are typed by an
+ * administrator; an unescaped one put a working link or a fake instruction
+ * inside a genuine email from the hospital, right beside a real reset code.
+ * Plain-text bodies need no escaping and get none.
+ */
 const wrap = (title, body) => `
 <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
             max-width:520px;margin:0 auto;padding:24px;color:#0B1220">
-  <h2 style="margin:0 0 16px;font-size:20px;color:#104E82">${title}</h2>
+  <h2 style="margin:0 0 16px;font-size:20px;color:#104E82">${escapeHtml(title)}</h2>
   ${body}
   <p style="margin-top:28px;padding-top:16px;border-top:1px solid #DCE1E7;
             font-size:12px;color:#5B6779">
@@ -73,13 +82,13 @@ export async function sendPasswordResetEmail({ to, name, code, expiresInMinutes 
     text,
     html: wrap(
       "Password reset code",
-      `<p>Hello ${name},</p>
+      `<p>Hello ${escapeHtml(name)},</p>
        <p>Your reset code is:</p>
        <p style="font-size:30px;font-weight:600;letter-spacing:5px;
                  font-variant-numeric:tabular-nums;color:#104E82;
                  background:#EFF6FD;padding:14px 18px;border-radius:8px;
-                 display:inline-block">${code}</p>
-       <p style="color:#5B6779">Expires in ${expiresInMinutes} minutes.</p>
+                 display:inline-block">${escapeHtml(code)}</p>
+       <p style="color:#5B6779">Expires in ${escapeHtml(expiresInMinutes)} minutes.</p>
        <p style="color:#8A5304">If you did not request this, tell your
           administrator — someone may be trying to reach your account.</p>`,
     ),
@@ -87,7 +96,7 @@ export async function sendPasswordResetEmail({ to, name, code, expiresInMinutes 
 }
 
 export async function sendWelcomeEmail({ to, name, hospitalName, employeeId, tempPassword }) {
-  const subject = `Your ${hospitalName} account`;
+  const subject = `Your ${singleLine(hospitalName)} account`;
   const text =
     `Hello ${name},\n\n` +
     `An account has been created for you at ${hospitalName}.\n\n` +
@@ -104,15 +113,15 @@ export async function sendWelcomeEmail({ to, name, hospitalName, employeeId, tem
     text,
     html: wrap(
       `Your ${hospitalName} account`,
-      `<p>Hello ${name},</p>
+      `<p>Hello ${escapeHtml(name)},</p>
        <p>An account has been created for you.</p>
        <table style="border-collapse:collapse;margin:14px 0">
          <tr><td style="padding:5px 14px 5px 0;color:#5B6779">Employee ID</td>
-             <td style="font-weight:600">${employeeId}</td></tr>
+             <td style="font-weight:600">${escapeHtml(employeeId)}</td></tr>
          <tr><td style="padding:5px 14px 5px 0;color:#5B6779">Email</td>
-             <td style="font-weight:600">${to}</td></tr>
+             <td style="font-weight:600">${escapeHtml(to)}</td></tr>
          <tr><td style="padding:5px 14px 5px 0;color:#5B6779">Temporary password</td>
-             <td style="font-weight:600;font-family:monospace">${tempPassword}</td></tr>
+             <td style="font-weight:600;font-family:monospace">${escapeHtml(tempPassword)}</td></tr>
        </table>
        <p>You will be asked to set your own password the first time you sign in.</p>
        <p style="color:#8A5304">Everything you do is recorded against this
@@ -136,11 +145,11 @@ export async function sendCredentialResetEmail({ to, name, tempPassword }) {
     text,
     html: wrap(
       "Password reset by an administrator",
-      `<p>Hello ${name},</p>
+      `<p>Hello ${escapeHtml(name)},</p>
        <p>Your temporary password is:</p>
        <p style="font-family:monospace;font-size:17px;font-weight:600;
                  background:#EFF6FD;padding:10px 14px;border-radius:8px;
-                 display:inline-block">${tempPassword}</p>
+                 display:inline-block">${escapeHtml(tempPassword)}</p>
        <p>You will be asked to set a new one when you sign in.</p>`,
     ),
   });

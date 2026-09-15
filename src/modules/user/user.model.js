@@ -99,6 +99,10 @@ UserSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 UserSchema.index({ hospitalId: 1, role: 1, isActive: 1 });
+// Sign-in looks an email up across every hospital, before the hospital is
+// known, so the per-hospital unique index cannot serve it. Without this each
+// login read every account on the platform.
+UserSchema.index({ email: 1 });
 
 UserSchema.virtual("fullName").get(function fullName() {
   return `${this.firstName} ${this.lastName}`.trim();

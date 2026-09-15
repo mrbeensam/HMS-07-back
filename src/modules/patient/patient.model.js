@@ -170,7 +170,27 @@ PatientSchema.index(
 );
 // The duplicate check's query, and reception's everyday search.
 PatientSchema.index({ hospitalId: 1, mobile: 1, isDeleted: 1 });
-PatientSchema.index({ hospitalId: 1, firstName: 1, lastName: 1, isDeleted: 1 });
+PatientSchema.index({ hospitalId: 1, alternatePhone: 1, isDeleted: 1 });
+
+/**
+ * Case-insensitive, accent-sensitive: "meera" finds "Meera".
+ *
+ * Name search is an anchored prefix RANGE under this collation, and the two
+ * name indexes carry the same collation, so "Mee" reads only the keys that
+ * start with it. A case-insensitive regex cannot do that — even anchored, it
+ * walks every name key in the hospital — and a query and an index with
+ * different collations cannot be used together at all.
+ */
+export const NAME_COLLATION = Object.freeze({ locale: "en", strength: 2 });
+PatientSchema.index(
+  { hospitalId: 1, firstName: 1, lastName: 1, isDeleted: 1 },
+  { name: "patient_first_name_ci", collation: NAME_COLLATION },
+);
+// Surname first, for a search on a surname.
+PatientSchema.index(
+  { hospitalId: 1, lastName: 1, firstName: 1, isDeleted: 1 },
+  { name: "patient_last_name_ci", collation: NAME_COLLATION },
+);
 PatientSchema.index({ hospitalId: 1, status: 1, isDeleted: 1 });
 PatientSchema.index({ hospitalId: 1, createdAt: -1 });
 

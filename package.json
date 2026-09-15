@@ -14,6 +14,8 @@
     "validate": "npm run lint && npm run test",
     "seed:demo": "node scripts/seedDemo.js",
     "seed:catalog": "node scripts/seedCatalog.mjs",
+    "perf:seed": "node scripts/seedVolume.js",
+    "perf": "node tests/perf/perf.mjs",
     "create:platform-admin": "node scripts/createPlatformAdmin.mjs"
   },
   "dependencies": {
@@ -36,7 +38,6 @@
     "pino-http": "^11.0.0",
     "sharp": "^0.35.3",
     "socket.io": "^4.7.0",
-    "uuid": "^9.0.0",
     "zod": "^3.24.4"
   },
   "devDependencies": {

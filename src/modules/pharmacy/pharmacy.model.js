@@ -93,6 +93,8 @@ const DispensingSchema = new mongoose.Schema(
 
 DispensingSchema.index({ hospitalId: 1, dispenseNumber: 1 }, { unique: true });
 DispensingSchema.index({ hospitalId: 1, patientId: 1, dispensedAt: -1 });
+// Dispensings in a date range: the pharmacy report.
+DispensingSchema.index({ hospitalId: 1, dispensedAt: 1 });
 
 /**
  * Append-only, except the one field billing sets when it collects the charge.

@@ -55,6 +55,8 @@ const recordController = {
         // LB-05: reported results only, and only for scopes that hold them.
         labResults: record.labResults,
         pendingLabOrders: record.pendingLabOrders,
+        // Per section: true when there is older history than the record carries.
+        truncated: record.truncated,
       },
     });
   }),

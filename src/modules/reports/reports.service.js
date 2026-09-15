@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { parseRange, dayKeys, median, percentile, pct } from "./reportRange.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { hospitalTimezone } from "../roster/roster.service.js";
@@ -47,7 +48,20 @@ import { ESI_LABELS, ESI_TARGET_MINUTES } from "../emergency/esi.js";
  * filter whose meaning is unstated is one whose numbers get misread.
  */
 
-const minutesBetween = (a, b) => (a && b ? (new Date(b) - new Date(a)) / 60000 : null);
+/**
+ * ---------------------------------------------------------------------------
+ * Aggregated where the data is
+ * ---------------------------------------------------------------------------
+ * The high-volume reports count, sum and bucket by day in MongoDB, after an
+ * indexed `$match` on the tenant and the date range, and bring back only the
+ * groups — plus the raw minutes a median needs. They used to load every record
+ * in the range into the API and count there: a year of OPD activity was a
+ * quarter of a million appointments and over a minute per run.
+ *
+ * Aggregation pipelines are not cast by Mongoose, so every id in a `$match`
+ * is an ObjectId here, never the string the request carried.
+ */
+const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 const round1 = (n) => (n === null || n === undefined ? null : Math.round(n * 10) / 10);
 const rupees = (paise) => Math.round(paise) / 100;
 
@@ -125,6 +139,21 @@ class ReportsService {
     return { $gte: range.fromInstant, $lt: range.toInstantExclusive };
   }
 
+  /**
+   * The range as up to twelve consecutive, non-overlapping pieces, for a report
+   * that reads a long range side by side. A month or less is one piece.
+   */
+  #slices(range, maxParts = 12) {
+    const from = range.fromInstant.getTime();
+    const to = range.toInstantExclusive.getTime();
+    const parts = Math.min(maxParts, Math.max(1, Math.ceil((to - from) / (31 * 86400000))));
+    const step = Math.ceil((to - from) / parts);
+    return Array.from({ length: parts }, (_, i) => ({
+      $gte: new Date(from + i * step),
+      $lt: new Date(Math.min(to, from + (i + 1) * step)),
+    }));
+  }
+
   #daySeries(range, items, dateOf, keys = ["count"]) {
     const series = new Map(dayKeys(range.fromDate, range.toDate).map((d) => [d, Object.fromEntries(keys.map((k) => [k, 0]))]));
     for (const item of items) {
@@ -137,36 +166,67 @@ class ReportsService {
   }
 
   async #departmentNames(hospitalId) {
-    return new Map((await DepartmentModel.find({ hospitalId }).select("name")).map((d) => [String(d._id), d.name]));
+    return new Map((await DepartmentModel.find({ hospitalId }).select("name").lean()).map((d) => [String(d._id), d.name]));
+  }
+
+  /** The calendar date of `field` in the hospital's zone, computed by the database. */
+  #day(field, timeZone) {
+    return { $dateToString: { format: "%Y-%m-%d", date: field, timezone: timeZone } };
+  }
+
+  /** Minutes from `from` to `to`; null when either is missing, as `minutesBetween`. */
+  #minutes(from, to) {
+    return { $divide: [{ $subtract: [to, from] }, 60000] };
+  }
+
+  /** Grouped `{ _id: date, …values }` rows as a series with every day of the range present. */
+  #fillSeries(range, rows, keys = ["count"]) {
+    const byDate = new Map(rows.map((r) => [r._id, r]));
+    return dayKeys(range.fromDate, range.toDate).map((date) => ({
+      date,
+      ...Object.fromEntries(keys.map((k) => [k, byDate.get(date)?.[k] ?? 0])),
+    }));
   }
 
   // ---- Registrations --------------------------------------------------------
   async #registrations({ hospitalId, timeZone, range, departmentId }) {
-    let patients = await PatientModel.find({ hospitalId, isDeleted: false, createdAt: this.#inRange(range) })
-      .select("createdAt gender firstName")
-      .lean();
-
+    const match = { hospitalId: toObjectId(hospitalId), isDeleted: false, createdAt: this.#inRange(range) };
     if (departmentId) {
-      const seen = await AppointmentModel.distinct("patientId", {
-        hospitalId,
-        departmentId,
-        scheduledAt: this.#inRange(range),
-      });
-      const seenSet = new Set(seen.map(String));
-      patients = patients.filter((p) => seenSet.has(String(p._id)));
+      match._id = {
+        $in: await AppointmentModel.distinct("patientId", {
+          hospitalId,
+          departmentId,
+          scheduledAt: this.#inRange(range),
+        }),
+      };
     }
+
+    const groups = await PatientModel.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: { day: this.#day("$createdAt", timeZone), gender: "$gender" },
+          count: { $sum: 1 },
+          unidentified: { $sum: { $cond: [{ $eq: ["$firstName", "Unidentified"] }, 1, 0] } },
+        },
+      },
+    ]);
 
     const byGender = { male: 0, female: 0, other: 0 };
+    let registered = 0;
     let unidentified = 0;
-    for (const p of patients) {
-      byGender[p.gender] = (byGender[p.gender] ?? 0) + 1;
-      if (p.firstName === "Unidentified") unidentified += 1;
+    const perDay = new Map();
+    for (const g of groups) {
+      registered += g.count;
+      unidentified += g.unidentified;
+      byGender[g._id.gender] = (byGender[g._id.gender] ?? 0) + g.count;
+      perDay.set(g._id.day, (perDay.get(g._id.day) ?? 0) + g.count);
     }
 
-    const series = this.#daySeries(range, patients, (p) => ({ date: toCalendarDate(p.createdAt, timeZone) }));
+    const series = this.#fillSeries(range, [...perDay].map(([_id, count]) => ({ _id, count })));
     return {
       summary: [
-        { label: "Registered", value: patients.length },
+        { label: "Registered", value: registered },
         { label: "Female", value: byGender.female },
         { label: "Male", value: byGender.male },
         { label: "Other", value: byGender.other },
@@ -179,38 +239,59 @@ class ReportsService {
 
   // ---- OPD ------------------------------------------------------------------
   async #opd({ hospitalId, timeZone, range, departmentId }) {
-    const aq = { hospitalId, scheduledAt: this.#inRange(range) };
+    const aq = { hospitalId: toObjectId(hospitalId), scheduledAt: this.#inRange(range) };
     if (departmentId) aq.departmentId = departmentId;
-    const appointments = await AppointmentModel.find(aq)
-      .select("status departmentId scheduledAt arrivedAt consultationStartedAt")
-      .lean();
-
-    const cq = { hospitalId, isDeleted: false, signedAt: this.#inRange(range), type: { $in: ["opd", "follow_up", "teleconsult"] } };
+    const cq = { hospitalId: toObjectId(hospitalId), isDeleted: false, signedAt: this.#inRange(range), type: { $in: ["opd", "follow_up", "teleconsult"] } };
     if (departmentId) cq.departmentId = departmentId;
-    const consultations = await ConsultationModel.find(cq).select("departmentId").lean();
 
-    const names = await this.#departmentNames(hospitalId);
+    const [[appointments], consultationGroups, names] = await Promise.all([
+      AppointmentModel.aggregate([
+        { $match: aq },
+        {
+          $facet: {
+            byDepartment: [{ $group: { _id: { dept: "$departmentId", status: "$status" }, count: { $sum: 1 } } }],
+            byDay: [{ $group: { _id: this.#day("$scheduledAt", timeZone), count: { $sum: 1 } } }],
+            waits: [
+              { $project: { wait: this.#minutes("$arrivedAt", "$consultationStartedAt") } },
+              { $match: { wait: { $gte: 0 } } },
+              { $group: { _id: null, values: { $push: "$wait" } } },
+            ],
+          },
+        },
+      ]),
+      ConsultationModel.aggregate([{ $match: cq }, { $group: { _id: "$departmentId", count: { $sum: 1 } } }]),
+      this.#departmentNames(hospitalId),
+    ]);
+
     const byDept = new Map();
-    const bump = (deptId, field) => {
+    const row = (deptId) => {
       const k = String(deptId ?? "none");
       if (!byDept.has(k)) byDept.set(k, { department: names.get(k) ?? "No department", booked: 0, completed: 0, no_show: 0, cancelled: 0, consultations: 0 });
-      byDept.get(k)[field] += 1;
+      return byDept.get(k);
     };
-    for (const a of appointments) {
-      bump(a.departmentId, "booked");
-      if (["completed", "no_show", "cancelled"].includes(a.status)) bump(a.departmentId, a.status);
+    let booked = 0;
+    let noShows = 0;
+    for (const g of appointments.byDepartment) {
+      const r = row(g._id.dept);
+      r.booked += g.count;
+      booked += g.count;
+      if (["completed", "no_show", "cancelled"].includes(g._id.status)) r[g._id.status] += g.count;
+      if (g._id.status === "no_show") noShows += g.count;
     }
-    for (const c of consultations) bump(c.departmentId, "consultations");
+    let signed = 0;
+    for (const g of consultationGroups) {
+      row(g._id).consultations += g.count;
+      signed += g.count;
+    }
 
-    const waits = appointments.map((a) => minutesBetween(a.arrivedAt, a.consultationStartedAt)).filter((m) => m !== null && m >= 0);
-    const noShows = appointments.filter((a) => a.status === "no_show").length;
-    const series = this.#daySeries(range, appointments, (a) => ({ date: toCalendarDate(a.scheduledAt, timeZone) }));
+    const waits = appointments.waits[0]?.values ?? [];
+    const series = this.#fillSeries(range, appointments.byDay);
 
     return {
       summary: [
-        { label: "Appointments", value: appointments.length },
-        { label: "Consultations signed", value: consultations.length },
-        { label: "No-show rate", value: pct(noShows, appointments.length), unit: "%" },
+        { label: "Appointments", value: booked },
+        { label: "Consultations signed", value: signed },
+        { label: "No-show rate", value: pct(noShows, booked), unit: "%" },
         { label: "Median wait, arrival to doctor", value: round1(median(waits)), unit: "min" },
       ],
       series,
@@ -223,7 +304,7 @@ class ReportsService {
           { key: "cancelled", label: "Cancelled" },
           { key: "consultations", label: "Consultations signed" },
         ],
-        rows: [...byDept.values()],
+        rows: [...byDept.values()].sort((a, b) => a.department.localeCompare(b.department)),
       },
     };
   }
@@ -343,44 +424,87 @@ class ReportsService {
 
   // ---- Laboratory -----------------------------------------------------------
   async #laboratory({ hospitalId, timeZone, range, departmentId }) {
-    const q = { hospitalId, isDeleted: false, requestedAt: this.#inRange(range) };
+    const q = { hospitalId: toObjectId(hospitalId), isDeleted: false, requestedAt: this.#inRange(range) };
     if (departmentId) q.departmentId = departmentId;
-    const orders = await LabOrderModel.find(q)
-      .select("testName status requestedAt reportedAt targetMinutes urgency critical.raisedAt critical.acknowledgedAt hasCritical sampleRejections")
-      .lean();
 
-    const reported = orders.filter((o) => o.status === "reported");
-    const tat = reported.map((o) => minutesBetween(o.requestedAt, o.reportedAt));
-    const overdue = reported.filter((o) => o.targetMinutes && minutesBetween(o.requestedAt, o.reportedAt) > o.targetMinutes).length;
-    const criticals = orders.filter((o) => o.critical?.raisedAt);
-    const ack = criticals.map((o) => minutesBetween(o.critical.raisedAt, o.critical.acknowledgedAt)).filter((m) => m !== null);
+    /**
+     * A long range, read in slices side by side.
+     *
+     * What this report costs is fetching the orders. Each carries its test
+     * definition and its results, and a year is well over a hundred thousand of
+     * them; a single pass fetches them one after another on one thread. The
+     * same pass over a dozen slices of the range runs on as many threads as the
+     * database has. The slices add up exactly — counts and sums add, a day
+     * that straddles two slices adds — and turnaround times are gathered and
+     * ranked here, so the medians are exact, not estimated.
+     */
+    const slices = await Promise.all(
+      this.#slices(range).map((part) =>
+        LabOrderModel.aggregate([
+          { $match: { ...q, requestedAt: part } },
+          {
+            $project: {
+              testName: 1,
+              status: 1,
+              day: this.#day("$requestedAt", timeZone),
+              target: "$targetMinutes",
+              tat: { $cond: [{ $eq: ["$status", "reported"] }, this.#minutes("$requestedAt", "$reportedAt"), null] },
+              critical: { $cond: ["$critical.raisedAt", 1, 0] },
+              ack: { $cond: ["$critical.raisedAt", this.#minutes("$critical.raisedAt", "$critical.acknowledgedAt"), null] },
+              rejections: { $size: { $ifNull: ["$sampleRejections", []] } },
+            },
+          },
+          {
+            $group: {
+              _id: { test: "$testName", day: "$day" },
+              ordered: { $sum: 1 },
+              reported: { $sum: { $cond: [{ $eq: ["$status", "reported"] }, 1, 0] } },
+              cancelled: { $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] } },
+              overTarget: { $sum: { $cond: [{ $and: [{ $eq: ["$status", "reported"] }, "$target", { $gt: ["$tat", "$target"] }] }, 1, 0] } },
+              criticals: { $sum: "$critical" },
+              rejections: { $sum: "$rejections" },
+              tat: { $push: "$tat" },
+              ack: { $push: "$ack" },
+            },
+          },
+        ]),
+      ),
+    );
 
     const byTest = new Map();
-    for (const o of orders) {
-      if (!byTest.has(o.testName)) byTest.set(o.testName, { test: o.testName, ordered: 0, reported: 0, tat: [], overTarget: 0 });
-      const row = byTest.get(o.testName);
-      row.ordered += 1;
-      if (o.status === "reported") {
-        row.reported += 1;
-        const m = minutesBetween(o.requestedAt, o.reportedAt);
-        row.tat.push(m);
-        if (o.targetMinutes && m > o.targetMinutes) row.overTarget += 1;
-      }
+    const dayCounts = new Map();
+    const allTat = [];
+    const allAck = [];
+    for (const g of slices.flat()) {
+      const t = byTest.get(g._id.test) ?? { _id: g._id.test, ordered: 0, reported: 0, cancelled: 0, overTarget: 0, criticals: 0, rejections: 0, tat: [] };
+      for (const k of ["ordered", "reported", "cancelled", "overTarget", "criticals", "rejections"]) t[k] += g[k];
+      for (const v of g.tat) if (v !== null) t.tat.push(v);
+      for (const v of g.ack) if (v !== null) allAck.push(v);
+      byTest.set(g._id.test, t);
+      dayCounts.set(g._id.day, (dayCounts.get(g._id.day) ?? 0) + g.ordered);
     }
+    const tests = [...byTest.values()];
+    for (const t of tests) allTat.push(...t.tat);
+    const byDay = [...dayCounts.entries()].map(([_id, count]) => ({ _id, count }));
+
+    const total = (field) => tests.reduce((n, t) => n + t[field], 0);
+    const medianTat = median(allTat);
+    const p90Tat = percentile(allTat, 90);
+    const reported = total("reported");
 
     return {
       summary: [
-        { label: "Tests ordered", value: orders.length },
-        { label: "Reported", value: reported.length },
-        { label: "Cancelled", value: orders.filter((o) => o.status === "cancelled").length },
-        { label: "Median turnaround", value: round1(median(tat)), unit: "min" },
-        { label: "90th percentile turnaround", value: round1(percentile(tat, 90)), unit: "min" },
-        { label: "Reported past target", value: pct(overdue, reported.length), unit: "%" },
-        { label: "Critical results", value: criticals.length },
-        { label: "Median time to acknowledge a critical result", value: round1(median(ack)), unit: "min" },
-        { label: "Samples rejected", value: orders.reduce((n, o) => n + (o.sampleRejections?.length ?? 0), 0) },
+        { label: "Tests ordered", value: total("ordered") },
+        { label: "Reported", value: reported },
+        { label: "Cancelled", value: total("cancelled") },
+        { label: "Median turnaround", value: round1(medianTat), unit: "min" },
+        { label: "90th percentile turnaround", value: round1(p90Tat), unit: "min" },
+        { label: "Reported past target", value: pct(total("overTarget"), reported), unit: "%" },
+        { label: "Critical results", value: total("criticals") },
+        { label: "Median time to acknowledge a critical result", value: round1(median(allAck)), unit: "min" },
+        { label: "Samples rejected", value: total("rejections") },
       ],
-      series: this.#daySeries(range, orders, (o) => ({ date: toCalendarDate(o.requestedAt, timeZone) })),
+      series: this.#fillSeries(range, byDay),
       table: {
         columns: [
           { key: "test", label: "Test" },
@@ -389,52 +513,77 @@ class ReportsService {
           { key: "medianTat", label: "Median turnaround (min)" },
           { key: "overTargetPercent", label: "Past target %" },
         ],
-        rows: [...byTest.values()].map((r) => ({
-          test: r.test,
-          ordered: r.ordered,
-          reported: r.reported,
-          medianTat: round1(median(r.tat)),
-          overTargetPercent: pct(r.overTarget, r.reported),
-        })),
+        rows: [...tests]
+          .sort((a, b) => String(a._id).localeCompare(String(b._id)))
+          .map((r) => ({
+            test: r._id,
+            ordered: r.ordered,
+            reported: r.reported,
+            medianTat: round1(median(r.tat)),
+            overTargetPercent: pct(r.overTarget, r.reported),
+          })),
       },
     };
   }
 
   // ---- Pharmacy -------------------------------------------------------------
   async #pharmacy({ hospitalId, timeZone, range, departmentId }) {
+    const tenant = toObjectId(hospitalId);
     let doctorIds = null;
-    if (departmentId) doctorIds = (await UserModel.find({ hospitalId, departmentId }).select("_id")).map((u) => u._id);
+    if (departmentId) doctorIds = (await UserModel.find({ hospitalId, departmentId }).select("_id").lean()).map((u) => u._id);
 
-    const pq = { hospitalId, isDeleted: false, createdAt: this.#inRange(range) };
+    const pq = { hospitalId: tenant, isDeleted: false, createdAt: this.#inRange(range) };
     if (doctorIds) pq.doctorId = { $in: doctorIds };
-    const prescriptions = await PrescriptionModel.find(pq).select("status createdAt").lean();
 
-    const dq = { hospitalId, dispensedAt: this.#inRange(range) };
+    const dq = { hospitalId: tenant, dispensedAt: this.#inRange(range) };
     if (doctorIds) {
-      const rxIds = (await PrescriptionModel.find({ hospitalId, doctorId: { $in: doctorIds } }).select("_id")).map((p) => p._id);
-      dq.prescriptionId = { $in: rxIds };
+      // Ids only, and only prescriptions written before the range ended — none
+      // written later can have been dispensed inside it.
+      dq.prescriptionId = {
+        $in: await PrescriptionModel.distinct("_id", {
+          hospitalId,
+          doctorId: { $in: doctorIds },
+          createdAt: { $lt: range.toInstantExclusive },
+        }),
+      };
     }
-    const dispensings = await DispensingModel.find(dq).select("lines totalAmount dispensedAt").lean();
 
-    const byMedicine = new Map();
-    for (const d of dispensings) {
-      for (const l of d.lines) {
-        if (!byMedicine.has(l.medicineName)) byMedicine.set(l.medicineName, { medicine: l.medicineName, quantity: 0, value: 0, unpricedLines: 0 });
-        const row = byMedicine.get(l.medicineName);
-        row.quantity += l.quantity;
-        row.value += l.amount;
-        if (l.unpriced) row.unpricedLines += 1;
-      }
-    }
+    const [statuses, [dispensed]] = await Promise.all([
+      PrescriptionModel.aggregate([{ $match: pq }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+      DispensingModel.aggregate([
+        { $match: dq },
+        {
+          $facet: {
+            totals: [{ $group: { _id: null, count: { $sum: 1 }, amount: { $sum: "$totalAmount" } } }],
+            byDay: [{ $group: { _id: this.#day("$dispensedAt", timeZone), count: { $sum: 1 } } }],
+            byMedicine: [
+              { $unwind: "$lines" },
+              {
+                $group: {
+                  _id: "$lines.medicineName",
+                  quantity: { $sum: "$lines.quantity" },
+                  value: { $sum: "$lines.amount" },
+                  unpricedLines: { $sum: { $cond: ["$lines.unpriced", 1, 0] } },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    ]);
+
+    const written = statuses.reduce((n, s) => n + s.count, 0);
+    const fullyDispensed = statuses.find((s) => s._id === "dispensed")?.count ?? 0;
+    const totals = dispensed.totals[0] ?? { count: 0, amount: 0 };
 
     return {
       summary: [
-        { label: "Prescriptions written", value: prescriptions.length },
-        { label: "Fully dispensed", value: pct(prescriptions.filter((p) => p.status === "dispensed").length, prescriptions.length), unit: "%" },
-        { label: "Dispensings", value: dispensings.length },
-        { label: "Value dispensed", value: Math.round(dispensings.reduce((n, d) => n + d.totalAmount, 0) * 100) / 100, unit: "₹" },
+        { label: "Prescriptions written", value: written },
+        { label: "Fully dispensed", value: pct(fullyDispensed, written), unit: "%" },
+        { label: "Dispensings", value: totals.count },
+        { label: "Value dispensed", value: Math.round(totals.amount * 100) / 100, unit: "₹" },
       ],
-      series: this.#daySeries(range, dispensings, (d) => ({ date: toCalendarDate(d.dispensedAt, timeZone) })),
+      series: this.#fillSeries(range, dispensed.byDay),
       table: {
         columns: [
           { key: "medicine", label: "Medicine" },
@@ -442,66 +591,92 @@ class ReportsService {
           { key: "value", label: "Value (₹)" },
           { key: "unpricedLines", label: "Unpriced lines" },
         ],
-        rows: [...byMedicine.values()].sort((a, b) => b.quantity - a.quantity).map((r) => ({ ...r, value: Math.round(r.value * 100) / 100 })),
+        rows: dispensed.byMedicine
+          .sort((a, b) => b.quantity - a.quantity || String(a._id).localeCompare(String(b._id)))
+          .map((r) => ({ medicine: r._id, quantity: r.quantity, value: Math.round(r.value * 100) / 100, unpricedLines: r.unpricedLines })),
       },
     };
   }
 
   // ---- Billing --------------------------------------------------------------
   async #billing({ hospitalId, timeZone, range, departmentId }) {
-    let bills = await BillModel.find({ hospitalId, isVoid: false, status: { $ne: "cancelled" }, finalisedAt: this.#inRange(range) })
-      .select("billType admissionId lines subtotalPaise discountPaise taxPaise totalPaise balanceDuePaise finalisedAt")
-      .lean();
+    const tenant = toObjectId(hospitalId);
+    const pipeline = [
+      { $match: { hospitalId: tenant, isVoid: false, status: { $ne: "cancelled" }, finalisedAt: this.#inRange(range) } },
+      {
+        $project: {
+          admissionId: 1,
+          totalPaise: 1,
+          discountPaise: 1,
+          taxPaise: 1,
+          balanceDuePaise: 1,
+          "lines.category": 1,
+          "lines.amountPaise": 1,
+          "lines.sourceType": 1,
+          "lines.sourceId": 1,
+        },
+      },
+    ];
 
-    const billDepartment = new Map();
     if (departmentId) {
-      const admissionIds = bills.filter((b) => b.admissionId).map((b) => b.admissionId);
-      const consultationIds = bills.flatMap((b) => b.lines.filter((l) => l.sourceType === "consultation").map((l) => l.sourceId));
-      const [admissions, consultations] = await Promise.all([
-        AdmissionModel.find({ _id: { $in: admissionIds } }).select("departmentId").lean(),
-        ConsultationModel.find({ _id: { $in: consultationIds } }).select("departmentId").lean(),
-      ]);
-      const admDept = new Map(admissions.map((a) => [String(a._id), String(a.departmentId)]));
-      const conDept = new Map(consultations.map((c) => [String(c._id), String(c.departmentId)]));
-      for (const b of bills) {
-        const dept = b.admissionId
-          ? admDept.get(String(b.admissionId))
-          : b.lines.map((l) => conDept.get(String(l.sourceId))).find(Boolean);
-        billDepartment.set(String(b._id), dept);
-      }
-      bills = bills.filter((b) => billDepartment.get(String(b._id)) === String(departmentId));
+      // A bill's department is its admission's, or else its consultation's —
+      // stamped on the bill when it is generated (billing/billDepartment.js),
+      // so this is an index range. Worked out here instead, it cost two lookups
+      // per bill: ten seconds for a year of one department.
+      pipeline[0].$match.departmentId = departmentId;
     }
-    const billIds = new Set(bills.map((b) => String(b._id)));
 
-    const payments = await PaymentModel.find({ hospitalId, isVoid: false, receivedAt: this.#inRange(range) })
-      .select("billId amountPaise method receivedAt")
-      .lean();
-    const scopedPayments = departmentId
-      ? payments.filter((p) => billIds.has(String(p.billId)))
-      : payments;
+    pipeline.push({
+      $facet: {
+        totals: [
+          {
+            $group: {
+              _id: null,
+              count: { $sum: 1 },
+              total: { $sum: "$totalPaise" },
+              discount: { $sum: "$discountPaise" },
+              tax: { $sum: "$taxPaise" },
+              balance: { $sum: "$balanceDuePaise" },
+              // A department's collections are the payments against its bills.
+              ...(departmentId ? { ids: { $push: "$_id" } } : {}),
+            },
+          },
+        ],
+        byCategory: [{ $unwind: "$lines" }, { $group: { _id: "$lines.category", amount: { $sum: "$lines.amountPaise" } } }],
+      },
+    });
 
-    const byCategory = {};
-    for (const b of bills) for (const l of b.lines) byCategory[l.category] = (byCategory[l.category] ?? 0) + l.amountPaise;
-    const byMethod = {};
-    for (const p of scopedPayments) byMethod[p.method] = (byMethod[p.method] ?? 0) + p.amountPaise;
+    const [billed] = await BillModel.aggregate(pipeline);
+    const totals = billed.totals[0] ?? { count: 0, total: 0, discount: 0, tax: 0, balance: 0, ids: [] };
 
-    const sum = (list, f) => list.reduce((n, x) => n + (x[f] ?? 0), 0);
+    const paymentMatch = { hospitalId: tenant, isVoid: false, receivedAt: this.#inRange(range) };
+    if (departmentId) paymentMatch.billId = { $in: totals.ids ?? [] };
+    const [collected] = await PaymentModel.aggregate([
+      { $match: paymentMatch },
+      {
+        $facet: {
+          byMethod: [{ $group: { _id: "$method", amount: { $sum: "$amountPaise" } } }],
+          byDay: [{ $group: { _id: this.#day("$receivedAt", timeZone), amount: { $sum: "$amountPaise" } } }],
+        },
+      },
+    ]);
+    const collectedPaise = collected.byMethod.reduce((n, m) => n + m.amount, 0);
 
     return {
       summary: [
-        { label: "Bills finalised", value: bills.length },
-        { label: "Billed", value: rupees(sum(bills, "totalPaise")), unit: "₹" },
-        { label: "Discounts", value: rupees(sum(bills, "discountPaise")), unit: "₹" },
-        { label: "Tax", value: rupees(sum(bills, "taxPaise")), unit: "₹" },
-        { label: "Collected", value: rupees(sum(scopedPayments, "amountPaise")), unit: "₹" },
-        { label: "Still outstanding on these bills", value: rupees(sum(bills, "balanceDuePaise")), unit: "₹" },
+        { label: "Bills finalised", value: totals.count },
+        { label: "Billed", value: rupees(totals.total), unit: "₹" },
+        { label: "Discounts", value: rupees(totals.discount), unit: "₹" },
+        { label: "Tax", value: rupees(totals.tax), unit: "₹" },
+        { label: "Collected", value: rupees(collectedPaise), unit: "₹" },
+        { label: "Still outstanding on these bills", value: rupees(totals.balance), unit: "₹" },
       ],
-      series: this.#daySeries(range, scopedPayments, (p) => ({ date: toCalendarDate(p.receivedAt, timeZone), amount: p.amountPaise / 100 }), ["count"]).map((r) => ({ date: r.date, collected: Math.round(r.count * 100) / 100 })),
+      series: this.#fillSeries(range, collected.byDay, ["amount"]).map((r) => ({ date: r.date, collected: rupees(r.amount) })),
       table: {
         columns: [{ key: "group", label: "Charge category or payment method" }, { key: "amount", label: "Amount (₹)" }],
         rows: [
-          ...Object.entries(byCategory).map(([k, v]) => ({ group: `Charges — ${k}`, amount: rupees(v) })),
-          ...Object.entries(byMethod).map(([k, v]) => ({ group: `Collected — ${k}`, amount: rupees(v) })),
+          ...billed.byCategory.sort((a, b) => String(a._id).localeCompare(String(b._id))).map((c) => ({ group: `Charges — ${c._id}`, amount: rupees(c.amount) })),
+          ...collected.byMethod.sort((a, b) => String(a._id).localeCompare(String(b._id))).map((m) => ({ group: `Collected — ${m._id}`, amount: rupees(m.amount) })),
         ],
       },
     };
@@ -509,39 +684,54 @@ class ReportsService {
 
   // ---- Inventory ------------------------------------------------------------
   async #inventory({ hospitalId, timeZone, range, departmentId }) {
-    const q = { hospitalId, at: this.#inRange(range) };
+    const q = { hospitalId: toObjectId(hospitalId), at: this.#inRange(range) };
     if (departmentId) {
       q.departmentId = departmentId;
       q.type = "issue";
     }
-    const movements = await StockMovementModel.find(q)
-      .select("type quantityChange unitCost departmentName itemName at")
-      .lean();
-    const alerts = await inventoryService.pendingCounts(hospitalId);
+    const value = { $multiply: [{ $abs: "$quantityChange" }, { $ifNull: ["$unitCost", 0] }] };
 
-    const value = (m) => Math.abs(m.quantityChange) * (m.unitCost ?? 0);
-    const of = (type) => movements.filter((m) => m.type === type);
+    // Separate passes in parallel rather than one $facet (see the laboratory
+    // report). The totals and the daily count read the covering indexes alone;
+    // the department breakdown only ever counts issues, so it reads issues
+    // from the type index instead of the whole year's movements.
+    const [byType, byDepartment, byDay, alerts] = await Promise.all([
+      StockMovementModel.aggregate([
+        { $match: q },
+        { $group: { _id: "$type", count: { $sum: 1 }, units: { $sum: { $abs: "$quantityChange" } }, value: { $sum: value } } },
+      ]),
+      StockMovementModel.aggregate([
+        { $match: { ...q, type: "issue" } },
+        { $group: { _id: { $ifNull: ["$departmentName", ""] }, issues: { $sum: 1 }, units: { $sum: { $abs: "$quantityChange" } }, value: { $sum: value } } },
+      ]),
+      StockMovementModel.aggregate([{ $match: q }, { $group: { _id: this.#day("$at", timeZone), count: { $sum: 1 } } }]),
+      inventoryService.pendingCounts(hospitalId),
+    ]);
+    const movements = { byType, byDepartment, byDay };
+
+    const of = (type) => movements.byType.find((t) => t._id === type) ?? { count: 0, units: 0, value: 0 };
     const byDept = new Map();
-    for (const m of of("issue")) {
-      const k = m.departmentName || "—";
-      if (!byDept.has(k)) byDept.set(k, { department: k, issues: 0, units: 0, value: 0 });
-      const row = byDept.get(k);
-      row.issues += 1;
-      row.units += Math.abs(m.quantityChange);
-      row.value += value(m);
+    for (const g of movements.byDepartment) {
+      // Blank and missing department names are one row, as before.
+      const k = g._id || "—";
+      const row = byDept.get(k) ?? { department: k, issues: 0, units: 0, value: 0 };
+      row.issues += g.issues;
+      row.units += g.units;
+      row.value += g.value;
+      byDept.set(k, row);
     }
 
     return {
       summary: [
-        { label: "Receipts", value: of("receipt").length },
-        { label: "Value received", value: Math.round(of("receipt").reduce((n, m) => n + value(m), 0) * 100) / 100, unit: "₹" },
-        { label: "Issues to departments", value: of("issue").length },
-        { label: "Units dispensed", value: of("dispense").reduce((n, m) => n + Math.abs(m.quantityChange), 0) },
-        { label: "Disposed (expired or damaged)", value: of("disposal").reduce((n, m) => n + Math.abs(m.quantityChange), 0) },
+        { label: "Receipts", value: of("receipt").count },
+        { label: "Value received", value: Math.round(of("receipt").value * 100) / 100, unit: "₹" },
+        { label: "Issues to departments", value: of("issue").count },
+        { label: "Units dispensed", value: of("dispense").units },
+        { label: "Disposed (expired or damaged)", value: of("disposal").units },
         { label: "Items at or below reorder level now", value: alerts.lowStock },
         { label: "Expired batches still on the shelf now", value: alerts.expiredOnShelf },
       ],
-      series: this.#daySeries(range, movements, (m) => ({ date: toCalendarDate(m.at, timeZone) })),
+      series: this.#fillSeries(range, movements.byDay),
       table: {
         columns: [
           { key: "department", label: "Department" },
@@ -549,52 +739,91 @@ class ReportsService {
           { key: "units", label: "Units" },
           { key: "value", label: "Value at cost (₹)" },
         ],
-        rows: [...byDept.values()].map((r) => ({ ...r, value: Math.round(r.value * 100) / 100 })),
+        rows: [...byDept.values()]
+          .sort((a, b) => a.department.localeCompare(b.department))
+          .map((r) => ({ ...r, value: Math.round(r.value * 100) / 100 })),
       },
     };
   }
 
   // ---- Emergency ------------------------------------------------------------
   async #emergency({ hospitalId, timeZone, range, departmentId }) {
-    const q = { hospitalId, arrivedAt: this.#inRange(range) };
+    const q = { hospitalId: toObjectId(hospitalId), arrivedAt: this.#inRange(range) };
     if (departmentId) {
-      q.assignedDoctorId = { $in: (await UserModel.find({ hospitalId, departmentId }).select("_id")).map((u) => u._id) };
+      q.assignedDoctorId = { $in: (await UserModel.find({ hospitalId, departmentId }).select("_id").lean()).map((u) => u._id) };
     }
-    const visits = await EmergencyVisitModel.find(q)
-      .select("arrivalMode arrivedAt triage triageHistory seenByDoctorAt status disposition")
-      .lean();
+    const targets = [null, ...[1, 2, 3, 4, 5].map((l) => ESI_TARGET_MINUTES[l])];
 
-    const doorToTriage = visits.map((v) => minutesBetween(v.arrivedAt, v.triageHistory?.[0]?.triagedAt)).filter((m) => m !== null);
-    const doorToDoctor = visits.map((v) => minutesBetween(v.arrivedAt, v.seenByDoctorAt)).filter((m) => m !== null);
-    const lwbs = visits.filter((v) => v.status === "left_without_being_seen").length;
-    const admitted = visits.filter((v) => v.disposition?.type === "admitted").length;
+    const [facets] = await EmergencyVisitModel.aggregate([
+      { $match: q },
+      {
+        $project: {
+          arrivalMode: 1,
+          status: 1,
+          esi: "$triage.esiLevel",
+          overridden: "$triage.overridden",
+          dispositionType: "$disposition.type",
+          doorToTriage: this.#minutes("$arrivedAt", { $first: "$triageHistory.triagedAt" }),
+          doorToDoctor: this.#minutes("$arrivedAt", "$seenByDoctorAt"),
+          day: this.#day("$arrivedAt", timeZone),
+        },
+      },
+      {
+        $facet: {
+          totals: [
+            {
+              $group: {
+                _id: null,
+                arrivals: { $sum: 1 },
+                ambulance: { $sum: { $cond: [{ $eq: ["$arrivalMode", "ambulance"] }, 1, 0] } },
+                lwbs: { $sum: { $cond: [{ $eq: ["$status", "left_without_being_seen"] }, 1, 0] } },
+                admitted: { $sum: { $cond: [{ $eq: ["$dispositionType", "admitted"] }, 1, 0] } },
+                overridden: { $sum: { $cond: ["$overridden", 1, 0] } },
+                doorToTriage: { $push: "$doorToTriage" },
+                doorToDoctor: { $push: "$doorToDoctor" },
+              },
+            },
+          ],
+          byLevel: [
+            { $match: { esi: { $gte: 1 } } },
+            {
+              $group: {
+                _id: "$esi",
+                arrivals: { $sum: 1 },
+                toDoctor: { $push: "$doorToDoctor" },
+                overTarget: {
+                  $sum: { $cond: [{ $and: [{ $ne: ["$doorToDoctor", null] }, { $gt: ["$doorToDoctor", { $arrayElemAt: [targets, "$esi"] }] }] }, 1, 0] },
+                },
+              },
+            },
+          ],
+          byDay: [{ $match: { day: { $ne: null } } }, { $group: { _id: "$day", count: { $sum: 1 } } }],
+        },
+      },
+    ]);
 
+    const totals = facets.totals[0] ?? { arrivals: 0, ambulance: 0, lwbs: 0, admitted: 0, overridden: 0, doorToTriage: [], doorToDoctor: [] };
+    const known = (values) => values.filter((m) => m !== null && m !== undefined);
     const byLevel = new Map([1, 2, 3, 4, 5].map((l) => [l, { level: `ESI ${l} — ${ESI_LABELS[l]}`, arrivals: 0, toDoctor: [], overTarget: 0 }]));
-    for (const v of visits) {
-      const level = v.triage?.esiLevel;
-      if (!level) continue;
-      const row = byLevel.get(level);
-      row.arrivals += 1;
-      const m = minutesBetween(v.arrivedAt, v.seenByDoctorAt);
-      if (m !== null) {
-        row.toDoctor.push(m);
-        if (m > ESI_TARGET_MINUTES[level]) row.overTarget += 1;
-      }
+    for (const g of facets.byLevel) {
+      const row = byLevel.get(g._id);
+      if (!row) continue;
+      row.arrivals = g.arrivals;
+      row.toDoctor = known(g.toDoctor);
+      row.overTarget = g.overTarget;
     }
-    const modes = {};
-    for (const v of visits) modes[v.arrivalMode] = (modes[v.arrivalMode] ?? 0) + 1;
 
     return {
       summary: [
-        { label: "Arrivals", value: visits.length },
-        { label: "By ambulance", value: modes.ambulance ?? 0 },
-        { label: "Median door to triage", value: round1(median(doorToTriage)), unit: "min" },
-        { label: "Median door to doctor", value: round1(median(doorToDoctor)), unit: "min" },
-        { label: "Left without being seen", value: pct(lwbs, visits.length), unit: "%" },
-        { label: "Admitted", value: pct(admitted, visits.length), unit: "%" },
-        { label: "Triage overridden", value: visits.filter((v) => v.triage?.overridden).length },
+        { label: "Arrivals", value: totals.arrivals },
+        { label: "By ambulance", value: totals.ambulance },
+        { label: "Median door to triage", value: round1(median(known(totals.doorToTriage))), unit: "min" },
+        { label: "Median door to doctor", value: round1(median(known(totals.doorToDoctor))), unit: "min" },
+        { label: "Left without being seen", value: pct(totals.lwbs, totals.arrivals), unit: "%" },
+        { label: "Admitted", value: pct(totals.admitted, totals.arrivals), unit: "%" },
+        { label: "Triage overridden", value: totals.overridden },
       ],
-      series: this.#daySeries(range, visits, (v) => ({ date: toCalendarDate(v.arrivedAt, timeZone) })),
+      series: this.#fillSeries(range, facets.byDay),
       table: {
         columns: [
           { key: "level", label: "Triage level" },

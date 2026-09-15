@@ -257,6 +257,25 @@ function projectPrescription(p) {
   };
 }
 
+/**
+ * How much of each history the record carries.
+ *
+ * A patient seen for years has hundreds of consultations and results; the
+ * record returns the newest of each and says, per section, whether there is
+ * more (`truncated`), so the screen can say "showing the latest 100" rather
+ * than implying the list is the whole history. Each list is read one past its
+ * limit to know.
+ */
+const RECORD_LIMITS = Object.freeze({
+  consultations: 100,
+  prescriptions: 100,
+  visits: 50,
+  labResults: 100,
+  pendingLabOrders: 50,
+});
+
+const capped = (list, limit) => ({ rows: list.slice(0, limit), more: list.length > limit });
+
 class RecordService {
   /**
    * MR-01: assemble the record.
@@ -288,7 +307,7 @@ class RecordService {
     // A restricted record opens to the treating team, or under break-the-glass.
     const access = await breakGlassService.checkRecordAccess(user, patient);
 
-    const [consultations, prescriptions, visits, labReported, labPending] = await Promise.all([
+    const [consultationsRead, prescriptionsRead, visitsRead, labReportedRead, labPendingRead] = await Promise.all([
       scope.consultations === "none"
         ? []
         : ConsultationModel.find({
@@ -308,7 +327,7 @@ class RecordService {
             .populate("doctorId", "firstName lastName designation")
             .populate("departmentId", "name code")
             .sort({ createdAt: -1 })
-            .limit(100)
+            .limit(RECORD_LIMITS.consultations + 1)
             .lean(),
 
       scope.prescriptions === "none"
@@ -316,7 +335,7 @@ class RecordService {
         : PrescriptionModel.find({ hospitalId, patientId, isDeleted: false })
             .populate("doctorId", "firstName lastName")
             .sort({ createdAt: -1 })
-            .limit(100)
+            .limit(RECORD_LIMITS.prescriptions + 1)
             .lean(),
 
       scope.visits
@@ -324,14 +343,16 @@ class RecordService {
             .populate("doctorId", "firstName lastName designation")
             .populate("departmentId", "name code")
             .sort({ scheduledAt: -1 })
-            .limit(50)
+            .limit(RECORD_LIMITS.visits + 1)
             .lean()
         : [],
 
       scope.labResults
         ? LabOrderModel.find({ hospitalId, patientId, status: "reported", isDeleted: false })
+            // The record shows results, not the entry form's frozen definition.
+            .select("-parameters -stageHistory")
             .sort({ reportedAt: -1 })
-            .limit(100)
+            .limit(RECORD_LIMITS.labResults + 1)
             .lean()
         : [],
 
@@ -345,14 +366,33 @@ class RecordService {
             status: { $in: ["requested", "sample_collected", "in_progress", "completed"] },
             isDeleted: false,
           })
+            .select("orderNumber testName urgency status requestedAt doctorName")
             .sort({ requestedAt: -1 })
-            .limit(50)
+            .limit(RECORD_LIMITS.pendingLabOrders + 1)
             .lean()
         : [],
     ]);
 
+    const consultationsCapped = capped(consultationsRead, RECORD_LIMITS.consultations);
+    const prescriptionsCapped = capped(prescriptionsRead, RECORD_LIMITS.prescriptions);
+    const visitsCapped = capped(visitsRead, RECORD_LIMITS.visits);
+    const labReportedCapped = capped(labReportedRead, RECORD_LIMITS.labResults);
+    const labPendingCapped = capped(labPendingRead, RECORD_LIMITS.pendingLabOrders);
+    const consultations = consultationsCapped.rows;
+    const prescriptions = prescriptionsCapped.rows;
+    const visits = visitsCapped.rows;
+    const labReported = labReportedCapped.rows;
+    const labPending = labPendingCapped.rows;
+
     return {
       scope: scopeName,
+      truncated: {
+        consultations: consultationsCapped.more,
+        prescriptions: prescriptionsCapped.more,
+        visits: visitsCapped.more,
+        labResults: labReportedCapped.more,
+        pendingLabOrders: labPendingCapped.more,
+      },
       access,
       patient,
       consultations: consultations.map((c) => projectConsultation(c, scope.consultations)),

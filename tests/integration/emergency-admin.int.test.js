@@ -19,6 +19,7 @@ let admin;
 let doctor;
 let orthoDoctor;
 let nurse;
+let nurse2;
 let reception;
 let billing;
 let store;
@@ -79,6 +80,7 @@ before(async () => {
   doctor = await provision({ employeeId: "DOC001", firstName: "Rajesh", email: "rajesh@cgh.test", role: "doctor", departmentId: medDept });
   orthoDoctor = await provision({ employeeId: "DOC002", firstName: "Farah", email: "farah@cgh.test", role: "doctor", departmentId: orthoDept });
   nurse = await provision({ employeeId: "NUR001", firstName: "Lakshmi", email: "lakshmi@cgh.test", role: "nurse" });
+  nurse2 = await provision({ employeeId: "NUR002", firstName: "Shanti", email: "shanti@cgh.test", role: "nurse" });
   reception = await provision({ employeeId: "REC001", firstName: "Deepak", email: "deepak@cgh.test", role: "receptionist" });
   billing = await provision({ employeeId: "BIL001", firstName: "Priya", email: "priya@cgh.test", role: "billing" });
   store = await provision({ employeeId: "INV001", firstName: "Kavya", email: "kavya@cgh.test", role: "inventory" });
@@ -410,6 +412,73 @@ test("Break-glass: the administrator works a review queue; an inappropriate find
 
   const stillPending = ok(await api("GET", "/access/grants?status=pending", admin.accessToken)).data;
   assert.ok(!stillPending.some((g) => g.id === grant.id));
+});
+
+// ---------------------------------------------------------------------------
+// Restricted records on the ward — the chart is part of the record
+// ---------------------------------------------------------------------------
+
+let wardAdmissionId;
+
+test("Restriction: the ward chart is closed to anyone off the treating team, but charting is not", async () => {
+  const { BedModel } = await import("../../src/modules/ward/ward.model.js");
+  const bed = await BedModel.findOne({ status: "available" });
+  wardAdmissionId = ok(
+    await api("POST", "/admissions", doctor.accessToken, {
+      patientId: patients.rina, bedId: String(bed._id), reason: "Observation after syncope, restricted record",
+    }),
+    201,
+  ).data.id;
+
+  const reads = [
+    `/nursing/bedside/${wardAdmissionId}`,
+    `/nursing/observations?admissionId=${wardAdmissionId}`,
+    `/nursing/notes?admissionId=${wardAdmissionId}`,
+    `/nursing/drug-round?admissionId=${wardAdmissionId}`,
+    `/nursing/handovers?admissionId=${wardAdmissionId}`,
+    `/admissions/${wardAdmissionId}`,
+  ];
+  for (const path of reads) {
+    const res = await api("GET", path, nurse2.accessToken);
+    assert.equal(res.status, 403, path);
+    assert.equal(code(res), "RECORD_RESTRICTED", path);
+    assert.equal(res.body.error.details.patientId, patients.rina, path);
+  }
+
+  // A nurse must always be able to chart on the patient in front of her.
+  ok(
+    await api("POST", "/nursing/observations", nurse2.accessToken, {
+      admissionId: wardAdmissionId, respiratoryRate: 16, spo2: 97, onOxygen: false, systolic: 120, pulse: 76, consciousness: "alert", temperatureC: 37,
+    }),
+    201,
+  );
+  // The consultant is on the team.
+  const own = ok(await api("GET", `/nursing/bedside/${wardAdmissionId}`, doctor.accessToken)).data;
+  assert.equal(own.access.viaBreakGlass, false);
+});
+
+test("Restriction: the assigned nurse reads the chart; anyone else breaks the glass, and it is flagged", async () => {
+  ok(await api("POST", `/admissions/${wardAdmissionId}/nurse`, doctor.accessToken, { nurseId: nurse2.id }));
+  const assigned = ok(await api("GET", `/nursing/bedside/${wardAdmissionId}`, nurse2.accessToken)).data;
+  assert.equal(assigned.access.viaBreakGlass, false);
+
+  const refused = await api("GET", `/nursing/bedside/${wardAdmissionId}`, orthoDoctor.accessToken);
+  assert.equal(code(refused), "RECORD_RESTRICTED");
+  ok(
+    await api("POST", `/access/patients/${patients.rina}/break-glass`, orthoDoctor.accessToken, {
+      category: "emergency_treatment", reason: "Called to the ward for a deteriorating restricted patient",
+    }),
+    201,
+  );
+  const opened = ok(await api("GET", `/nursing/bedside/${wardAdmissionId}`, orthoDoctor.accessToken)).data;
+  assert.equal(opened.access.viaBreakGlass, true);
+
+  await eventually(async () => {
+    const list = ok(
+      await h.api("GET", `/api/v1/audit?breakGlass=true&patientId=${patients.rina}`, { token: admin.accessToken }),
+    ).data;
+    return list.some((e) => e.description === "EMERGENCY ACCESS: viewed bedside chart");
+  });
 });
 
 // ---------------------------------------------------------------------------

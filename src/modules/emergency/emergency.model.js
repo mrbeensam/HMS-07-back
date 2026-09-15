@@ -114,6 +114,8 @@ const EmergencyVisitSchema = new mongoose.Schema(
 
 EmergencyVisitSchema.index({ hospitalId: 1, visitNumber: 1 }, { unique: true });
 EmergencyVisitSchema.index({ hospitalId: 1, status: 1, "triage.esiLevel": 1, arrivedAt: 1 });
+// Arrivals in a date range: the emergency report.
+EmergencyVisitSchema.index({ hospitalId: 1, arrivedAt: 1 });
 
 EmergencyVisitSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], function refuse(next) {
   next(new Error("Clinical history is append-only. An emergency attendance cannot be deleted."));

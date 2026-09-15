@@ -32,6 +32,16 @@ export function requireHospital(hospitalId, where) {
  *
  * `lean` defaults to false because callers usually pass the documents on to a
  * service that may save them. Read-only list endpoints should pass `lean: true`.
+ *
+ * `countLimit` stops counting there. The page itself is an index range and
+ * costs the same on page one of a year's audit trail as of a day's, but an
+ * exact total walks every matching key — over a million of them for an
+ * unfiltered trail, most of a second, on every page turn. Past the cap the
+ * total says "at least this many" (`totalCapped`) and the page count stops
+ * there; filtering narrows it back to an exact figure.
+ *
+ * `collation` must match the index the query is meant to use — see the
+ * patient name search.
  */
 export async function runPagedQuery({
   model,
@@ -43,6 +53,8 @@ export async function runPagedQuery({
   select,
   populate,
   lean = false,
+  countLimit = null,
+  collation = null,
 }) {
   const safePage = Math.max(1, Number(page) || 1);
   const safeLimit = Math.min(200, Math.max(1, Number(limit) || 20));
@@ -57,12 +69,18 @@ export async function runPagedQuery({
   if (select) q = q.select(select);
   if (populate) q = q.populate(populate);
   if (lean) q = q.lean();
+  if (collation) q = q.collation(collation);
 
-  const [items, total] = await Promise.all([q.exec(), model.countDocuments(query)]);
+  let count = model.countDocuments(query, countLimit ? { limit: countLimit } : {});
+  if (collation) count = count.collation(collation);
+
+  const [items, total] = await Promise.all([q.exec(), count.exec()]);
+  const totalCapped = Boolean(countLimit) && total >= countLimit;
 
   return {
     items,
     total,
+    totalCapped,
     page: safePage,
     limit: safeLimit,
     totalPages: Math.max(1, Math.ceil(total / safeLimit)),

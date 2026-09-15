@@ -9,6 +9,30 @@ import {
 } from "./nursing.dto.js";
 import { toAdmissionListDto } from "../admission/admission.dto.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
+import { breakGlassService } from "../breakglass/breakglass.service.js";
+import { toAccessDto } from "../record/record.controller.js";
+
+/**
+ * Restricted records are closed on the ward as well as in the record. A read
+ * allowed only because the reader broke the glass is written to the audit
+ * trail as emergency access, like every other read under a grant.
+ */
+async function guardWardRead(req, target, description) {
+  const access = await breakGlassService.assertCanReadClinical(req.user, target);
+  if (access.viaBreakGlass) {
+    auditService.record(req, {
+      action: AUDIT.RECORD_VIEW,
+      entityType: target.admissionId ? "Admission" : "Patient",
+      entityId: target.admissionId || target.patientId,
+      patientId: access.grant.patientId,
+      breakGlass: true,
+      reason: access.grant.reason,
+      description: `EMERGENCY ACCESS: ${description}`,
+      metadata: { grantId: String(access.grant._id) },
+    });
+  }
+  return access;
+}
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
@@ -51,6 +75,7 @@ const nursingController = {
   }),
 
   observations: asyncHandler(async (req, res) => {
+    await guardWardRead(req, req.validated.query, "viewed observations");
     const result = await nursingService.observationsFor({
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
@@ -107,6 +132,7 @@ const nursingController = {
   }),
 
   notes: asyncHandler(async (req, res) => {
+    await guardWardRead(req, req.validated.query, "viewed nursing notes");
     const result = await nursingService.notesFor({
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
@@ -124,6 +150,7 @@ const nursingController = {
 
   /** NU-04 */
   drugRound: asyncHandler(async (req, res) => {
+    await guardWardRead(req, req.validated.query, "viewed the drug round");
     const round = await nursingService.drugRound({
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
@@ -170,6 +197,7 @@ const nursingController = {
   }),
 
   handovers: asyncHandler(async (req, res) => {
+    await guardWardRead(req, req.validated.query, "viewed handovers");
     const rows = await nursingService.handoversFor({
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
@@ -179,6 +207,8 @@ const nursingController = {
 
   /** IP-04: everything the bedside screen shows, in one round trip. */
   bedside: asyncHandler(async (req, res) => {
+    // Audited below with the chart itself, flagged when it is emergency access.
+    const access = await breakGlassService.assertCanReadClinical(req.user, { admissionId: req.validated.params.id });
     const data = await nursingService.bedside({
       hospitalId: req.user.hospitalId,
       admissionId: req.validated.params.id,
@@ -190,12 +220,17 @@ const nursingController = {
       entityType: "Admission",
       entityId: req.validated.params.id,
       patientId: data.admission?.patientId?._id || data.admission?.patientId,
-      description: "Viewed bedside chart",
+      breakGlass: Boolean(access.viaBreakGlass),
+      reason: access.viaBreakGlass ? access.grant.reason : "",
+      description: access.viaBreakGlass ? "EMERGENCY ACCESS: viewed bedside chart" : "Viewed bedside chart",
     });
 
     sendSuccess(res, {
       data: {
         admission: data.admission ? toAdmissionListDto(data.admission) : null,
+        // How this read was allowed: drives the emergency-access banner, and
+        // keeps a chart read under a grant out of the offline mirror.
+        access: toAccessDto(access),
         observations: data.observations.map(toObservationDto),
         notes: data.notes.map(toNursingNoteDto),
         handovers: data.handovers.map(toHandoverDto),

@@ -91,6 +91,13 @@ const BillSchema = new mongoose.Schema(
     billType: { type: String, enum: ["opd", "ipd"], required: true },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
     admissionId: { type: ObjectId, ref: "Admission", default: null, index: true },
+    /**
+     * The admission's department, or else the consultation's — stamped when
+     * the bill is generated (billDepartment.js). Only the department filter on
+     * the billing report reads it; without it, that filter looked up an
+     * admission and a consultation for every bill in the range.
+     */
+    departmentId: { type: ObjectId, ref: "Department", default: null },
 
     status: { type: String, enum: BILL_STATUSES, default: "draft", index: true },
     /** True only for a cancelled draft. Releases its charges for another bill. */
@@ -152,6 +159,14 @@ const BillSchema = new mongoose.Schema(
 
 BillSchema.index({ hospitalId: 1, billNumber: 1 }, { unique: true });
 BillSchema.index({ hospitalId: 1, status: 1, finalisedAt: 1 });
+// The bills list, newest first — unfiltered, by status chip, and a patient's own.
+BillSchema.index({ hospitalId: 1, createdAt: -1 });
+BillSchema.index({ hospitalId: 1, status: 1, createdAt: -1 });
+BillSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
+// The billing report's range.
+BillSchema.index({ hospitalId: 1, finalisedAt: 1 });
+// The billing report for one department: an index range, not a lookup per bill.
+BillSchema.index({ hospitalId: 1, departmentId: 1, finalisedAt: 1 });
 BillSchema.index({ "lines.sourceKey": 1 }, { unique: true, partialFilterExpression: { isVoid: false } });
 
 /**
@@ -216,6 +231,8 @@ const PaymentSchema = new mongoose.Schema(
   { timestamps: true },
 );
 PaymentSchema.index({ hospitalId: 1, receiptNumber: 1 }, { unique: true });
+// Collections in a date range: the billing report and the dashboard's "today".
+PaymentSchema.index({ hospitalId: 1, receivedAt: 1 });
 
 PaymentSchema.post("init", function remember() {
   this.$locals.loaded = true;

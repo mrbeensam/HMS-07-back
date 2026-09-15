@@ -8,9 +8,20 @@ import {
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
+/**
+ * The head is populated on every department read, so an id from another
+ * hospital would put that hospital's staff member's name on this one's list.
+ */
+async function assertHeadInHospital(hospitalId, headId) {
+  if (headId && !(await UserModel.exists({ _id: headId, hospitalId, isDeleted: false }))) {
+    throw new AppError("Head of department not found", 404);
+  }
+}
+
 class DepartmentService {
   async create(hospitalId, data) {
     requireHospital(hospitalId, "departmentService.create");
+    await assertHeadInHospital(hospitalId, data.headOfDepartmentId);
 
     const clash = await DepartmentModel.findOne({
       hospitalId,
@@ -62,6 +73,7 @@ class DepartmentService {
 
   async update(id, hospitalId, patch) {
     requireHospital(hospitalId, "departmentService.update");
+    await assertHeadInHospital(hospitalId, patch.headOfDepartmentId);
 
     if (patch.code || patch.name) {
       const or = [];

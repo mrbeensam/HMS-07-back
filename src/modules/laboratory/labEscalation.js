@@ -42,20 +42,20 @@ export function escalationWindowMs() {
   return Math.max(1, Number(env.CRITICAL_RESULT_ESCALATE_MINUTES) || 30) * 60000;
 }
 
+/**
+ * What travels on the socket: which order, and how far it has escalated.
+ *
+ * Never the test or the value. From level 2 this reaches whole role rooms —
+ * every doctor in the hospital by level 3 — and a room cannot tell a clinician
+ * with a reason to see this patient from one a restricted record would refuse.
+ * The alert says a critical result is waiting; the result itself is read
+ * through the API, where access is checked and the view is audited.
+ */
 export function criticalPayload(order, level) {
-  const critical = (order.results || []).filter((r) => r.isCritical);
   return {
     orderId: String(order._id),
-    orderNumber: order.orderNumber,
     patientId: String(order.patientId?._id ?? order.patientId),
-    testName: order.testName,
     level,
-    values: critical.map((r) => ({
-      name: r.name,
-      value: r.valueText,
-      unit: r.unit,
-      flag: r.flag,
-    })),
     reportedAt: order.reportedAt,
   };
 }

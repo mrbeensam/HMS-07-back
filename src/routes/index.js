@@ -1,6 +1,7 @@
 import express from "express";
 
 import { authenticate, requirePasswordChanged, requireActiveHospital } from "../middlewares/auth.js";
+import { scanLimiter, exportLimiter } from "../middlewares/rateLimiters.js";
 
 import authRoutes from "../modules/auth/auth.routes.js";
 import dashboardRoutes from "../modules/dashboard/dashboard.routes.js";
@@ -51,6 +52,14 @@ router.use("/auth", authRoutes);
 // ---- The tenant gate --------------------------------------------------------
 const gated = express.Router();
 gated.use(authenticate, requireActiveHospital, requirePasswordChanged);
+
+// Per-user limits on the two endpoints that can be driven in a loop to pull
+// data out: scanning (walks hospital numbers to names and allergy strips) and
+// CSV export (whole-range aggregate queries). Mounted here, after the gate so
+// they can key on the user, and ahead of the module routers so the routes and
+// their permission lines stay as they are.
+gated.use("/patients/scan", scanLimiter);
+gated.use("/reports", exportLimiter);
 
 gated.use("/dashboard", dashboardRoutes);
 gated.use("/hospital", hospitalRoutes);

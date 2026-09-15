@@ -1,9 +1,14 @@
 import { AuditLogModel } from "./audit.model.js";
+import { PatientModel } from "../patient/patient.model.js";
+import { AppError } from "../../utils/AppError.js";
 import { logger } from "../../config/logger.js";
 import {
   runPagedQuery,
   requireHospital,
+  escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
+
+const AUDIT_COUNT_LIMIT = 10_000;
 
 class AuditService {
   /**
@@ -92,7 +97,10 @@ class AuditService {
     const query = { hospitalId };
     if (userId) query.userId = userId;
     if (patientId) query.patientId = patientId;
-    if (action) query.action = new RegExp(`^${action}`);
+    // Escaped: the filter is a prefix match ("auth." finds every sign-in
+    // event), not a pattern language. Unescaped, "(a+)+$" from the audit screen
+    // is a catastrophic-backtracking regex run against the whole trail.
+    if (action) query.action = new RegExp(`^${escapeRegex(action)}`);
     if (entityType) query.entityType = entityType;
     if (outcome) query.outcome = outcome;
     if (typeof breakGlass === "boolean") query.breakGlass = breakGlass;
@@ -110,12 +118,22 @@ class AuditService {
       sortBy: "createdAt",
       sortDir: "desc",
       lean: true,
+      // An exact total of a year's unfiltered trail counted over a million keys
+      // on every page turn — most of a second. Past 10,000 (200 pages) the total
+      // is "at least"; a filter makes it exact again.
+      countLimit: AUDIT_COUNT_LIMIT,
     });
   }
 
   /** Everyone who has touched one patient's record. */
   async forPatient({ hospitalId, patientId, page, limit }) {
     requireHospital(hospitalId, "auditService.forPatient");
+    // A patient this hospital does not have is not found, the same answer
+    // every other per-patient route gives. An empty trail said nothing, but it
+    // was the one route in the sweep that answered 200 to another hospital's id.
+    if (!(await PatientModel.exists({ _id: patientId, hospitalId }))) {
+      throw new AppError("Patient not found", 404);
+    }
     return await runPagedQuery({
       model: AuditLogModel,
       query: { hospitalId, patientId },

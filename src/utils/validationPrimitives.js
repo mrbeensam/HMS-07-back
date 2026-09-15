@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { passwordWeakness } from "./passwordPolicy.js";
 
 /** Mongo ObjectId as it arrives on the wire. */
 export const objectIdSchema = z
@@ -24,12 +25,20 @@ export const emailSchema = () =>
 
 /**
  * Ten characters, not eight. These accounts reach a clinical record; the
- * marginal annoyance is worth it.
+ * marginal annoyance is worth it. Length alone passes "Password@123", so the
+ * worst of the common list is refused as well — see passwordPolicy.js.
+ *
+ * The cap stops a megabyte "password" being handed to bcrypt, and bcrypt reads
+ * only the first 72 bytes anyway.
  */
 export const newPasswordSchema = z
   .string()
   .min(10, "Use at least 10 characters")
-  .max(128);
+  .max(128)
+  .superRefine((value, ctx) => {
+    const problem = passwordWeakness(value);
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  });
 
 /** Indian mobile, stored E.164-ish. Accepts the forms staff actually type. */
 export const phoneSchema = z

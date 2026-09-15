@@ -186,9 +186,12 @@ export function toReceiptDto({ payment, bill, patient, hospital, footer, amountI
   };
 }
 
-export function toOutstandingDto({ rows, totalPaise, buckets }) {
+export function toOutstandingDto({ rows, totalPaise, buckets, billCount = rows.length, truncated = false }) {
   return {
     total: rupees(totalPaise),
+    // The totals cover every outstanding bill; `rows` is the oldest of them.
+    billCount,
+    truncated,
     buckets: Object.fromEntries(
       Object.entries(buckets).map(([k, v]) => [k, { label: AGING_LABELS[k], amount: rupees(v) }]),
     ),
