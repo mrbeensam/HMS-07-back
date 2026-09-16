@@ -12,6 +12,7 @@ import {
   prescriptionIdParamSchema,
   listMedicinesSchema,
   createMedicineSchema,
+  updateMedicineSchema,
 } from "./prescription.validation.js";
 
 const router = express.Router();
@@ -49,6 +50,12 @@ router.post(
   FORMULARY_WRITE,
   validateRequest(createMedicineSchema),
   prescriptionController.createMedicine,
+);
+router.patch(
+  "/medicines/:id",
+  FORMULARY_WRITE,
+  validateRequest(updateMedicineSchema),
+  prescriptionController.updateMedicine,
 );
 
 // Safety check while prescribing, called per added line. Writes nothing.

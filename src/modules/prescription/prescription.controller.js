@@ -8,6 +8,8 @@ import {
   toSafetyDto,
 } from "./prescription.dto.js";
 import { auditService } from "../audit/audit.service.js";
+import { AppError } from "../../utils/AppError.js";
+import { PERMISSIONS } from "../../config/roles.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
@@ -116,12 +118,14 @@ const prescriptionController = {
 
   // ---- Formulary ----------------------------------------------------------
   listMedicines: asyncHandler(async (req, res) => {
-    const { page, limit, search, schedule } = req.validated.query;
+    const { page, limit, search, schedule, includeInactive } =
+      req.validated.query;
     const query = {
       hospitalId: req.user.hospitalId,
       isDeleted: false,
-      isActive: true,
     };
+    if (!(includeInactive === "true" && managesFormulary(req.user)))
+      query.isActive = true;
     if (schedule) query.schedule = schedule;
     if (search) {
       const rx = new RegExp(escapeRegex(search), "i");
@@ -153,7 +157,7 @@ const prescriptionController = {
     const medicine = await MedicineModel.create({
       ...req.validated.body,
       hospitalId: req.user.hospitalId,
-    });
+    }).catch(duplicateMedicine);
     auditService.record(req, {
       action: "medicine.create",
       entityType: "Medicine",
@@ -162,6 +166,54 @@ const prescriptionController = {
     });
     sendSuccess(res, { statusCode: 201, data: toMedicineDto(medicine) });
   }),
+
+  /** Edit or retire a formulary entry. Retiring hides it from prescribing; past prescriptions keep it. */
+  updateMedicine: asyncHandler(async (req, res) => {
+    const { id } = req.validated.params;
+    const patch = req.validated.body;
+    const medicine = await MedicineModel.findOneAndUpdate(
+      { _id: id, hospitalId: req.user.hospitalId, isDeleted: false },
+      patch,
+      { new: true, runValidators: true },
+    ).catch(duplicateMedicine);
+    if (!medicine) throw new AppError("Medicine not found", 404);
+
+    const retired = patch.isActive === false;
+    const restored = patch.isActive === true;
+    auditService.record(req, {
+      action: retired
+        ? "medicine.deactivate"
+        : restored
+          ? "medicine.activate"
+          : "medicine.update",
+      entityType: "Medicine",
+      entityId: medicine._id,
+      description: retired
+        ? `Removed ${medicine.name} from prescribing`
+        : restored
+          ? `Returned ${medicine.name} to prescribing`
+          : `Updated ${medicine.name} in the formulary (${Object.keys(patch).join(", ")})`,
+    });
+    sendSuccess(res, { data: toMedicineDto(medicine) });
+  }),
 };
+
+function managesFormulary(user) {
+  return [PERMISSIONS.PHARMACY_STOCK_VIEW, PERMISSIONS.HOSPITAL_CONFIG].some(
+    (p) => user.permissions?.includes(p),
+  );
+}
+
+/** The formulary is unique on name + strength + form within a hospital. */
+function duplicateMedicine(err) {
+  if (err?.code === 11000) {
+    throw new AppError(
+      "This medicine is already in the formulary with that strength and form",
+      409,
+      { code: "MEDICINE_EXISTS" },
+    );
+  }
+  throw err;
+}
 
 export { prescriptionController };

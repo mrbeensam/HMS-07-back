@@ -9,6 +9,7 @@ import { permissionsForRole } from "../role/role.service.js";
 import { AppError } from "../../utils/AppError.js";
 import {
   ROLES,
+  PERMISSIONS,
   ADMIN_ONLY_PERMISSIONS,
   ASSIGNABLE_PERMISSIONS,
   isValidRole,
@@ -31,13 +32,30 @@ function generateTempPassword() {
   return `${pick(upper, 2)}${pick(lower, 6)}${pick(digits, 3)}-${pick(lower, 2)}`;
 }
 
-class UserService {
-  /** An admin cannot grant a permission they do not hold themselves (spec 6.8). */
-  #assertMayGrant(actor, permissions) {
-    const held = new Set(actor.permissions || []);
+const ICU_ROLES = [ROLES.DOCTOR, ROLES.NURSE];
 
-    const forbidden = permissions.filter((p) =>
-      ADMIN_ONLY_PERMISSIONS.includes(p),
+/**
+ * IP-04: ICU access is the "ICU staff" switch, not a free-standing grant. Doctors and nurses
+ * with the switch on hold icu.access; everyone else never does, whatever else was sent.
+ */
+export function withIcuAccess(permissions, role, icuAuthorized) {
+  const rest = (permissions || []).filter((p) => p !== PERMISSIONS.ICU_ACCESS);
+  return icuAuthorized && ICU_ROLES.includes(role)
+    ? [...rest, PERMISSIONS.ICU_ACCESS]
+    : rest;
+}
+
+class UserService {
+  /**
+   * An admin cannot grant a permission they do not hold themselves (spec 6.8). Only additions
+   * count: `baseline` is what the person already has (or the role's defaults on a role change),
+   * so re-saving a doctor's list is not a grant of every clinical permission on it.
+   */
+  #assertMayGrant(actor, permissions, baseline = []) {
+    const held = new Set([...(actor.permissions || []), ...baseline]);
+
+    const forbidden = permissions.filter(
+      (p) => ADMIN_ONLY_PERMISSIONS.includes(p) && !baseline.includes(p),
     );
     if (forbidden.length) {
       throw new AppError(
@@ -50,7 +68,10 @@ class UserService {
       );
     }
 
-    const beyond = permissions.filter((p) => !held.has(p));
+    // icu.access follows the ICU staff switch (withIcuAccess), so echoing it back is not a grant.
+    const beyond = permissions.filter(
+      (p) => !held.has(p) && p !== PERMISSIONS.ICU_ACCESS,
+    );
     if (beyond.length) {
       throw new AppError(
         "You cannot grant access you do not hold yourself",
@@ -131,7 +152,7 @@ class UserService {
     let permissions = await permissionsForRole(hospitalId, data.role);
     if (Array.isArray(data.permissions)) {
       this.#assertValidPermissions(data.permissions);
-      this.#assertMayGrant(actor, data.permissions);
+      this.#assertMayGrant(actor, data.permissions, permissions);
       permissions = data.permissions;
     }
     const wardIds = await this.#resolveWards(
@@ -153,11 +174,16 @@ class UserService {
       role: data.role,
       designation: data.designation || "",
       departmentId: data.departmentId || null,
-      permissions,
+      permissions: withIcuAccess(
+        permissions,
+        data.role,
+        Boolean(data.icuAuthorized) && ICU_ROLES.includes(data.role),
+      ),
       registrationNumber: data.registrationNumber || "",
       specialization: data.specialization || "",
       qualifications: data.qualifications || "",
-      icuAuthorized: Boolean(data.icuAuthorized),
+      icuAuthorized:
+        Boolean(data.icuAuthorized) && ICU_ROLES.includes(data.role),
       wardIds,
       // Flow 4 steps 5-6: active, with a forced password change on first sign-in.
       isActive: true,
@@ -222,15 +248,15 @@ class UserService {
 
     // AD-02: a role change re-seeds permissions unless they are set in the same request.
     let roleChanged = false;
+    let baseline = [...(user.permissions || [])];
     if (patch.role && patch.role !== user.role) {
       if (!isValidRole(patch.role)) {
         throw new AppError("Unknown role", 400, { code: "ROLE_UNKNOWN" });
       }
       roleChanged = true;
       user.role = patch.role;
-      if (!Array.isArray(patch.permissions)) {
-        user.permissions = await permissionsForRole(hospitalId, patch.role);
-      }
+      baseline = await permissionsForRole(hospitalId, patch.role);
+      if (!Array.isArray(patch.permissions)) user.permissions = baseline;
       // Ward allocations are cleared when leaving the nurse role.
       if (patch.role !== ROLES.NURSE && patch.wardIds === undefined)
         user.wardIds = [];
@@ -246,7 +272,7 @@ class UserService {
 
     if (Array.isArray(patch.permissions)) {
       this.#assertValidPermissions(patch.permissions);
-      this.#assertMayGrant(actor, patch.permissions);
+      this.#assertMayGrant(actor, patch.permissions, baseline);
       user.permissions = patch.permissions;
     }
 
@@ -278,6 +304,13 @@ class UserService {
           field === "email" ? String(patch[field]).toLowerCase() : patch[field];
       }
     }
+
+    if (!ICU_ROLES.includes(user.role)) user.icuAuthorized = false;
+    user.permissions = withIcuAccess(
+      user.permissions,
+      user.role,
+      user.icuAuthorized,
+    );
 
     await user.save();
     return { user, roleChanged };

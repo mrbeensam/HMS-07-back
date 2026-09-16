@@ -1,4 +1,5 @@
 import { toPatientBannerDto } from "../patient/patient.dto.js";
+import { nameWithStrength } from "../medicine/medicineName.js";
 
 export function toMedicineDto(m) {
   return {
@@ -17,8 +18,13 @@ export function toMedicineDto(m) {
     defaultDurationDays: m.defaultDurationDays ?? null,
     /** Shown beside the drug while prescribing — pregnancy, renal, paediatric. */
     cautionNote: m.cautionNote || "",
+    allergyGroups: m.allergyGroups || [],
+    atcCode: m.atcCode || "",
+    isActive: m.isActive !== false,
     /** Display label a prescriber recognises: "Amoxil 500mg tablet". */
-    label: [m.name, m.strength, m.form].filter(Boolean).join(" "),
+    label: [nameWithStrength(m.name, m.strength), m.form]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 

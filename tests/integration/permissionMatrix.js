@@ -1199,6 +1199,13 @@ export const MATRIX = [
     spec: "HMS: PHASES 6 formulary kept by pharmacy/administration (no price field — 6.5)",
   },
   {
+    method: "PATCH",
+    path: `${V}/prescriptions/medicines/:id`,
+    allow: [PHA, ADM],
+    params: { id: "@missing" },
+    spec: "HMS: PHASES 12 formulary edited or retired by pharmacy/administration (no price field — 6.5)",
+  },
+  {
     method: "POST",
     path: `${V}/prescriptions/check`,
     allow: [DOC],

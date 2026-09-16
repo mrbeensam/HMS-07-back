@@ -99,66 +99,80 @@ export const listMedicinesSchema = z.object({
     limit: limitSchema,
     search: z.string().trim().max(80).optional(),
     schedule: z.enum(["", "H", "H1", "X", "G"]).optional(),
+    /** Honoured only for formulary managers; prescribers never see retired medicines. */
+    includeInactive: z.enum(["true", "false"]).optional(),
   }),
   body: empty,
   params: empty,
 });
 
+const medicineFields = {
+  name: z.string().trim().min(1).max(120),
+  genericName: z.string().trim().max(160).optional(),
+  /** Required: allergy checks match on ingredients, so combination drugs must list them all. */
+  ingredients: z.array(z.string().trim().min(1).max(80)).min(1).max(10),
+  allergyGroups: z.array(z.string().trim().max(40)).max(10).optional(),
+  form: z
+    .enum([
+      "tablet",
+      "capsule",
+      "syrup",
+      "suspension",
+      "injection",
+      "infusion",
+      "cream",
+      "ointment",
+      "drops",
+      "inhaler",
+      "patch",
+      "sachet",
+      "other",
+    ])
+    .optional(),
+  strength: z.string().trim().max(60).optional(),
+  route: z
+    .enum([
+      "oral",
+      "iv",
+      "im",
+      "sc",
+      "topical",
+      "inhaled",
+      "rectal",
+      "ophthalmic",
+      "otic",
+      "nasal",
+      "other",
+    ])
+    .optional(),
+  drugClass: z.string().trim().max(80).optional(),
+  atcCode: z.string().trim().max(20).optional(),
+  schedule: z.enum(["", "H", "H1", "X", "G"]).optional(),
+  isNarcotic: z.boolean().optional(),
+  defaultDose: z.string().trim().max(60).optional(),
+  defaultFrequency: z.string().trim().max(60).optional(),
+  defaultDurationDays: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(365)
+    .nullable()
+    .optional(),
+  cautionNote: z.string().trim().max(300).optional(),
+};
+
 export const createMedicineSchema = z.object({
-  body: z.object({
-    name: z.string().trim().min(1).max(120),
-    genericName: z.string().trim().max(160).optional(),
-    /** Required: allergy checks match on ingredients, so combination drugs must list them all. */
-    ingredients: z.array(z.string().trim().min(1).max(80)).min(1).max(10),
-    allergyGroups: z.array(z.string().trim().max(40)).max(10).optional(),
-    form: z
-      .enum([
-        "tablet",
-        "capsule",
-        "syrup",
-        "suspension",
-        "injection",
-        "infusion",
-        "cream",
-        "ointment",
-        "drops",
-        "inhaler",
-        "patch",
-        "sachet",
-        "other",
-      ])
-      .optional(),
-    strength: z.string().trim().max(60).optional(),
-    route: z
-      .enum([
-        "oral",
-        "iv",
-        "im",
-        "sc",
-        "topical",
-        "inhaled",
-        "rectal",
-        "ophthalmic",
-        "otic",
-        "nasal",
-        "other",
-      ])
-      .optional(),
-    drugClass: z.string().trim().max(80).optional(),
-    atcCode: z.string().trim().max(20).optional(),
-    schedule: z.enum(["", "H", "H1", "X", "G"]).optional(),
-    isNarcotic: z.boolean().optional(),
-    defaultDose: z.string().trim().max(60).optional(),
-    defaultFrequency: z.string().trim().max(60).optional(),
-    defaultDurationDays: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(365)
-      .nullable()
-      .optional(),
-    cautionNote: z.string().trim().max(300).optional(),
-  }),
+  body: z.object(medicineFields),
   query: empty,
   params: empty,
+});
+
+export const updateMedicineSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({ ...medicineFields, isActive: z.boolean() })
+    .partial()
+    .strict()
+    .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" }),
+  query: empty,
 });

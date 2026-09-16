@@ -1288,6 +1288,13 @@ const SWEEP = [
 
   // prescriptions
   {
+    method: "PATCH",
+    route: "/prescriptions/medicines/:id",
+    as: "admin",
+    ids: { id: "medicine" },
+    body: { cautionNote: "Tenant probe" },
+  },
+  {
     method: "GET",
     route: "/prescriptions/:id",
     as: "doctor",

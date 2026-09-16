@@ -1,6 +1,9 @@
 import express from "express";
 import { authenticate } from "../../middlewares/auth.js";
-import { requirePermission } from "../../middlewares/role.middleware.js";
+import {
+  requirePermission,
+  requireIcuAccess,
+} from "../../middlewares/role.middleware.js";
 import { validateRequest } from "../../middlewares/validateRequest.js";
 import { PERMISSIONS } from "../../config/roles.js";
 import { admissionController } from "./admission.controller.js";
@@ -44,10 +47,17 @@ router.post(
   admissionController.closeRequest,
 );
 
+/** IP-04: the ICU workspace (every ICU and HDU bed) is for ICU staff only. */
+const ICU_WORKSPACE = (req, res, next) =>
+  req.validated.query.acuity === "critical"
+    ? requireIcuAccess(req, res, next)
+    : next();
+
 router.get(
   "/",
   VIEW,
   validateRequest(listAdmissionsSchema),
+  ICU_WORKSPACE,
   admissionController.list,
 );
 router.post(

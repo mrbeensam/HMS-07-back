@@ -63,14 +63,26 @@ export function toPatientClinicalDto(p) {
     allergiesRecordedAt: p.allergiesRecordedAt || null,
     chronicConditions: p.chronicConditions || [],
     mlcNumber: p.mlcNumber || "",
+    accessRestricted: Boolean(p.accessRestricted),
   };
 }
 
 /** The patient shape this user is entitled to. Controllers should always go through this. */
 export function toPatientDto(p, user) {
-  return userHasPermission(user, PERMISSIONS.RECORD_VIEW)
-    ? toPatientClinicalDto(p)
-    : toPatientDemographicDto(p);
+  if (!userHasPermission(user, PERMISSIONS.RECORD_VIEW))
+    return toPatientDemographicDto(p);
+  const dto = toPatientClinicalDto(p);
+  // Why a record is restricted is for whoever can lift it, not every clinical viewer.
+  if (
+    p.accessRestricted &&
+    (userHasPermission(user, PERMISSIONS.CONSULTATION_MANAGE) ||
+      userHasPermission(user, PERMISSIONS.HOSPITAL_CONFIG))
+  ) {
+    dto.restrictionReason = p.restrictionReason || "";
+    dto.restrictedAt = p.restrictedAt || null;
+    dto.restrictedByName = p.restrictedByName || "";
+  }
+  return dto;
 }
 
 export function toPatientListDto(list, user) {

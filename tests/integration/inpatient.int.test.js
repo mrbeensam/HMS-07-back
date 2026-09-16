@@ -936,6 +936,25 @@ test("IP-03: transferring to the bed the patient is already in is refused", asyn
 });
 
 // ---- IP-04: the ICU workspace ----
+test("IP-04: the critical-care board is for ICU staff only", async () => {
+  const board = () =>
+    h.api("GET", "/api/v1/admissions?status=admitted&acuity=critical", {
+      token: doctor.accessToken,
+    });
+  const refused = await board();
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error.code, "ICU_ACCESS_DENIED");
+
+  // Switching "ICU staff" on grants icu.access with it.
+  ok(
+    await h.api("PATCH", `/api/v1/users/${doctor.id}`, {
+      token: admin.accessToken,
+      body: { icuAuthorized: true },
+    }),
+  );
+  ok(await board());
+});
+
 test("IP-04: the critical-care board shows ICU and HDU patients only", async () => {
   const rows = ok(
     await h.api("GET", "/api/v1/admissions?status=admitted&acuity=critical", {

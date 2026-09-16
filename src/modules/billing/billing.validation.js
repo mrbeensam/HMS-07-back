@@ -32,6 +32,14 @@ export const updateSettingsSchema = z.object({
   params: empty,
 });
 
+export const listTariffSchema = z.object({
+  query: z.object({
+    includeInactive: z.enum(["true", "false"]).optional(),
+  }),
+  body: empty,
+  params: empty,
+});
+
 export const createTariffSchema = z.object({
   body: z.object({
     code: z

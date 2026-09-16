@@ -17,6 +17,8 @@ import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers
 
 /** Statuses that still hold a slot. A cancellation frees it (AP-02). */
 const HOLDS_SLOT = ["scheduled", "arrived", "in_consultation"];
+/** A seen patient used their slot, so it is not free to rebook; a no-show frees it. */
+const OCCUPIES_SLOT = [...HOLDS_SLOT, "completed"];
 
 /** Hospital timezone cache; read on every availability call. */
 const tzCache = new Map();
@@ -225,7 +227,7 @@ class RosterService {
         hospitalId,
         doctorId,
         scheduledDate: calendarDate,
-        status: { $in: HOLDS_SLOT },
+        status: { $in: OCCUPIES_SLOT },
         isDeleted: false,
       })
         .select("scheduledTime durationMinutes")

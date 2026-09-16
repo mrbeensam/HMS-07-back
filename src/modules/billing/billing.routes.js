@@ -6,6 +6,7 @@ import { PERMISSIONS as P } from "../../config/roles.js";
 import { billingController as c } from "./billing.controller.js";
 import {
   updateSettingsSchema,
+  listTariffSchema,
   createTariffSchema,
   updateTariffSchema,
   patientParamSchema,
@@ -46,6 +47,7 @@ router.put(
 router.get(
   "/tariff",
   requirePermission(P.BILLING_VIEW, P.HOSPITAL_CONFIG),
+  validateRequest(listTariffSchema),
   c.tariff,
 );
 router.post(

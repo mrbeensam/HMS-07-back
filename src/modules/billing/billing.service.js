@@ -42,6 +42,7 @@ import {
   runPagedQuery,
   escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
+import { nameWithStrength } from "../medicine/medicineName.js";
 
 /**
  * Billing (BL-01 to BL-05). Charges compile from source records, each with a `sourceKey`;
@@ -300,7 +301,7 @@ class BillingService {
           category: "pharmacy",
           sourceType: "dispensing",
           sourceId: d._id,
-          description: `${l.medicineName}${l.strength ? ` ${l.strength}` : ""}`,
+          description: nameWithStrength(l.medicineName, l.strength),
           detail: `${d.dispenseNumber} · batch ${l.batches.map((b) => b.batchNumber).join(", ")}`,
           serviceDate: toCalendarDate(d.dispensedAt, timeZone),
           quantity: l.quantity,

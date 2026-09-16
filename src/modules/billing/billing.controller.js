@@ -10,6 +10,7 @@ import {
   toSettingsDto,
 } from "./billing.dto.js";
 import { formatRupees } from "./money.js";
+import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
@@ -53,7 +54,13 @@ const billingController = {
   }),
 
   tariff: asyncHandler(async (req, res) => {
-    const list = await billingService.listTariff(req.user.hospitalId);
+    // Deactivated services stay listable for whoever can reactivate them.
+    const includeInactive =
+      req.validated.query.includeInactive === "true" &&
+      userHasPermission(req.user, PERMISSIONS.HOSPITAL_CONFIG);
+    const list = await billingService.listTariff(req.user.hospitalId, {
+      includeInactive,
+    });
     sendSuccess(res, { data: list.map(toTariffDto) });
   }),
 
