@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { computeEsi, countResources, dangerZone, compareBoard } from "./esi.js";
 
 test("A: a life-saving intervention is ESI 1, whatever else is true", () => {
-  const r = computeEsi({ lifeSavingIntervention: true, painScore: 2, expectedResources: [] });
+  const r = computeEsi({
+    lifeSavingIntervention: true,
+    painScore: 2,
+    expectedResources: [],
+  });
   assert.equal(r.level, 1);
   assert.equal(r.decisionPoint, "A");
 });
@@ -61,19 +65,38 @@ test("D: two resources with danger-zone vitals suggests ESI 2", () => {
 });
 
 test("an oxygen saturation under 92% is in the danger zone at any age", () => {
-  assert.equal(dangerZone({ vitals: { spo2: 90 }, ageYears: 60 }).found.length, 1);
+  assert.equal(
+    dangerZone({ vitals: { spo2: 90 }, ageYears: 60 }).found.length,
+    1,
+  );
 });
 
 /** Adult limits on a toddler would up-triage every well child. */
 test("paediatric danger-zone limits are used for children", () => {
-  const toddler = computeEsi({ expectedResources: ["labs", "ecg_xray"], vitals: { pulse: 150, respiratoryRate: 34 }, ageYears: 2 });
-  assert.equal(toddler.level, 3, "150 is under the 160 limit for 3 months to 3 years");
-  const adult = computeEsi({ expectedResources: ["labs", "ecg_xray"], vitals: { pulse: 150, respiratoryRate: 34 }, ageYears: 30 });
+  const toddler = computeEsi({
+    expectedResources: ["labs", "ecg_xray"],
+    vitals: { pulse: 150, respiratoryRate: 34 },
+    ageYears: 2,
+  });
+  assert.equal(
+    toddler.level,
+    3,
+    "150 is under the 160 limit for 3 months to 3 years",
+  );
+  const adult = computeEsi({
+    expectedResources: ["labs", "ecg_xray"],
+    vitals: { pulse: 150, respiratoryRate: 34 },
+    ageYears: 30,
+  });
   assert.equal(adult.level, 2);
 });
 
 test("fever in a neonate is a danger sign", () => {
-  const r = computeEsi({ expectedResources: ["labs", "ecg_xray"], vitals: { temperatureC: 38.4 }, ageYears: 12 / 365.25 });
+  const r = computeEsi({
+    expectedResources: ["labs", "ecg_xray"],
+    vitals: { temperatureC: 38.4 },
+    ageYears: 12 / 365.25,
+  });
   assert.equal(r.level, 2);
   assert.match(r.reasons.join(" "), /neonate/);
 });
@@ -92,5 +115,8 @@ test("the board: untriaged first, then acuity, then longest wait — never arriv
     { id: "new-arrival", esiLevel: null, arrivedAt: "2026-09-14T09:30:00Z" },
     { id: "chest-earlier", esiLevel: 2, arrivedAt: "2026-09-14T08:30:00Z" },
   ];
-  assert.deepEqual(rows.sort(compareBoard).map((r) => r.id), ["new-arrival", "chest-earlier", "chest-late", "ankle-early"]);
+  assert.deepEqual(
+    rows.sort(compareBoard).map((r) => r.id),
+    ["new-arrival", "chest-earlier", "chest-late", "ankle-early"],
+  );
 });

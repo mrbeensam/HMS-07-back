@@ -8,11 +8,15 @@ export function toObservationDto(o) {
 
   return {
     id: String(o._id),
-    admissionId: o.admissionId ? String(o.admissionId._id || o.admissionId) : null,
+    admissionId: o.admissionId
+      ? String(o.admissionId._id || o.admissionId)
+      : null,
     recordedAt: o.recordedAt,
     recordedBy: o.recordedByName || "",
     // Minutes from charting to server receipt; non-zero only for offline-charted sets.
-    syncedLateMinutes: o.clientOpId ? lateMinutes(o.recordedAt, o.createdAt) : 0,
+    syncedLateMinutes: o.clientOpId
+      ? lateMinutes(o.recordedAt, o.createdAt)
+      : 0,
 
     vitals: {
       respiratoryRate: o.respiratoryRate,
@@ -80,7 +84,10 @@ export function toEscalationDto(o) {
     ward: admission?.wardId?.name || "",
     bed: admission?.bedId?.number || "",
     waitingMinutes: o.escalatedAt
-      ? Math.max(0, Math.round((Date.now() - new Date(o.escalatedAt).getTime()) / 60000))
+      ? Math.max(
+          0,
+          Math.round((Date.now() - new Date(o.escalatedAt).getTime()) / 60000),
+        )
       : 0,
   };
 }
@@ -96,7 +103,9 @@ export function toNursingNoteDto(n) {
     recordedAt: n.recordedAt,
     recordedBy: n.recordedByName || "",
     recordedByRole: n.recordedByRole || "",
-    syncedLateMinutes: n.clientOpId ? lateMinutes(n.recordedAt, n.createdAt) : 0,
+    syncedLateMinutes: n.clientOpId
+      ? lateMinutes(n.recordedAt, n.createdAt)
+      : 0,
   };
 }
 
@@ -157,7 +166,9 @@ export function toHandoverDto(h) {
     outstandingTasks: h.outstandingTasks || [],
     alerts: h.alerts || [],
     news2AtHandover: h.news2AtHandover,
-    bandAtHandover: band ? { key: band.key, label: band.label, tier: band.tier } : null,
+    bandAtHandover: band
+      ? { key: band.key, label: band.label, tier: band.tier }
+      : null,
     givenBy: h.givenByName || "",
     givenAt: h.givenAt,
     receivedBy: h.receivedByName || "",

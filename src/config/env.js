@@ -26,7 +26,10 @@ function bool(name, fallback = false) {
 /** A whole number, zero allowed — unlike `num`, for which zero means "unset". */
 function count(name, fallback) {
   const v = Number(process.env[name]);
-  return process.env[name] !== undefined && process.env[name] !== "" && Number.isInteger(v) && v >= 0
+  return process.env[name] !== undefined &&
+    process.env[name] !== "" &&
+    Number.isInteger(v) &&
+    v >= 0
     ? v
     : fallback;
 }
@@ -108,9 +111,12 @@ const env = Object.freeze({
 // another wherever the `use` claim is not checked
 if (
   isProd &&
-  new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.JWT_ADMIN_SECRET]).size !== 3
+  new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.JWT_ADMIN_SECRET])
+    .size !== 3
 ) {
-  throw new Error("JWT_ACCESS_SECRET, JWT_REFRESH_SECRET and JWT_ADMIN_SECRET must all differ");
+  throw new Error(
+    "JWT_ACCESS_SECRET, JWT_REFRESH_SECRET and JWT_ADMIN_SECRET must all differ",
+  );
 }
 
 export { env };

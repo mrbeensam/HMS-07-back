@@ -10,7 +10,6 @@ import { writeBackup } from "./backup.export.js";
 import { FILE_EXTENSION } from "./backup.format.js";
 import { isDriveConfigured, uploadBackupToDrive } from "./googleDrive.js";
 
-
 /**
  * Nightly encrypted full-database backup (US-47) to Google Drive or BACKUP_DIR, with pruning.
  * Refuses to run without BACKUP_ENCRYPTION_KEY; never emailed (email is for failure alerts only).
@@ -21,7 +20,8 @@ async function pruneDirectory(dir, retentionDays) {
   const cutoff = Date.now() - retentionDays * 86400000;
   const removed = [];
   for (const name of await fs.promises.readdir(dir)) {
-    if (!name.startsWith("hms-backup-") || !name.endsWith(FILE_EXTENSION)) continue;
+    if (!name.startsWith("hms-backup-") || !name.endsWith(FILE_EXTENSION))
+      continue;
     const full = path.join(dir, name);
     if ((await fs.promises.stat(full)).mtimeMs < cutoff) {
       await fs.promises.rm(full, { force: true });
@@ -35,7 +35,10 @@ export function backupFileName(now = new Date()) {
   return `hms-backup-${now.toISOString().slice(0, 19).replace(/[:T]/g, "-")}${FILE_EXTENSION}`;
 }
 
-export async function runBackup({ db = mongoose.connection.db, now = new Date() } = {}) {
+export async function runBackup({
+  db = mongoose.connection.db,
+  now = new Date(),
+} = {}) {
   const started = Date.now();
   let tmpDir = null;
   try {
@@ -45,14 +48,21 @@ export async function runBackup({ db = mongoose.connection.db, now = new Date() 
       );
     }
     if (!isDriveConfigured() && !env.BACKUP_DIR) {
-      throw new Error("No backup destination: set the GOOGLE_DRIVE_* variables or BACKUP_DIR.");
+      throw new Error(
+        "No backup destination: set the GOOGLE_DRIVE_* variables or BACKUP_DIR.",
+      );
     }
     if (!db) throw new Error("Database connection not ready");
 
     tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "hms-backup-"));
     const fileName = backupFileName(now);
     const filePath = path.join(tmpDir, fileName);
-    const { collections } = await writeBackup({ db, filePath, passphrase: env.BACKUP_ENCRYPTION_KEY, now });
+    const { collections } = await writeBackup({
+      db,
+      filePath,
+      passphrase: env.BACKUP_ENCRYPTION_KEY,
+      now,
+    });
     const { size } = await fs.promises.stat(filePath);
 
     let destination;
@@ -90,6 +100,9 @@ export async function runBackup({ db = mongoose.connection.db, now = new Date() 
     }
     throw err;
   } finally {
-    if (tmpDir) await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    if (tmpDir)
+      await fs.promises
+        .rm(tmpDir, { recursive: true, force: true })
+        .catch(() => {});
   }
 }

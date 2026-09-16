@@ -18,7 +18,8 @@ function auditRecordView(req, patient) {
     entityType: "Patient",
     entityId: patient._id,
     patientId: patient._id,
-    description: `Opened the record of ${patient.firstName} ${patient.lastName || ""} (${patient.patientId})`.trim(),
+    description:
+      `Opened the record of ${patient.firstName} ${patient.lastName || ""} (${patient.patientId})`.trim(),
   });
 }
 
@@ -45,13 +46,19 @@ const patientController = {
       entityType: "Patient",
       entityId: patient._id,
       patientId: patient._id,
-      description: `Registered ${patient.firstName} ${patient.lastName || ""} as ${patient.patientId}`.trim(),
+      description:
+        `Registered ${patient.firstName} ${patient.lastName || ""} as ${patient.patientId}`.trim(),
       metadata: {
-        confirmedNotDuplicate: Boolean(req.validated.body.confirmedNotDuplicate),
+        confirmedNotDuplicate: Boolean(
+          req.validated.body.confirmedNotDuplicate,
+        ),
       },
     });
 
-    sendSuccess(res, { statusCode: 201, data: toPatientDto(patient, req.user) });
+    sendSuccess(res, {
+      statusCode: 201,
+      data: toPatientDto(patient, req.user),
+    });
   }),
 
   list: asyncHandler(async (req, res) => {
@@ -61,7 +68,11 @@ const patientController = {
     });
     sendSuccess(res, {
       data: toPatientListDto(result.items, req.user),
-      meta: { total: result.total, pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 
@@ -91,7 +102,10 @@ const patientController = {
   scan: asyncHandler(async (req, res) => {
     let result;
     try {
-      result = await patientService.resolveScan(req.user.hospitalId, req.validated.params.code);
+      result = await patientService.resolveScan(
+        req.user.hospitalId,
+        req.validated.params.code,
+      );
     } catch (err) {
       // Audit misses too; repeated misses are worth reviewing.
       if (err?.code === "SCAN_NOT_FOUND") {

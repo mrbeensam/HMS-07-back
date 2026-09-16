@@ -29,7 +29,12 @@ export function toRoomDto(r) {
     dailyCharge: r.dailyCharge || 0,
     ward:
       ward && typeof ward === "object" && ward.name
-        ? { id: String(ward._id), name: ward.name, code: ward.code, type: ward.type }
+        ? {
+            id: String(ward._id),
+            name: ward.name,
+            code: ward.code,
+            type: ward.type,
+          }
         : null,
     isActive: Boolean(r.isActive),
   };
@@ -59,7 +64,12 @@ export function toBedDto(b) {
     },
     ward:
       ward && typeof ward === "object" && ward.name
-        ? { id: String(ward._id), name: ward.name, code: ward.code, type: ward.type }
+        ? {
+            id: String(ward._id),
+            name: ward.name,
+            code: ward.code,
+            type: ward.type,
+          }
         : null,
     room:
       room && typeof room === "object" && room.number

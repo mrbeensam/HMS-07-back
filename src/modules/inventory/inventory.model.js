@@ -5,13 +5,20 @@ const ObjectId = mongoose.Schema.Types.ObjectId;
 
 /** Stock locations. Dispensing draws only from pharmacy; store-to-pharmacy is a recorded transfer. */
 export const LOCATIONS = Object.freeze(["main_store", "pharmacy"]);
-export const LOCATION_LABELS = Object.freeze({ main_store: "Main store", pharmacy: "Pharmacy" });
-
+export const LOCATION_LABELS = Object.freeze({
+  main_store: "Main store",
+  pharmacy: "Pharmacy",
+});
 
 // ---------------------------------------------------------------------------
 const SupplierSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     name: { type: String, required: true, trim: true },
     gstin: { type: String, default: "", trim: true, uppercase: true },
     contactName: { type: String, default: "" },
@@ -28,13 +35,17 @@ SupplierSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 
-
 // ---------------------------------------------------------------------------
 
 /** A stocked item. At most one item per medicine, linked via `medicineId`. */
 const InventoryItemSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
     category: {
@@ -61,10 +72,15 @@ InventoryItemSchema.index(
 );
 InventoryItemSchema.index(
   { hospitalId: 1, medicineId: 1 },
-  { unique: true, partialFilterExpression: { isDeleted: false, medicineId: { $type: "objectId" } } },
+  {
+    unique: true,
+    partialFilterExpression: {
+      isDeleted: false,
+      medicineId: { $type: "objectId" },
+    },
+  },
 );
 InventoryItemSchema.index({ hospitalId: 1, name: 1 });
-
 
 // ---------------------------------------------------------------------------
 
@@ -74,8 +90,18 @@ InventoryItemSchema.index({ hospitalId: 1, name: 1 });
  */
 const StockBatchSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
-    itemId: { type: ObjectId, ref: "InventoryItem", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
+    itemId: {
+      type: ObjectId,
+      ref: "InventoryItem",
+      required: true,
+      index: true,
+    },
     location: { type: String, enum: LOCATIONS, required: true },
     batchNumber: { type: String, required: true, trim: true, uppercase: true },
     /** A calendar date, "YYYY-MM-DD". See stockRules.js for why not a Date. */
@@ -88,27 +114,51 @@ const StockBatchSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
-StockBatchSchema.index({ hospitalId: 1, itemId: 1, location: 1, batchNumber: 1 }, { unique: true });
-StockBatchSchema.index({ hospitalId: 1, location: 1, itemId: 1, expiryDate: 1 });
+StockBatchSchema.index(
+  { hospitalId: 1, itemId: 1, location: 1, batchNumber: 1 },
+  { unique: true },
+);
+StockBatchSchema.index({
+  hospitalId: 1,
+  location: 1,
+  itemId: 1,
+  expiryDate: 1,
+});
 StockBatchSchema.index({ hospitalId: 1, expiryDate: 1, quantityOnHand: 1 });
-
 
 // ---------------------------------------------------------------------------
 
 /** IN-04: stock ledger, the source of truth for batch quantities. Append-only at the model. */
 const StockMovementSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     /** GRN-, ISS-, DSP-: the document this movement belongs to. */
     reference: { type: String, required: true, index: true },
     type: {
       type: String,
-      enum: ["receipt", "issue", "transfer_out", "transfer_in", "dispense", "disposal"],
+      enum: [
+        "receipt",
+        "issue",
+        "transfer_out",
+        "transfer_in",
+        "dispense",
+        "disposal",
+      ],
       required: true,
       index: true,
     },
 
-    itemId: { type: ObjectId, ref: "InventoryItem", required: true, index: true },
+    itemId: {
+      type: ObjectId,
+      ref: "InventoryItem",
+      required: true,
+      index: true,
+    },
     itemCode: { type: String, default: "" },
     itemName: { type: String, required: true },
     batchId: { type: ObjectId, ref: "StockBatch", required: true },
@@ -151,7 +201,13 @@ StockMovementSchema.index({ hospitalId: 1, batchId: 1, at: -1 });
 StockMovementSchema.index({ hospitalId: 1, at: -1 });
 StockMovementSchema.index({ hospitalId: 1, type: 1, at: -1 });
 // Covering index for the inventory report's totals by type.
-StockMovementSchema.index({ hospitalId: 1, at: 1, type: 1, quantityChange: 1, unitCost: 1 });
+StockMovementSchema.index({
+  hospitalId: 1,
+  at: 1,
+  type: 1,
+  quantityChange: 1,
+  unitCost: 1,
+});
 
 const APPEND_ONLY = [
   "updateOne",
@@ -165,23 +221,43 @@ const APPEND_ONLY = [
 ];
 
 StockMovementSchema.pre(APPEND_ONLY, function refuse(next) {
-  next(new Error("The stock ledger is append-only. A movement cannot be changed or deleted."));
+  next(
+    new Error(
+      "The stock ledger is append-only. A movement cannot be changed or deleted.",
+    ),
+  );
 });
 StockMovementSchema.pre("save", function refuseEdit(next) {
   if (!this.isNew) {
-    return next(new Error("The stock ledger is append-only. A movement cannot be changed or deleted."));
+    return next(
+      new Error(
+        "The stock ledger is append-only. A movement cannot be changed or deleted.",
+      ),
+    );
   }
   return next();
 });
 
 // A batch is not deleted either: an empty batch still has a history.
-StockBatchSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], function refuse(next) {
-  next(new Error("A stock batch cannot be deleted. Its movements are its history."));
-});
+StockBatchSchema.pre(
+  ["deleteOne", "deleteMany", "findOneAndDelete"],
+  function refuse(next) {
+    next(
+      new Error(
+        "A stock batch cannot be deleted. Its movements are its history.",
+      ),
+    );
+  },
+);
 
 const SupplierModel = mongoose.model("Supplier", SupplierSchema);
 const InventoryItemModel = mongoose.model("InventoryItem", InventoryItemSchema);
 const StockBatchModel = mongoose.model("StockBatch", StockBatchSchema);
 const StockMovementModel = mongoose.model("StockMovement", StockMovementSchema);
 
-export { SupplierModel, InventoryItemModel, StockBatchModel, StockMovementModel };
+export {
+  SupplierModel,
+  InventoryItemModel,
+  StockBatchModel,
+  StockMovementModel,
+};

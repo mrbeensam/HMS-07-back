@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 
-
 /**
  * Backup file format: "HMSBAK1\n" | salt(16) | iv(12) | AES-256-GCM(gzip(EJSON lines)) | tag(16).
  * GCM so tampered files are refused; key from scrypt(BACKUP_ENCRYPTION_KEY, per-file salt).
@@ -31,7 +30,10 @@ export function newHeader() {
 }
 
 export function parseHeader(bytes) {
-  if (bytes.length < HEADER_BYTES || !bytes.subarray(0, MAGIC.length).equals(MAGIC)) {
+  if (
+    bytes.length < HEADER_BYTES ||
+    !bytes.subarray(0, MAGIC.length).equals(MAGIC)
+  ) {
     throw new Error("Not an HMS backup file.");
   }
   return {

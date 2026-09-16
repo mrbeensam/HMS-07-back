@@ -1,6 +1,5 @@
 import { AppError } from "../../utils/AppError.js";
 
-
 /**
  * Rules for observations and notes charted offline and synced later.
  * `takenAt` must travel with them so trends and NEWS2 comparisons use the real time.
@@ -21,12 +20,18 @@ export function resolveTakenAt(takenAt, now = new Date(), notBefore = null) {
 
   const t = new Date(takenAt);
   if (Number.isNaN(t.getTime())) {
-    throw new AppError("The time this was charted could not be read.", 400, { code: "TAKEN_AT_INVALID" });
+    throw new AppError("The time this was charted could not be read.", 400, {
+      code: "TAKEN_AT_INVALID",
+    });
   }
   if (t.getTime() > now.getTime() + CLOCK_SKEW_MS) {
-    throw new AppError("This was charted with a time in the future. Check the device clock.", 400, {
-      code: "TAKEN_AT_IN_FUTURE",
-    });
+    throw new AppError(
+      "This was charted with a time in the future. Check the device clock.",
+      400,
+      {
+        code: "TAKEN_AT_IN_FUTURE",
+      },
+    );
   }
   if (now.getTime() - t.getTime() > MAX_OFFLINE_HOURS * 3600 * 1000) {
     throw new AppError(
@@ -36,9 +41,13 @@ export function resolveTakenAt(takenAt, now = new Date(), notBefore = null) {
     );
   }
   if (notBefore && t.getTime() < new Date(notBefore).getTime()) {
-    throw new AppError("This was charted before the patient was admitted.", 400, {
-      code: "TAKEN_AT_BEFORE_ADMISSION",
-    });
+    throw new AppError(
+      "This was charted before the patient was admitted.",
+      400,
+      {
+        code: "TAKEN_AT_BEFORE_ADMISSION",
+      },
+    );
   }
   // Within skew but ahead of the server: clamp to now so no reading is in the future.
   return t.getTime() > now.getTime() ? now : t;
@@ -47,7 +56,12 @@ export function resolveTakenAt(takenAt, now = new Date(), notBefore = null) {
 /** Whole minutes between charting and arrival. Never negative. */
 export function lateMinutes(takenAt, receivedAt) {
   if (!takenAt || !receivedAt) return 0;
-  return Math.max(0, Math.round((new Date(receivedAt).getTime() - new Date(takenAt).getTime()) / 60000));
+  return Math.max(
+    0,
+    Math.round(
+      (new Date(receivedAt).getTime() - new Date(takenAt).getTime()) / 60000,
+    ),
+  );
 }
 
 /**

@@ -4,7 +4,6 @@ import { STAGES, CANCELLED } from "./labStages.js";
 
 const ObjectId = mongoose.Schema.Types.ObjectId;
 
-
 // ---- Catalogue ----
 const RangeSchema = new mongoose.Schema(
   {
@@ -27,7 +26,11 @@ const ParameterSchema = new mongoose.Schema(
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
     unit: { type: String, default: "" },
-    type: { type: String, enum: ["numeric", "choice", "text"], default: "numeric" },
+    type: {
+      type: String,
+      enum: ["numeric", "choice", "text"],
+      default: "numeric",
+    },
     decimals: { type: Number, default: null },
     required: { type: Boolean, default: true },
     ranges: { type: [RangeSchema], default: [] },
@@ -47,7 +50,12 @@ const ParameterSchema = new mongoose.Schema(
 /** Catalogue test, editable per hospital. Orders freeze their own copy of the definition. */
 const LabTestSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
     category: { type: String, default: "General" },
@@ -82,7 +90,6 @@ LabTestSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 LabTestSchema.index({ hospitalId: 1, isActive: 1, category: 1, name: 1 });
-
 
 // ---- Order ----
 const StageEventSchema = new mongoose.Schema(
@@ -145,7 +152,11 @@ const CommunicationSchema = new mongoose.Schema(
   {
     /** The person the result was given to. */
     to: { type: String, required: true },
-    method: { type: String, enum: ["phone", "in_person", "system"], default: "phone" },
+    method: {
+      type: String,
+      enum: ["phone", "in_person", "system"],
+      default: "phone",
+    },
     /** Whether the receiver read the value back; required for a complete critical call. */
     readBack: { type: Boolean, default: false },
     note: { type: String, default: "" },
@@ -159,7 +170,12 @@ const CommunicationSchema = new mongoose.Schema(
 /** One test for one patient. Tests ordered together share a `groupNumber` but progress separately. */
 const LabOrderSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     orderNumber: { type: String, required: true },
     groupNumber: { type: String, required: true, index: true },
 
@@ -169,7 +185,12 @@ const LabOrderSchema = new mongoose.Schema(
     doctorName: { type: String, default: "" },
     departmentId: { type: ObjectId, ref: "Department", default: null },
     consultationId: { type: ObjectId, ref: "Consultation", default: null },
-    admissionId: { type: ObjectId, ref: "Admission", default: null, index: true },
+    admissionId: {
+      type: ObjectId,
+      ref: "Admission",
+      default: null,
+      index: true,
+    },
 
     testId: { type: ObjectId, ref: "LabTest", required: true },
     testCode: { type: String, required: true },
@@ -183,7 +204,12 @@ const LabOrderSchema = new mongoose.Schema(
 
     /** Required: the lab sees this instead of the diagnosis (MR-03). */
     clinicalIndication: { type: String, required: true },
-    urgency: { type: String, enum: ["routine", "urgent", "stat"], default: "routine", index: true },
+    urgency: {
+      type: String,
+      enum: ["routine", "urgent", "stat"],
+      default: "routine",
+      index: true,
+    },
     targetMinutes: { type: Number, default: null },
     /** Set when the doctor ordered despite a duplicate warning. */
     duplicateAcknowledged: { type: Boolean, default: false },
@@ -282,19 +308,36 @@ LabOrderSchema.index(
 // LB-02: the queue.
 LabOrderSchema.index({ hospitalId: 1, status: 1, urgency: 1, requestedAt: 1 });
 // MR-03 / LB-05: prior results for the same test, and the record.
-LabOrderSchema.index({ hospitalId: 1, patientId: 1, testCode: 1, reportedAt: -1 });
+LabOrderSchema.index({
+  hospitalId: 1,
+  patientId: 1,
+  testCode: 1,
+  reportedAt: -1,
+});
 // The escalation sweep.
-LabOrderSchema.index({ hospitalId: 1, "critical.status": 1, "critical.lastEscalatedAt": 1 });
+LabOrderSchema.index({
+  hospitalId: 1,
+  "critical.status": 1,
+  "critical.lastEscalatedAt": 1,
+});
 // A doctor's own results.
 LabOrderSchema.index({ hospitalId: 1, doctorId: 1, status: 1, reportedAt: -1 });
 // A patient's pending tests, for the record and consultation screen.
-LabOrderSchema.index({ hospitalId: 1, patientId: 1, status: 1, requestedAt: -1 });
+LabOrderSchema.index({
+  hospitalId: 1,
+  patientId: 1,
+  status: 1,
+  requestedAt: -1,
+});
 // The doctor's inbox, newest request first, across every status.
 LabOrderSchema.index({ hospitalId: 1, doctorId: 1, requestedAt: -1 });
 // Laboratory report range; isDeleted in the key makes the daily count index-only.
 LabOrderSchema.index({ hospitalId: 1, requestedAt: 1, isDeleted: 1 });
 // Tube label scans. Partial, since most orders have no sample id yet.
-LabOrderSchema.index({ hospitalId: 1, sampleId: 1 }, { partialFilterExpression: { sampleId: { $gt: "" } } });
+LabOrderSchema.index(
+  { hospitalId: 1, sampleId: 1 },
+  { partialFilterExpression: { sampleId: { $gt: "" } } },
+);
 
 /**
  * Section 7.3 backstop: a reported order's results and status cannot change via save().
@@ -306,11 +349,21 @@ LabOrderSchema.post("init", function remember() {
 
 LabOrderSchema.pre("save", function guardReported(next) {
   if (this.isNew || this.$locals.loadedStatus !== "reported") return next();
-  const frozen = ["results", "status", "parameters", "patientSex", "patientAgeYears", "labComment", "reportedAt"];
+  const frozen = [
+    "results",
+    "status",
+    "parameters",
+    "patientSex",
+    "patientAgeYears",
+    "labComment",
+    "reportedAt",
+  ];
   const changed = frozen.filter((path) => this.isModified(path));
   if (changed.length > 0) {
     return next(
-      new Error(`A reported result is final and cannot be changed (${changed.join(", ")}).`),
+      new Error(
+        `A reported result is final and cannot be changed (${changed.join(", ")}).`,
+      ),
     );
   }
   return next();
@@ -318,10 +371,18 @@ LabOrderSchema.pre("save", function guardReported(next) {
 
 for (const schema of [LabOrderSchema]) {
   schema.pre("deleteOne", function refuse(next) {
-    next(new Error("Clinical history is append-only. A laboratory order cannot be deleted."));
+    next(
+      new Error(
+        "Clinical history is append-only. A laboratory order cannot be deleted.",
+      ),
+    );
   });
   schema.pre("findOneAndDelete", function refuse(next) {
-    next(new Error("Clinical history is append-only. A laboratory order cannot be deleted."));
+    next(
+      new Error(
+        "Clinical history is append-only. A laboratory order cannot be deleted.",
+      ),
+    );
   });
 }
 

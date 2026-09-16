@@ -77,10 +77,18 @@ const AppointmentSchema = new mongoose.Schema(
     consultationStartedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
 
-    bookedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    bookedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     bookedByName: { type: String, default: "" },
 
-    cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    cancelledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     cancelledByName: { type: String, default: "" },
     cancelledAt: { type: Date, default: null },
     cancelReason: { type: String, default: "" },
@@ -115,7 +123,12 @@ AppointmentSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 // Doctor's day and availability check, by calendar date (timezone-safe).
-AppointmentSchema.index({ hospitalId: 1, doctorId: 1, scheduledDate: 1, status: 1 });
+AppointmentSchema.index({
+  hospitalId: 1,
+  doctorId: 1,
+  scheduledDate: 1,
+  status: 1,
+});
 // The patient's history.
 AppointmentSchema.index({ hospitalId: 1, patientId: 1, scheduledAt: -1 });
 // The OPD queue board.
@@ -135,7 +148,11 @@ export const APPOINTMENT_TRANSITIONS = Object.freeze({
 });
 
 /** Statuses that still occupy a slot. */
-export const ACTIVE_STATUSES = Object.freeze(["scheduled", "arrived", "in_consultation"]);
+export const ACTIVE_STATUSES = Object.freeze([
+  "scheduled",
+  "arrived",
+  "in_consultation",
+]);
 
 const AppointmentModel = mongoose.model("Appointment", AppointmentSchema);
 

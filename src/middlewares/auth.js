@@ -9,7 +9,9 @@ import { SessionModel } from "../modules/auth/session.model.js";
 
 /** Verify signature, algorithm and purpose. `use` is required so other token types cannot pass. */
 function verifyAccessToken(token) {
-  const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: [JWT_ALGORITHM] });
+  const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, {
+    algorithms: [JWT_ALGORITHM],
+  });
   if (payload?.use !== TOKEN_USE.ACCESS || typeof payload.sub !== "string") {
     throw new AppError("Unauthorized", 401);
   }
@@ -21,7 +23,9 @@ async function resolveTokenUser(payload) {
   const user = await userRepository.findById(payload.sub);
   if (!user || user.isDeleted) throw new AppError("Unauthorized", 401);
   if (!user.isActive) {
-    throw new AppError("This account has been deactivated", 403, { code: "ACCOUNT_DISABLED" });
+    throw new AppError("This account has been deactivated", 403, {
+      code: "ACCOUNT_DISABLED",
+    });
   }
 
   // A password change after the token was minted invalidates it. Compare in whole seconds,
@@ -31,18 +35,24 @@ async function resolveTokenUser(payload) {
     payload.iat &&
     Math.floor(user.passwordChangedAt.getTime() / 1000) > payload.iat
   ) {
-    throw new AppError("Your password changed. Sign in again.", 401, { code: "PASSWORD_CHANGED" });
+    throw new AppError("Your password changed. Sign in again.", 401, {
+      code: "PASSWORD_CHANGED",
+    });
   }
 
   // The token's session must still be live, so signing out ends the access token too.
   // `startedAt` rejects older tokens when a revoked device row is reused by a new sign-in.
   if (payload.sid) {
-    const session = await SessionModel.findOne({ _id: payload.sid, userId: user._id })
+    const session = await SessionModel.findOne({
+      _id: payload.sid,
+      userId: user._id,
+    })
       .select("revokedAt expiresAt startedAt")
       .lean()
       .catch(() => null);
     const startedAfterToken =
-      session?.startedAt && Math.floor(new Date(session.startedAt).getTime() / 1000) > payload.iat;
+      session?.startedAt &&
+      Math.floor(new Date(session.startedAt).getTime() / 1000) > payload.iat;
     if (
       !session ||
       session.revokedAt ||
@@ -70,7 +80,9 @@ async function assertActiveHospital(hospitalId) {
     });
   }
   if (hospital.approvalStatus === "rejected" || !hospital.isActive) {
-    throw new AppError("This hospital account is not active", 403, { code: "HOSPITAL_INACTIVE" });
+    throw new AppError("This hospital account is not active", 403, {
+      code: "HOSPITAL_INACTIVE",
+    });
   }
   return hospital;
 }
@@ -83,7 +95,8 @@ async function authenticate(req, _res, next) {
   try {
     const authHeader = req.headers.authorization || "";
     const [scheme, token] = authHeader.split(" ");
-    if (!token || !/^Bearer$/i.test(scheme)) return next(new AppError("Unauthorized", 401));
+    if (!token || !/^Bearer$/i.test(scheme))
+      return next(new AppError("Unauthorized", 401));
 
     const payload = verifyAccessToken(token);
     const user = await resolveTokenUser(payload);

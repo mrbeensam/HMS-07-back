@@ -26,7 +26,9 @@ const vitalsSchema = z
 const diagnosisSchema = z.object({
   code: z.string().trim().max(20).optional(),
   description: z.string().trim().min(1, "Describe the diagnosis").max(300),
-  type: z.enum(["provisional", "final", "differential", "comorbidity"]).optional(),
+  type: z
+    .enum(["provisional", "final", "differential", "comorbidity"])
+    .optional(),
   isPrimary: z.boolean().optional(),
 });
 
@@ -35,7 +37,9 @@ export const openConsultationSchema = z.object({
     patientId: objectIdSchema,
     appointmentId: objectIdSchema.optional(),
     admissionId: objectIdSchema.optional(),
-    type: z.enum(["opd", "follow_up", "ward_round", "emergency", "teleconsult"]).optional(),
+    type: z
+      .enum(["opd", "follow_up", "ward_round", "emergency", "teleconsult"])
+      .optional(),
   }),
   query: empty,
   params: empty,
@@ -53,7 +57,13 @@ export const updateConsultationSchema = z.object({
       treatmentPlan: z.string().trim().max(5000).optional(),
       advice: z.string().trim().max(2000).optional(),
       followUpDate: z
-        .union([z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"), z.literal("")])
+        .union([
+          z
+            .string()
+            .trim()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
+          z.literal(""),
+        ])
         .optional(),
       followUpNote: z.string().trim().max(500).optional(),
       admissionRecommended: z.boolean().optional(),
@@ -68,9 +78,18 @@ export const addendumSchema = z.object({
   body: z.object({
     // A correction to a permanent clinical record needs to actually say
     // something. "typo" is not a correction anybody can act on later.
-    text: z.string().trim().min(10, "Say what is being corrected or added").max(2000),
+    text: z
+      .string()
+      .trim()
+      .min(10, "Say what is being corrected or added")
+      .max(2000),
     reason: z
-      .enum(["correction", "clarification", "additional_finding", "late_result"])
+      .enum([
+        "correction",
+        "clarification",
+        "additional_finding",
+        "late_result",
+      ])
       .optional(),
   }),
   query: empty,

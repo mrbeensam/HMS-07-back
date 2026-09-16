@@ -5,7 +5,6 @@ import { STAGES } from "./labStages.js";
 const urgencySchema = z.enum(["routine", "urgent", "stat"]);
 const flagQuery = z.enum(["true", "false"]).optional();
 
-
 // ---- The catalogue ----------------------------------------------------------
 const rangeSchema = z.object({
   sex: z.enum(["any", "male", "female"]).default("any"),
@@ -96,7 +95,6 @@ export const updateTestSchema = z.object({
   query: empty,
 });
 
-
 // ---- LB-01: ordering --------------------------------------------------------
 export const orderSchema = z.object({
   body: z
@@ -104,11 +102,17 @@ export const orderSchema = z.object({
       patientId: objectIdSchema,
       consultationId: objectIdSchema.optional(),
       admissionId: objectIdSchema.optional(),
-      testIds: z.array(objectIdSchema).min(1, "Choose at least one test").max(20),
+      testIds: z
+        .array(objectIdSchema)
+        .min(1, "Choose at least one test")
+        .max(20),
       clinicalIndication: z
         .string()
         .trim()
-        .min(5, "Say why the test is needed — the lab interprets the result against it")
+        .min(
+          5,
+          "Say why the test is needed — the lab interprets the result against it",
+        )
         .max(1000),
       urgency: urgencySchema.default("routine"),
       /** The doctor has seen the duplicate warning and is ordering anyway. */
@@ -123,11 +127,14 @@ export const orderSchema = z.object({
 export const cancelSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
-    reason: z.string().trim().min(5, "Say why the test is being cancelled").max(500),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Say why the test is being cancelled")
+      .max(500),
   }),
   query: empty,
 });
-
 
 // ---- LB-02 / LB-03 ----------------------------------------------------------
 export const queueSchema = z.object({
@@ -161,24 +168,28 @@ export const rejectSampleSchema = z.object({
     reason: z
       .string()
       .trim()
-      .min(5, "Say what was wrong with the sample — haemolysed, clotted, unlabelled")
+      .min(
+        5,
+        "Say what was wrong with the sample — haemolysed, clotted, unlabelled",
+      )
       .max(500),
   }),
   query: empty,
 });
-
 
 // ---- LB-04 ------------------------------------------------------------------
 export const saveResultsSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
     /** Raw values keyed by parameter code; strings allowed ("<0.01") and parsed server-side. */
-    values: z.record(z.string().max(20), z.union([z.string().max(200), z.number(), z.null()])),
+    values: z.record(
+      z.string().max(20),
+      z.union([z.string().max(200), z.number(), z.null()]),
+    ),
     labComment: z.string().trim().max(2000).optional(),
   }),
   query: empty,
 });
-
 
 // ---- LB-05 ------------------------------------------------------------------
 export const acknowledgeCriticalSchema = z.object({
@@ -187,7 +198,7 @@ export const acknowledgeCriticalSchema = z.object({
     note: z
       .string()
       .trim()
-      .min(10, "Say what you are doing about it. \"Seen\" is not an action.")
+      .min(10, 'Say what you are doing about it. "Seen" is not an action.')
       .max(1000),
   }),
   query: empty,

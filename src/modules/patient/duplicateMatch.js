@@ -35,7 +35,10 @@ const normalise = (s) =>
     .trim();
 
 /** Last 10 digits, so +91 and 0 prefixes compare equal. */
-export const normalisePhone = (s) => String(s || "").replace(/\D/g, "").slice(-10);
+export const normalisePhone = (s) =>
+  String(s || "")
+    .replace(/\D/g, "")
+    .slice(-10);
 
 /** Levenshtein distance on normalised names, to catch transliteration variants (Sanjay/Sanjai). */
 export function editDistance(a, b) {
@@ -87,7 +90,11 @@ export function scoreCandidate(incoming, candidate) {
   const reasons = [];
 
   // A matching ABHA (national health id) is conclusive.
-  if (incoming.abhaNumber && candidate.abhaNumber && incoming.abhaNumber === candidate.abhaNumber) {
+  if (
+    incoming.abhaNumber &&
+    candidate.abhaNumber &&
+    incoming.abhaNumber === candidate.abhaNumber
+  ) {
     return { score: SCORE.ABHA_MATCH, reasons: ["Same ABHA number"] };
   }
 
@@ -106,7 +113,9 @@ export function scoreCandidate(incoming, candidate) {
   const phoneMatched = reasons.length > 0;
 
   const inFull = normalise(`${incoming.firstName} ${incoming.lastName || ""}`);
-  const candFull = normalise(`${candidate.firstName} ${candidate.lastName || ""}`);
+  const candFull = normalise(
+    `${candidate.firstName} ${candidate.lastName || ""}`,
+  );
 
   let nameMatched = false;
   if (inFull && inFull === candFull) {
@@ -115,7 +124,9 @@ export function scoreCandidate(incoming, candidate) {
     nameMatched = true;
   } else if (namesAreSimilar(inFull, candFull)) {
     score += SCORE.SIMILAR_NAME;
-    reasons.push(`Similar name (${candidate.firstName} ${candidate.lastName || ""})`.trim());
+    reasons.push(
+      `Similar name (${candidate.firstName} ${candidate.lastName || ""})`.trim(),
+    );
     nameMatched = true;
   } else if (normalise(incoming.firstName) === normalise(candidate.firstName)) {
     score += SCORE.EXACT_FIRST_NAME;
@@ -144,7 +155,12 @@ export function scoreCandidate(incoming, candidate) {
   }
 
   // Tie-breaker only; never scores on its own.
-  if (incoming.gender && candidate.gender && incoming.gender === candidate.gender && score > 0) {
+  if (
+    incoming.gender &&
+    candidate.gender &&
+    incoming.gender === candidate.gender &&
+    score > 0
+  ) {
     score += SCORE.SAME_GENDER;
   }
 

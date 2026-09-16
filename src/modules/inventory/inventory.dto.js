@@ -25,7 +25,13 @@ function medicineSummary(m) {
   };
 }
 
-const emptyStock = { byLocation: {}, totalUsable: 0, totalExpired: 0, totalShortDated: 0, nextExpiry: null };
+const emptyStock = {
+  byLocation: {},
+  totalUsable: 0,
+  totalExpired: 0,
+  totalShortDated: 0,
+  nextExpiry: null,
+};
 
 export function toItemDto(item, { stock = emptyStock, low = false } = {}) {
   return {
@@ -34,7 +40,9 @@ export function toItemDto(item, { stock = emptyStock, low = false } = {}) {
     name: item.name,
     category: item.category,
     medicine: medicineSummary(item.medicineId),
-    medicineId: item.medicineId ? String(item.medicineId._id ?? item.medicineId) : null,
+    medicineId: item.medicineId
+      ? String(item.medicineId._id ?? item.medicineId)
+      : null,
     unit: item.unit,
     reorderLevel: item.reorderLevel,
     /** Null is "not priced", which billing surfaces — not the same as free. */
@@ -47,7 +55,10 @@ export function toItemDto(item, { stock = emptyStock, low = false } = {}) {
       totalShortDated: stock.totalShortDated,
       nextExpiry: stock.nextExpiry,
       byLocation: Object.fromEntries(
-        Object.entries(stock.byLocation).map(([loc, s]) => [loc, { ...s, label: LOCATION_LABELS[loc] }]),
+        Object.entries(stock.byLocation).map(([loc, s]) => [
+          loc,
+          { ...s, label: LOCATION_LABELS[loc] },
+        ]),
       ),
     },
     low,
@@ -59,7 +70,14 @@ export function toBatchDto(b, today) {
   return {
     id: String(b._id),
     itemId: String(b.itemId?._id ?? b.itemId),
-    item: b.itemId?.name ? { id: String(b.itemId._id), code: b.itemId.code, name: b.itemId.name, unit: b.itemId.unit } : undefined,
+    item: b.itemId?.name
+      ? {
+          id: String(b.itemId._id),
+          code: b.itemId.code,
+          name: b.itemId.name,
+          unit: b.itemId.unit,
+        }
+      : undefined,
     location: b.location,
     locationLabel: LOCATION_LABELS[b.location],
     batchNumber: b.batchNumber,

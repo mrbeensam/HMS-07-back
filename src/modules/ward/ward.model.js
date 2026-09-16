@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-
 /**
  * Ward → Room → Bed models.
  * Separate collections so admissions, transfers and charges can reference a stable bed id.
@@ -27,7 +26,16 @@ const WardSchema = new mongoose.Schema(
     /** ICU is a ward type; the IP-04 ICU workspace is a filtered view over it. */
     type: {
       type: String,
-      enum: ["general", "icu", "hdu", "emergency", "maternity", "paediatric", "isolation", "private"],
+      enum: [
+        "general",
+        "icu",
+        "hdu",
+        "emergency",
+        "maternity",
+        "paediatric",
+        "isolation",
+        "private",
+      ],
       default: "general",
       index: true,
     },

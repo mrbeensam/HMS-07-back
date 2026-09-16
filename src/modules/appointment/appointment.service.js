@@ -23,7 +23,6 @@ import {
   escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-
 /**
  * All dates are in the hospital's timezone. Queries filter on the `scheduledDate` string, not
  * `scheduledAt` (derived, for ordering), so days cannot drift across timezones.
@@ -40,9 +39,10 @@ class AppointmentService {
       isDeleted: false,
     });
     // AP-01: the patient must already be registered.
-    if (!patient) throw new AppError("Register the patient first", 404, {
-      code: "PATIENT_NOT_FOUND",
-    });
+    if (!patient)
+      throw new AppError("Register the patient first", 404, {
+        code: "PATIENT_NOT_FOUND",
+      });
 
     const doctor = await UserModel.findOne({
       _id: data.doctorId,
@@ -190,7 +190,14 @@ class AppointmentService {
 
   /** Tenant check: the department is populated on reads, so a foreign id would leak its name. */
   async #assertDepartment(hospitalId, departmentId) {
-    if (departmentId && !(await DepartmentModel.exists({ _id: departmentId, hospitalId, isDeleted: false }))) {
+    if (
+      departmentId &&
+      !(await DepartmentModel.exists({
+        _id: departmentId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Department not found", 404);
     }
   }
@@ -211,7 +218,10 @@ class AppointmentService {
       throw new AppError(
         `This appointment is already ${original.status.replace("_", " ")} and cannot be moved`,
         409,
-        { code: "APPOINTMENT_NOT_ACTIVE", details: { status: original.status } },
+        {
+          code: "APPOINTMENT_NOT_ACTIVE",
+          details: { status: original.status },
+        },
       );
     }
 
@@ -335,14 +345,22 @@ class AppointmentService {
     }
     await appointment.save();
 
-    await patientService.setStatus(appointment.patientId, hospitalId, "arrived");
+    await patientService.setStatus(
+      appointment.patientId,
+      hospitalId,
+      "arrived",
+    );
     return appointment;
   }
 
   /** Flow 1 step 5–6. Called when the doctor opens the consultation. */
   async startConsultation(actor, id, session = null) {
     const hospitalId = actor.hospitalId;
-    const query = AppointmentModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const query = AppointmentModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (session) query.session(session);
     const appointment = await query;
     if (!appointment) throw new AppError("Appointment not found", 404);
@@ -359,14 +377,22 @@ class AppointmentService {
       "in_consultation",
       session,
     );
-    await patientService.recordVisit(appointment.patientId, hospitalId, session);
+    await patientService.recordVisit(
+      appointment.patientId,
+      hospitalId,
+      session,
+    );
 
     return appointment;
   }
 
   async complete(actor, id, consultationId = null, session = null) {
     const hospitalId = actor.hospitalId;
-    const query = AppointmentModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const query = AppointmentModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (session) query.session(session);
     const appointment = await query;
     if (!appointment) throw new AppError("Appointment not found", 404);
@@ -433,7 +459,10 @@ class AppointmentService {
 
     if (search) {
       // Escaped to prevent ReDoS from user-typed patterns.
-      query.appointmentNumber = new RegExp(escapeRegex(String(search).trim()), "i");
+      query.appointmentNumber = new RegExp(
+        escapeRegex(String(search).trim()),
+        "i",
+      );
     }
 
     return await runPagedQuery({
@@ -444,8 +473,15 @@ class AppointmentService {
       sortBy: "scheduledAt",
       sortDir: "asc",
       populate: [
-        { path: "patientId", select: "patientId firstName lastName mobile gender dateOfBirth approximateAgeYears approximateAgeMonths allergies allergiesRecorded status isMlc bloodGroup" },
-        { path: "doctorId", select: "firstName lastName designation specialization" },
+        {
+          path: "patientId",
+          select:
+            "patientId firstName lastName mobile gender dateOfBirth approximateAgeYears approximateAgeMonths allergies allergiesRecorded status isMlc bloodGroup",
+        },
+        {
+          path: "doctorId",
+          select: "firstName lastName designation specialization",
+        },
         { path: "departmentId", select: "name code" },
       ],
     });
@@ -511,7 +547,14 @@ class AppointmentService {
         acc[a.status] = (acc[a.status] || 0) + 1;
         return acc;
       },
-      { scheduled: 0, arrived: 0, in_consultation: 0, completed: 0, cancelled: 0, no_show: 0 },
+      {
+        scheduled: 0,
+        arrived: 0,
+        in_consultation: 0,
+        completed: 0,
+        cancelled: 0,
+        no_show: 0,
+      },
     );
 
     return { items, counts, date: calendarDate };

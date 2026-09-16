@@ -22,7 +22,6 @@ const IMMUTABLE = [
   "createdAt",
 ];
 
-
 // ---- Search ----
 // Names, hospital numbers and phones all match as escaped, anchored prefixes so indexes are used.
 
@@ -34,7 +33,8 @@ const HOSPITAL_NUMBER = /^[A-Z0-9]+-P?\d*$/;
 
 /** Anchored prefixes for each stored form of a mobile number (with or without +91 and separator). */
 function phonePrefixes(digits) {
-  const national = digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
+  const national =
+    digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
   const forms = new Set([
     digits,
     `+${digits}`,
@@ -53,13 +53,21 @@ const compactTerm = (term) => term.replace(/\s+/g, "").toUpperCase();
 
 function isNameTerm(term) {
   const compact = compactTerm(term);
-  return /\p{L}/u.test(term) && !HOSPITAL_NUMBER.test(compact) && !/^P\d{1,6}$/.test(compact);
+  return (
+    /\p{L}/u.test(term) &&
+    !HOSPITAL_NUMBER.test(compact) &&
+    !/^P\d{1,6}$/.test(compact)
+  );
 }
 
 /** "Meera", "Gowda", "Meera Gowda", "Gowda Meera". Use with NAME_COLLATION. */
 function nameBranches(term) {
   const tokens = term.split(/\s+/).filter(Boolean);
-  if (tokens.length === 1) return [{ firstName: startsWith(tokens[0]) }, { lastName: startsWith(tokens[0]) }];
+  if (tokens.length === 1)
+    return [
+      { firstName: startsWith(tokens[0]) },
+      { lastName: startsWith(tokens[0]) },
+    ];
   const [first, ...rest] = tokens;
   const others = rest.join(" ");
   return [
@@ -69,7 +77,9 @@ function nameBranches(term) {
 }
 
 async function hospitalCode(hospitalId) {
-  const hospital = await HospitalModel.findById(hospitalId).select("code").lean();
+  const hospital = await HospitalModel.findById(hospitalId)
+    .select("code")
+    .lean();
   return hospital?.code || "HMS";
 }
 
@@ -77,17 +87,24 @@ async function hospitalCode(hospitalId) {
 async function numberBranches(hospitalId, term) {
   const compact = compactTerm(term);
   const or = [];
-  if (HOSPITAL_NUMBER.test(compact)) or.push({ patientId: new RegExp(`^${escapeRegex(compact)}`) });
+  if (HOSPITAL_NUMBER.test(compact))
+    or.push({ patientId: new RegExp(`^${escapeRegex(compact)}`) });
 
   const digits = term.replace(/[\s()+-]/g, "");
   if (/^\d+$/.test(digits)) {
     if (digits.length >= 4) {
-      for (const rx of phonePrefixes(digits)) or.push({ mobile: rx }, { alternatePhone: rx });
+      for (const rx of phonePrefixes(digits))
+        or.push({ mobile: rx }, { alternatePhone: rx });
     }
     // The number off a wristband without its prefix: "40159" is PRF-P040159.
-    if (digits.length <= 6) or.push({ patientId: `${await hospitalCode(hospitalId)}-P${digits.padStart(6, "0")}` });
+    if (digits.length <= 6)
+      or.push({
+        patientId: `${await hospitalCode(hospitalId)}-P${digits.padStart(6, "0")}`,
+      });
   } else if (/^P\d{1,6}$/.test(compact)) {
-    or.push({ patientId: `${await hospitalCode(hospitalId)}-P${compact.slice(1).padStart(6, "0")}` });
+    or.push({
+      patientId: `${await hospitalCode(hospitalId)}-P${compact.slice(1).padStart(6, "0")}`,
+    });
   }
   return or;
 }
@@ -100,12 +117,23 @@ export async function findPatientIds(hospitalId, search, limit = 100) {
   const base = { hospitalId, isDeleted: false };
   const numbers = await numberBranches(hospitalId, term);
   const [byNumber, byName] = await Promise.all([
-    numbers.length ? PatientModel.find({ ...base, $or: numbers }).select("_id").limit(limit).lean() : [],
+    numbers.length
+      ? PatientModel.find({ ...base, $or: numbers })
+          .select("_id")
+          .limit(limit)
+          .lean()
+      : [],
     isNameTerm(term)
-      ? PatientModel.find({ ...base, $or: nameBranches(term) }).collation(NAME_COLLATION).select("_id").limit(limit).lean()
+      ? PatientModel.find({ ...base, $or: nameBranches(term) })
+          .collation(NAME_COLLATION)
+          .select("_id")
+          .limit(limit)
+          .lean()
       : [],
   ]);
-  const ids = new Map([...byNumber, ...byName].map((p) => [String(p._id), p._id]));
+  const ids = new Map(
+    [...byNumber, ...byName].map((p) => [String(p._id), p._id]),
+  );
   return [...ids.values()].slice(0, limit);
 }
 
@@ -120,18 +148,33 @@ class PatientService {
 
     const byNumber = [];
     // Every stored form, so +919876543210 is found from 9876543210.
-    if (phone) for (const rx of phonePrefixes(phone)) byNumber.push({ mobile: rx }, { alternatePhone: rx });
+    if (phone)
+      for (const rx of phonePrefixes(phone))
+        byNumber.push({ mobile: rx }, { alternatePhone: rx });
     if (details.abhaNumber) byNumber.push({ abhaNumber: details.abhaNumber });
 
     const byName = [];
-    if (details.firstName?.trim()) byName.push({ firstName: startsWith(details.firstName.trim()) });
-    if (details.lastName?.trim()) byName.push({ lastName: startsWith(details.lastName.trim()) });
+    if (details.firstName?.trim())
+      byName.push({ firstName: startsWith(details.firstName.trim()) });
+    if (details.lastName?.trim())
+      byName.push({ lastName: startsWith(details.lastName.trim()) });
 
     const [numbers, names] = await Promise.all([
-      byNumber.length ? PatientModel.find({ ...base, $or: byNumber }).limit(60).lean() : [],
-      byName.length ? PatientModel.find({ ...base, $or: byName }).collation(NAME_COLLATION).limit(60).lean() : [],
+      byNumber.length
+        ? PatientModel.find({ ...base, $or: byNumber })
+            .limit(60)
+            .lean()
+        : [],
+      byName.length
+        ? PatientModel.find({ ...base, $or: byName })
+            .collation(NAME_COLLATION)
+            .limit(60)
+            .lean()
+        : [],
     ]);
-    const unique = new Map([...numbers, ...names].map((p) => [String(p._id), p]));
+    const unique = new Map(
+      [...numbers, ...names].map((p) => [String(p._id), p]),
+    );
     return [...unique.values()].slice(0, 60);
   }
 
@@ -160,7 +203,8 @@ class PatientService {
             matches: dup.blocking.map((m) => ({
               id: String(m.candidate._id),
               patientId: m.candidate.patientId,
-              fullName: `${m.candidate.firstName} ${m.candidate.lastName || ""}`.trim(),
+              fullName:
+                `${m.candidate.firstName} ${m.candidate.lastName || ""}`.trim(),
               mobile: m.candidate.mobile,
               age: describeAge(m.candidate),
               gender: m.candidate.gender,
@@ -202,7 +246,16 @@ class PatientService {
   }
 
   /** RG-04: one search box over patient ID, name and phone. */
-  async list({ hospitalId, page, limit, search, status, gender, sortBy, sortDir }) {
+  async list({
+    hospitalId,
+    page,
+    limit,
+    search,
+    status,
+    gender,
+    sortBy,
+    sortDir,
+  }) {
     requireHospital(hospitalId, "patientService.list");
     const query = { hospitalId, isDeleted: false };
 
@@ -212,7 +265,13 @@ class PatientService {
     const term = String(search ?? "").trim();
     if (term && isNameTerm(term)) {
       const tokens = term.split(/\s+/).filter(Boolean);
-      if (tokens.length === 1 && !sortBy) return await this.#listByNamePrefix({ query, prefix: tokens[0], page, limit });
+      if (tokens.length === 1 && !sortBy)
+        return await this.#listByNamePrefix({
+          query,
+          prefix: tokens[0],
+          page,
+          limit,
+        });
       return await runPagedQuery({
         model: PatientModel,
         query: { ...query, $or: nameBranches(term) },
@@ -250,26 +309,54 @@ class PatientService {
 
     const byFirst = { ...query, firstName: startsWith(prefix) };
     // Surname matches whose first name did not already match, so nobody is listed twice.
-    const byLast = { ...query, lastName: startsWith(prefix), firstName: { $not: startsWith(prefix) } };
+    const byLast = {
+      ...query,
+      lastName: startsWith(prefix),
+      firstName: { $not: startsWith(prefix) },
+    };
     const read = (filter, sort, from, n) =>
-      PatientModel.find(filter).collation(NAME_COLLATION).sort(sort).skip(from).limit(n);
+      PatientModel.find(filter)
+        .collation(NAME_COLLATION)
+        .sort(sort)
+        .skip(from)
+        .limit(n);
 
     const [firstCount, lastCount] = await Promise.all([
       PatientModel.countDocuments(byFirst).collation(NAME_COLLATION),
       PatientModel.countDocuments(byLast).collation(NAME_COLLATION),
     ]);
-    const items = skip < firstCount ? await read(byFirst, { firstName: 1, lastName: 1 }, skip, safeLimit) : [];
+    const items =
+      skip < firstCount
+        ? await read(byFirst, { firstName: 1, lastName: 1 }, skip, safeLimit)
+        : [];
     if (items.length < safeLimit && lastCount > 0) {
-      items.push(...(await read(byLast, { lastName: 1, firstName: 1 }, Math.max(0, skip - firstCount), safeLimit - items.length)));
+      items.push(
+        ...(await read(
+          byLast,
+          { lastName: 1, firstName: 1 },
+          Math.max(0, skip - firstCount),
+          safeLimit - items.length,
+        )),
+      );
     }
 
     const total = firstCount + lastCount;
-    return { items, total, page: safePage, limit: safeLimit, totalPages: Math.max(1, Math.ceil(total / safeLimit)) };
+    return {
+      items,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+    };
   }
 
   async getById(id, hospitalId) {
     requireHospital(hospitalId, "patientService.getById");
-    const patient = await PatientModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const patient = await PatientModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!patient) throw new AppError("Patient not found", 404);
     return patient;
   }
@@ -295,32 +382,52 @@ class PatientService {
 
     const parsed = parseScanCode(raw);
     if (!parsed.ok) {
-      throw new AppError(SCAN_REFUSAL_MESSAGES[parsed.reason], 400, { code: "SCAN_MALFORMED" });
+      throw new AppError(SCAN_REFUSAL_MESSAGES[parsed.reason], 400, {
+        code: "SCAN_MALFORMED",
+      });
     }
 
     const [patient, order] = await Promise.all([
       parsed.kind === "specimen"
         ? null
-        : PatientModel.findOne({ hospitalId, patientId: parsed.id, isDeleted: false }),
+        : PatientModel.findOne({
+            hospitalId,
+            patientId: parsed.id,
+            isDeleted: false,
+          }),
       parsed.kind === "patient"
         ? null
-        : LabOrderModel.findOne({ hospitalId, sampleId: parsed.id, isDeleted: false }).populate("patientId"),
+        : LabOrderModel.findOne({
+            hospitalId,
+            sampleId: parsed.id,
+            isDeleted: false,
+          }).populate("patientId"),
     ]);
 
     if (patient && order) {
-      throw new AppError("This code matches a patient and a specimen. Scan the square code instead.", 409, {
-        code: "SCAN_AMBIGUOUS",
-      });
+      throw new AppError(
+        "This code matches a patient and a specimen. Scan the square code instead.",
+        409,
+        {
+          code: "SCAN_AMBIGUOUS",
+        },
+      );
     }
     if (patient) return { kind: "patient", id: parsed.id, patient };
 
     // Re-check the populated patient's tenant; a reference is not trusted just because the order is.
     const orderPatient = order?.patientId;
-    if (orderPatient && !orderPatient.isDeleted && String(orderPatient.hospitalId) === String(hospitalId)) {
+    if (
+      orderPatient &&
+      !orderPatient.isDeleted &&
+      String(orderPatient.hospitalId) === String(hospitalId)
+    ) {
       return { kind: "specimen", id: parsed.id, patient: orderPatient, order };
     }
 
-    throw new AppError("No patient matches this code", 404, { code: "SCAN_NOT_FOUND" });
+    throw new AppError("No patient matches this code", 404, {
+      code: "SCAN_NOT_FOUND",
+    });
   }
 
   async update(actor, id, patch) {
@@ -355,10 +462,16 @@ class PatientService {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "patientService.setAllergies");
 
-    const patient = await PatientModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const patient = await PatientModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!patient) throw new AppError("Patient not found", 404);
 
-    const existing = new Map(patient.allergies.map((a) => [a.substance.toLowerCase(), a]));
+    const existing = new Map(
+      patient.allergies.map((a) => [a.substance.toLowerCase(), a]),
+    );
 
     patient.allergies = (allergies || []).map((a) => {
       const prior = existing.get(String(a.substance).toLowerCase());

@@ -40,7 +40,10 @@ test("the same person re-registering is caught and blocked", () => {
     },
     existing,
   );
-  assert.ok(score >= BLOCK_THRESHOLD, `expected a blocking score, got ${score}`);
+  assert.ok(
+    score >= BLOCK_THRESHOLD,
+    `expected a blocking score, got ${score}`,
+  );
   assert.ok(reasons.includes("Same mobile number"));
   assert.ok(reasons.includes("Same name"));
 });
@@ -57,7 +60,10 @@ test("a transliteration variant on the same number is caught", () => {
     },
     existing,
   );
-  assert.ok(score >= BLOCK_THRESHOLD, `expected a blocking score, got ${score}`);
+  assert.ok(
+    score >= BLOCK_THRESHOLD,
+    `expected a blocking score, got ${score}`,
+  );
   assert.ok(reasons.some((r) => r.startsWith("Similar name")));
 });
 
@@ -90,7 +96,10 @@ test("a namesake on a different number is not blocked", () => {
     },
     existing,
   );
-  assert.ok(score < BLOCK_THRESHOLD, `a namesake must not be blocked, got ${score}`);
+  assert.ok(
+    score < BLOCK_THRESHOLD,
+    `a namesake must not be blocked, got ${score}`,
+  );
 });
 
 test("an unrelated patient scores below the surfacing line", () => {
@@ -103,12 +112,20 @@ test("an unrelated patient scores below the surfacing line", () => {
     },
     existing,
   );
-  assert.ok(score < SURFACE_THRESHOLD, `should not be surfaced at all, got ${score}`);
+  assert.ok(
+    score < SURFACE_THRESHOLD,
+    `should not be surfaced at all, got ${score}`,
+  );
 });
 
 test("a matching ABHA number settles it outright", () => {
   const { score, reasons } = scoreCandidate(
-    { firstName: "Totally", lastName: "Different", mobile: "9000000003", abhaNumber: "12345678901234" },
+    {
+      firstName: "Totally",
+      lastName: "Different",
+      mobile: "9000000003",
+      abhaNumber: "12345678901234",
+    },
     { ...existing, abhaNumber: "12345678901234" },
   );
   assert.equal(score, 100);
@@ -117,7 +134,12 @@ test("a matching ABHA number settles it outright", () => {
 
 test("gender alone never drags an unrelated record over the line", () => {
   const { score } = scoreCandidate(
-    { firstName: "Zzzz", lastName: "Qqqq", mobile: "9000000004", gender: "male" },
+    {
+      firstName: "Zzzz",
+      lastName: "Qqqq",
+      mobile: "9000000004",
+      gender: "male",
+    },
     existing,
   );
   assert.equal(score, 0);
@@ -132,15 +154,36 @@ test("an alternate-number match is weighed, but less than the primary", () => {
     { firstName: "Sanjay", lastName: "Kumar", mobile: "9812345678" },
     existing,
   ).score;
-  assert.ok(alternate > 0, "an alternate-number match should count for something");
-  assert.ok(alternate < primary, "it should count for less than the primary number");
+  assert.ok(
+    alternate > 0,
+    "an alternate-number match should count for something",
+  );
+  assert.ok(
+    alternate < primary,
+    "it should count for less than the primary number",
+  );
 });
 
 test("findDuplicates ranks, filters and reports whether to block", () => {
   const candidates = [
     existing,
-    { ...existing, patientId: "P-000002", firstName: "Meera", lastName: "Pillai", mobile: "9111111111", alternatePhone: "" },
-    { ...existing, patientId: "P-000003", firstName: "Sanjay", lastName: "Kumar", mobile: "9222222222", alternatePhone: "", dateOfBirth: null },
+    {
+      ...existing,
+      patientId: "P-000002",
+      firstName: "Meera",
+      lastName: "Pillai",
+      mobile: "9111111111",
+      alternatePhone: "",
+    },
+    {
+      ...existing,
+      patientId: "P-000003",
+      firstName: "Sanjay",
+      lastName: "Kumar",
+      mobile: "9222222222",
+      alternatePhone: "",
+      dateOfBirth: null,
+    },
   ];
 
   const result = findDuplicates(
@@ -158,13 +201,18 @@ test("findDuplicates ranks, filters and reports whether to block", () => {
   assert.equal(result.blocking.length, 1);
   assert.equal(result.blocking[0].candidate.patientId, "P-000001");
   // Highest first, so the desk sees the most likely match at the top.
-  assert.ok(result.matches[0].score >= result.matches[result.matches.length - 1].score);
+  assert.ok(
+    result.matches[0].score >= result.matches[result.matches.length - 1].score,
+  );
   // The unrelated patient is filtered out entirely.
   assert.ok(!result.matches.some((m) => m.candidate.patientId === "P-000002"));
 });
 
 test("no candidates means nothing to confirm", () => {
-  const result = findDuplicates({ firstName: "New", lastName: "Patient", mobile: "9333333333" }, []);
+  const result = findDuplicates(
+    { firstName: "New", lastName: "Patient", mobile: "9333333333" },
+    [],
+  );
   assert.equal(result.mustConfirm, false);
   assert.deepEqual(result.matches, []);
 });

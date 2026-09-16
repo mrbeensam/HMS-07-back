@@ -18,7 +18,10 @@ import {
 const prescriptionController = {
   /** Read-only safety check, called as each line is added so allergies are caught while prescribing. */
   check: asyncHandler(async (req, res) => {
-    const result = await prescriptionService.check(req.user, req.validated.body);
+    const result = await prescriptionService.check(
+      req.user,
+      req.validated.body,
+    );
     sendSuccess(res, { data: toSafetyDto(result) });
   }),
 
@@ -58,10 +61,16 @@ const prescriptionController = {
       });
     }
 
-    const full = await prescriptionService.getById(prescription._id, req.user.hospitalId);
+    const full = await prescriptionService.getById(
+      prescription._id,
+      req.user.hospitalId,
+    );
     sendSuccess(res, {
       statusCode: 201,
-      data: { prescription: toPrescriptionDto(full), safety: toSafetyDto(safety) },
+      data: {
+        prescription: toPrescriptionDto(full),
+        safety: toSafetyDto(safety),
+      },
     });
   }),
 
@@ -80,7 +89,11 @@ const prescriptionController = {
     });
     sendSuccess(res, {
       data: toPrescriptionListDto(result.items),
-      meta: { total: result.total, pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 
@@ -101,11 +114,14 @@ const prescriptionController = {
     sendSuccess(res, { data: toPrescriptionDto(prescription) });
   }),
 
-
   // ---- Formulary ----------------------------------------------------------
   listMedicines: asyncHandler(async (req, res) => {
     const { page, limit, search, schedule } = req.validated.query;
-    const query = { hospitalId: req.user.hospitalId, isDeleted: false, isActive: true };
+    const query = {
+      hospitalId: req.user.hospitalId,
+      isDeleted: false,
+      isActive: true,
+    };
     if (schedule) query.schedule = schedule;
     if (search) {
       const rx = new RegExp(escapeRegex(search), "i");
@@ -125,7 +141,11 @@ const prescriptionController = {
 
     sendSuccess(res, {
       data: toMedicineListDto(result.items),
-      meta: { total: result.total, pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 

@@ -29,7 +29,11 @@ const VIEW = requirePermission(
 );
 
 // Literal segments before `/:id`, or "my-patients" is captured as an id.
-router.get("/my-patients", requirePermission(PERMISSIONS.NURSING_PATIENTS_VIEW), admissionController.myPatients);
+router.get(
+  "/my-patients",
+  requirePermission(PERMISSIONS.NURSING_PATIENTS_VIEW),
+  admissionController.myPatients,
+);
 
 // US-17: whoever admits sees what doctors have recommended.
 router.get("/requests", MANAGE, admissionController.requests);
@@ -40,12 +44,32 @@ router.post(
   admissionController.closeRequest,
 );
 
-router.get("/", VIEW, validateRequest(listAdmissionsSchema), admissionController.list);
-router.post("/", MANAGE, validateRequest(admitSchema), admissionController.admit);
+router.get(
+  "/",
+  VIEW,
+  validateRequest(listAdmissionsSchema),
+  admissionController.list,
+);
+router.post(
+  "/",
+  MANAGE,
+  validateRequest(admitSchema),
+  admissionController.admit,
+);
 
-router.get("/:id", VIEW, validateRequest(admissionIdParamSchema), admissionController.getById);
+router.get(
+  "/:id",
+  VIEW,
+  validateRequest(admissionIdParamSchema),
+  admissionController.getById,
+);
 
-router.post("/:id/transfer", MANAGE, validateRequest(transferSchema), admissionController.transfer);
+router.post(
+  "/:id/transfer",
+  MANAGE,
+  validateRequest(transferSchema),
+  admissionController.transfer,
+);
 // Discharge has its own permission (spec 6.2/6.3), so revoking `discharge.manage` takes effect.
 router.post(
   "/:id/discharge",
@@ -57,7 +81,10 @@ router.post(
 // Nurse assignment is a charge nurse's job, so the nursing permission also allows it.
 router.post(
   "/:id/nurse",
-  requirePermission(PERMISSIONS.NURSING_PATIENTS_VIEW, PERMISSIONS.ADMISSION_MANAGE),
+  requirePermission(
+    PERMISSIONS.NURSING_PATIENTS_VIEW,
+    PERMISSIONS.ADMISSION_MANAGE,
+  ),
   validateRequest(assignNurseSchema),
   admissionController.assignNurse,
 );
@@ -65,7 +92,10 @@ router.post(
 // NEWS2 Scale 2 is a prescribing decision: misuse hides deterioration (see news2.js).
 router.post(
   "/:id/news2-scale",
-  requirePermission(PERMISSIONS.PRESCRIPTION_CREATE, PERMISSIONS.ADMISSION_MANAGE),
+  requirePermission(
+    PERMISSIONS.PRESCRIPTION_CREATE,
+    PERMISSIONS.ADMISSION_MANAGE,
+  ),
   validateRequest(news2ScaleSchema),
   admissionController.setNews2Scale,
 );

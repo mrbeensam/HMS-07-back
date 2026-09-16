@@ -1,5 +1,10 @@
 import { inventoryService, allowedLocations } from "./inventory.service.js";
-import { toItemDto, toBatchDto, toMovementDto, toSupplierDto } from "./inventory.dto.js";
+import {
+  toItemDto,
+  toBatchDto,
+  toMovementDto,
+  toSupplierDto,
+} from "./inventory.dto.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { sendSuccess } from "../../utils/response.js";
@@ -41,9 +46,13 @@ const inventoryController = {
   }),
 
   createItem: asyncHandler(async (req, res) => {
-    const item = await inventoryService.createItem(req.user.hospitalId, req.validated.body, {
-      canPrice: canPrice(req.user),
-    });
+    const item = await inventoryService.createItem(
+      req.user.hospitalId,
+      req.validated.body,
+      {
+        canPrice: canPrice(req.user),
+      },
+    );
     auditService.record(req, {
       action: AUDIT.INVENTORY_ITEM_CREATE,
       entityType: "InventoryItem",
@@ -54,7 +63,10 @@ const inventoryController = {
   }),
 
   updateItem: asyncHandler(async (req, res) => {
-    const before = await inventoryService.getItem(req.user.hospitalId, req.validated.params.id);
+    const before = await inventoryService.getItem(
+      req.user.hospitalId,
+      req.validated.params.id,
+    );
     const item = await inventoryService.updateItem(
       req.user.hospitalId,
       req.validated.params.id,
@@ -62,9 +74,13 @@ const inventoryController = {
       { canPrice: canPrice(req.user) },
     );
 
-    const priceChanged = "unitPrice" in req.validated.body && before.item.unitPrice !== item.unitPrice;
+    const priceChanged =
+      "unitPrice" in req.validated.body &&
+      before.item.unitPrice !== item.unitPrice;
     auditService.record(req, {
-      action: priceChanged ? AUDIT.INVENTORY_PRICE_CHANGE : AUDIT.INVENTORY_ITEM_UPDATE,
+      action: priceChanged
+        ? AUDIT.INVENTORY_PRICE_CHANGE
+        : AUDIT.INVENTORY_ITEM_UPDATE,
       entityType: "InventoryItem",
       entityId: item._id,
       description: priceChanged
@@ -76,12 +92,18 @@ const inventoryController = {
 
   // ---- Suppliers ------------------------------------------------------------
   listSuppliers: asyncHandler(async (req, res) => {
-    const suppliers = await inventoryService.listSuppliers(req.user.hospitalId, req.validated.query);
+    const suppliers = await inventoryService.listSuppliers(
+      req.user.hospitalId,
+      req.validated.query,
+    );
     sendSuccess(res, { data: suppliers.map(toSupplierDto) });
   }),
 
   createSupplier: asyncHandler(async (req, res) => {
-    const supplier = await inventoryService.createSupplier(req.user.hospitalId, req.validated.body);
+    const supplier = await inventoryService.createSupplier(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.INVENTORY_SUPPLIER_CREATE,
       entityType: "Supplier",
@@ -93,7 +115,11 @@ const inventoryController = {
 
   // ---- Movements ------------------------------------------------------------
   receive: asyncHandler(async (req, res) => {
-    const result = await inventoryService.receive(req.user, req.validated.body, allowedLocations(req.user));
+    const result = await inventoryService.receive(
+      req.user,
+      req.validated.body,
+      allowedLocations(req.user),
+    );
     const { invoiceNumber, location } = req.validated.body;
     auditService.record(req, {
       action: AUDIT.INVENTORY_RECEIPT,
@@ -112,7 +138,11 @@ const inventoryController = {
   }),
 
   issue: asyncHandler(async (req, res) => {
-    const result = await inventoryService.issue(req.user, req.validated.body, allowedLocations(req.user));
+    const result = await inventoryService.issue(
+      req.user,
+      req.validated.body,
+      allowedLocations(req.user),
+    );
     const toPharmacy = req.validated.body.destination.type === "pharmacy";
     auditService.record(req, {
       action: toPharmacy ? AUDIT.INVENTORY_TRANSFER : AUDIT.INVENTORY_ISSUE,
@@ -122,12 +152,19 @@ const inventoryController = {
     });
     sendSuccess(res, {
       statusCode: 201,
-      data: { reference: result.reference, movements: result.movements.map(toMovementDto) },
+      data: {
+        reference: result.reference,
+        movements: result.movements.map(toMovementDto),
+      },
     });
   }),
 
   dispose: asyncHandler(async (req, res) => {
-    const result = await inventoryService.dispose(req.user, req.validated.body, allowedLocations(req.user));
+    const result = await inventoryService.dispose(
+      req.user,
+      req.validated.body,
+      allowedLocations(req.user),
+    );
     auditService.record(req, {
       action: AUDIT.INVENTORY_DISPOSAL,
       entityType: "StockMovement",
@@ -135,12 +172,20 @@ const inventoryController = {
       description: `${result.reference}: removed ${-result.movement.quantityChange} ${result.movement.itemName} (batch ${result.movement.batchNumber})`,
       reason: result.movement.reason,
     });
-    sendSuccess(res, { statusCode: 201, data: { reference: result.reference, movement: toMovementDto(result.movement) } });
+    sendSuccess(res, {
+      statusCode: 201,
+      data: {
+        reference: result.reference,
+        movement: toMovementDto(result.movement),
+      },
+    });
   }),
 
   // ---- IN-03 / IN-04 --------------------------------------------------------
   lowStock: asyncHandler(async (req, res) => {
-    const { low, expiring, expired, today } = await inventoryService.lowStock(req.user.hospitalId);
+    const { low, expiring, expired, today } = await inventoryService.lowStock(
+      req.user.hospitalId,
+    );
     sendSuccess(res, {
       data: {
         today,
@@ -152,10 +197,18 @@ const inventoryController = {
   }),
 
   movements: asyncHandler(async (req, res) => {
-    const result = await inventoryService.movements({ hospitalId: req.user.hospitalId, ...req.validated.query });
+    const result = await inventoryService.movements({
+      hospitalId: req.user.hospitalId,
+      ...req.validated.query,
+    });
     sendSuccess(res, {
       data: result.items.map(toMovementDto),
-      meta: { total: result.total, totalCapped: result.totalCapped, page: result.page, totalPages: result.totalPages },
+      meta: {
+        total: result.total,
+        totalCapped: result.totalCapped,
+        page: result.page,
+        totalPages: result.totalPages,
+      },
     });
   }),
 };

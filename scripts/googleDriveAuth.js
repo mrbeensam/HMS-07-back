@@ -21,29 +21,40 @@ const PORT = 53682;
 const REDIRECT_URI = `http://127.0.0.1:${PORT}/callback`;
 
 if (!CLIENT_ID || !CLIENT_SECRET) {
-  console.error("Set GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET first. See the comment at the top of this file.");
+  console.error(
+    "Set GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET first. See the comment at the top of this file.",
+  );
   process.exit(1);
 }
 
-const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-  client_id: CLIENT_ID,
-  redirect_uri: REDIRECT_URI,
-  response_type: "code",
-  scope: "https://www.googleapis.com/auth/drive.file",
-  access_type: "offline",
-  prompt: "consent",
-})}`;
+const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams(
+  {
+    client_id: CLIENT_ID,
+    redirect_uri: REDIRECT_URI,
+    response_type: "code",
+    scope: "https://www.googleapis.com/auth/drive.file",
+    access_type: "offline",
+    prompt: "consent",
+  },
+)}`;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, REDIRECT_URI);
   if (url.pathname !== "/callback") return res.end();
   const code = url.searchParams.get("code");
-  if (!code) return res.end("No code in the callback. Close this tab and try again.");
+  if (!code)
+    return res.end("No code in the callback. Close this tab and try again.");
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ code, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, redirect_uri: REDIRECT_URI, grant_type: "authorization_code" }),
+      body: new URLSearchParams({
+        code,
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET,
+        redirect_uri: REDIRECT_URI,
+        grant_type: "authorization_code",
+      }),
     });
     const tokens = await tokenRes.json();
     if (!tokens.refresh_token) throw new Error(JSON.stringify(tokens));
@@ -62,5 +73,7 @@ const server = http.createServer(async (req, res) => {
 
 // IPv4 loopback explicitly: a bare listen can bind IPv6-only on Windows.
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`\nOpen this URL and sign in as the backup account:\n\n${authUrl}\n`);
+  console.log(
+    `\nOpen this URL and sign in as the backup account:\n\n${authUrl}\n`,
+  );
 });

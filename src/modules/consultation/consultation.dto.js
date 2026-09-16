@@ -21,7 +21,11 @@ export function toConsultationDto(c) {
     patient: populated ? toPatientBannerDto(patient) : { id: String(patient) },
     doctor: doctorSummary(c.doctorId) ?? { id: String(c.doctorId) },
     department: c.departmentId?.name
-      ? { id: String(c.departmentId._id), name: c.departmentId.name, code: c.departmentId.code }
+      ? {
+          id: String(c.departmentId._id),
+          name: c.departmentId.name,
+          code: c.departmentId.code,
+        }
       : null,
     appointmentId: c.appointmentId ? String(c.appointmentId) : null,
     admissionId: c.admissionId ? String(c.admissionId) : null,

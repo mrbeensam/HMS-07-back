@@ -89,7 +89,14 @@ export const addNoteSchema = z.object({
   body: z.object({
     admissionId: objectIdSchema,
     category: z
-      .enum(["general", "assessment", "intervention", "incident", "family", "escalation"])
+      .enum([
+        "general",
+        "assessment",
+        "intervention",
+        "incident",
+        "family",
+        "escalation",
+      ])
       .optional(),
     note: z.string().trim().min(3, "Write the note").max(5000),
     correctsNoteId: objectIdSchema.optional(),
@@ -123,7 +130,13 @@ export const administerSchema = z.object({
     admissionId: objectIdSchema,
     prescriptionId: objectIdSchema,
     prescriptionItemId: objectIdSchema,
-    status: z.enum(["given", "omitted", "refused", "withheld", "self_administered"]),
+    status: z.enum([
+      "given",
+      "omitted",
+      "refused",
+      "withheld",
+      "self_administered",
+    ]),
     /** Required by the service for anything other than `given`. */
     reason: z.string().trim().max(500).optional(),
     /** The scheduled slot. Sent as the ward's calendar date plus wall time. */
@@ -143,9 +156,15 @@ export const handoverSchema = z.object({
     fromShift: z.enum(["morning", "evening", "night"]),
     toShift: z.enum(["morning", "evening", "night"]),
     /** Each SBAR part is required separately so none (especially the recommendation) is skipped. */
-    situation: z.string().trim().min(5, "Situation: why is this patient here right now?"),
+    situation: z
+      .string()
+      .trim()
+      .min(5, "Situation: why is this patient here right now?"),
     background: z.string().trim().min(5, "Background: what led to this?"),
-    assessment: z.string().trim().min(5, "Assessment: what do you think is going on?"),
+    assessment: z
+      .string()
+      .trim()
+      .min(5, "Assessment: what do you think is going on?"),
     recommendation: z
       .string()
       .trim()

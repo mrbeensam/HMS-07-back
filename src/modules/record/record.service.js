@@ -8,7 +8,6 @@ import { AppError } from "../../utils/AppError.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-
 /**
  * The electronic medical record (MR-01 to MR-04).
  * Each role's view is assembled server-side; fields a role may not see are never sent.
@@ -54,7 +53,8 @@ const SCOPES = Object.freeze({
 export function scopeFor(user) {
   if (userHasPermission(user, PERMISSIONS.CONSULTATION_MANAGE)) return "full";
   if (userHasPermission(user, PERMISSIONS.VITALS_RECORD)) return "nursing";
-  if (userHasPermission(user, PERMISSIONS.LAB_RESULTS_MANAGE)) return "laboratory";
+  if (userHasPermission(user, PERMISSIONS.LAB_RESULTS_MANAGE))
+    return "laboratory";
   if (userHasPermission(user, PERMISSIONS.PHARMACY_DISPENSE)) return "pharmacy";
   if (userHasPermission(user, PERMISSIONS.RECORD_VIEW)) return "full";
   return null;
@@ -170,7 +170,10 @@ function projectLabResult(o) {
       isAbnormal: r.isAbnormal,
       rangeText: r.rangeText,
       rangeNote: r.rangeNote,
-      delta: r.delta?.previousValue !== null && r.delta?.previousValue !== undefined ? r.delta : null,
+      delta:
+        r.delta?.previousValue !== null && r.delta?.previousValue !== undefined
+          ? r.delta
+          : null,
     })),
   };
 }
@@ -197,7 +200,8 @@ function projectPrescription(p) {
     doctor: p.doctorId?.firstName
       ? {
           id: String(p.doctorId._id),
-          fullName: `${p.doctorId.firstName} ${p.doctorId.lastName || ""}`.trim(),
+          fullName:
+            `${p.doctorId.firstName} ${p.doctorId.lastName || ""}`.trim(),
         }
       : { id: String(p.doctorId ?? ""), fullName: "" },
     notes: p.notes || "",
@@ -231,7 +235,10 @@ const RECORD_LIMITS = Object.freeze({
   pendingLabOrders: 50,
 });
 
-const capped = (list, limit) => ({ rows: list.slice(0, limit), more: list.length > limit });
+const capped = (list, limit) => ({
+  rows: list.slice(0, limit),
+  more: list.length > limit,
+});
 
 class RecordService {
   /** MR-01: assemble the record for the user's scope. */
@@ -257,7 +264,13 @@ class RecordService {
     // A restricted record opens to the treating team, or under break-the-glass.
     const access = await breakGlassService.checkRecordAccess(user, patient);
 
-    const [consultationsRead, prescriptionsRead, visitsRead, labReportedRead, labPendingRead] = await Promise.all([
+    const [
+      consultationsRead,
+      prescriptionsRead,
+      visitsRead,
+      labReportedRead,
+      labPendingRead,
+    ] = await Promise.all([
       scope.consultations === "none"
         ? []
         : ConsultationModel.find({
@@ -291,7 +304,12 @@ class RecordService {
         : [],
 
       scope.labResults
-        ? LabOrderModel.find({ hospitalId, patientId, status: "reported", isDeleted: false })
+        ? LabOrderModel.find({
+            hospitalId,
+            patientId,
+            status: "reported",
+            isDeleted: false,
+          })
             // The record shows results, not the entry form's frozen definition.
             .select("-parameters -stageHistory")
             .sort({ reportedAt: -1 })
@@ -304,21 +322,39 @@ class RecordService {
         ? LabOrderModel.find({
             hospitalId,
             patientId,
-            status: { $in: ["requested", "sample_collected", "in_progress", "completed"] },
+            status: {
+              $in: [
+                "requested",
+                "sample_collected",
+                "in_progress",
+                "completed",
+              ],
+            },
             isDeleted: false,
           })
-            .select("orderNumber testName urgency status requestedAt doctorName")
+            .select(
+              "orderNumber testName urgency status requestedAt doctorName",
+            )
             .sort({ requestedAt: -1 })
             .limit(RECORD_LIMITS.pendingLabOrders + 1)
             .lean()
         : [],
     ]);
 
-    const consultationsCapped = capped(consultationsRead, RECORD_LIMITS.consultations);
-    const prescriptionsCapped = capped(prescriptionsRead, RECORD_LIMITS.prescriptions);
+    const consultationsCapped = capped(
+      consultationsRead,
+      RECORD_LIMITS.consultations,
+    );
+    const prescriptionsCapped = capped(
+      prescriptionsRead,
+      RECORD_LIMITS.prescriptions,
+    );
     const visitsCapped = capped(visitsRead, RECORD_LIMITS.visits);
     const labReportedCapped = capped(labReportedRead, RECORD_LIMITS.labResults);
-    const labPendingCapped = capped(labPendingRead, RECORD_LIMITS.pendingLabOrders);
+    const labPendingCapped = capped(
+      labPendingRead,
+      RECORD_LIMITS.pendingLabOrders,
+    );
     const consultations = consultationsCapped.rows;
     const prescriptions = prescriptionsCapped.rows;
     const visits = visitsCapped.rows;
@@ -336,7 +372,9 @@ class RecordService {
       },
       access,
       patient,
-      consultations: consultations.map((c) => projectConsultation(c, scope.consultations)),
+      consultations: consultations.map((c) =>
+        projectConsultation(c, scope.consultations),
+      ),
       prescriptions: prescriptions.map(projectPrescription),
       visits: visits.map((v) => ({
         id: String(v._id),
@@ -354,8 +392,12 @@ class RecordService {
       labResults: labReported.map(projectLabResult),
       pendingLabOrders: labPending.map(projectPendingLab),
       // Derived from consultations so it cannot drift from the notes.
-      diagnosisHistory: scope.conditions ? this.#diagnosisHistory(consultations) : [],
-      chronicConditions: scope.conditions ? patient.chronicConditions || [] : [],
+      diagnosisHistory: scope.conditions
+        ? this.#diagnosisHistory(consultations)
+        : [],
+      chronicConditions: scope.conditions
+        ? patient.chronicConditions || []
+        : [],
       // Allergies are sent to every scope.
       allergies: patient.allergies || [],
       allergiesRecorded: Boolean(patient.allergiesRecorded),
@@ -380,7 +422,8 @@ class RecordService {
         } else {
           const entry = seen.get(key);
           entry.occurrences += 1;
-          if (c.createdAt < entry.firstRecorded) entry.firstRecorded = c.createdAt;
+          if (c.createdAt < entry.firstRecorded)
+            entry.firstRecorded = c.createdAt;
         }
       }
     }
@@ -403,39 +446,47 @@ class RecordService {
 
     const access = await breakGlassService.checkRecordAccess(user, patient);
 
-    const [recentConsultations, recentPrescriptions, recentLab, pendingLab] = await Promise.all([
-      ConsultationModel.find({
-        hospitalId,
-        patientId,
-        isDeleted: false,
-        signedAt: { $ne: null },
-      })
-        .populate("doctorId", "firstName lastName designation")
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .lean(),
+    const [recentConsultations, recentPrescriptions, recentLab, pendingLab] =
+      await Promise.all([
+        ConsultationModel.find({
+          hospitalId,
+          patientId,
+          isDeleted: false,
+          signedAt: { $ne: null },
+        })
+          .populate("doctorId", "firstName lastName designation")
+          .sort({ createdAt: -1 })
+          .limit(5)
+          .lean(),
 
-      PrescriptionModel.find({ hospitalId, patientId, isDeleted: false })
-        .populate("doctorId", "firstName lastName")
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .lean(),
+        PrescriptionModel.find({ hospitalId, patientId, isDeleted: false })
+          .populate("doctorId", "firstName lastName")
+          .sort({ createdAt: -1 })
+          .limit(5)
+          .lean(),
 
-      LabOrderModel.find({ hospitalId, patientId, status: "reported", isDeleted: false })
-        .sort({ reportedAt: -1 })
-        .limit(10)
-        .lean(),
+        LabOrderModel.find({
+          hospitalId,
+          patientId,
+          status: "reported",
+          isDeleted: false,
+        })
+          .sort({ reportedAt: -1 })
+          .limit(10)
+          .lean(),
 
-      LabOrderModel.find({
-        hospitalId,
-        patientId,
-        status: { $in: ["requested", "sample_collected", "in_progress", "completed"] },
-        isDeleted: false,
-      })
-        .sort({ requestedAt: -1 })
-        .limit(20)
-        .lean(),
-    ]);
+        LabOrderModel.find({
+          hospitalId,
+          patientId,
+          status: {
+            $in: ["requested", "sample_collected", "in_progress", "completed"],
+          },
+          isDeleted: false,
+        })
+          .sort({ requestedAt: -1 })
+          .limit(20)
+          .lean(),
+      ]);
 
     return {
       access,
@@ -446,7 +497,9 @@ class RecordService {
       allergies: patient.allergies || [],
       allergiesRecorded: Boolean(patient.allergiesRecorded),
       chronicConditions: patient.chronicConditions || [],
-      recentConsultations: recentConsultations.map((c) => projectConsultation(c, "full")),
+      recentConsultations: recentConsultations.map((c) =>
+        projectConsultation(c, "full"),
+      ),
       recentPrescriptions: recentPrescriptions.map(projectPrescription),
       diagnosisHistory: this.#diagnosisHistory(recentConsultations),
     };

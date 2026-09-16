@@ -44,7 +44,19 @@ const MedicineSchema = new mongoose.Schema(
     strength: { type: String, default: "" },
     route: {
       type: String,
-      enum: ["oral", "iv", "im", "sc", "topical", "inhaled", "rectal", "ophthalmic", "otic", "nasal", "other"],
+      enum: [
+        "oral",
+        "iv",
+        "im",
+        "sc",
+        "topical",
+        "inhaled",
+        "rectal",
+        "ophthalmic",
+        "otic",
+        "nasal",
+        "other",
+      ],
       default: "oral",
     },
 

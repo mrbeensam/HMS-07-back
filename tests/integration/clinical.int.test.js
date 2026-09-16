@@ -2,7 +2,6 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-
 /**
  * Phase 3 gate: Flow 1 steps 5-9. Signed consultations are immutable (OP-06, MR-05),
  * each role gets a different record (MR-02..04), and allergies are checked at prescribing.
@@ -29,7 +28,14 @@ async function provision({ employeeId, firstName, email, role, departmentId }) {
   const created = ok(
     await h.api("POST", "/api/v1/users", {
       token: admin.accessToken,
-      body: { employeeId, firstName, lastName: "Test", email, role, departmentId },
+      body: {
+        employeeId,
+        firstName,
+        lastName: "Test",
+        email,
+        role,
+        departmentId,
+      },
     }),
     201,
   );
@@ -52,9 +58,12 @@ async function provision({ employeeId, firstName, email, role, departmentId }) {
 before(async () => {
   h = await startHarness();
 
-  const { HospitalModel } = await import("../../src/modules/hospital/hospital.model.js");
-  const { UserModel, hashPassword } = await import("../../src/modules/user/user.model.js");
-  const { defaultPermissionsFor, ROLES } = await import("../../src/config/roles.js");
+  const { HospitalModel } =
+    await import("../../src/modules/hospital/hospital.model.js");
+  const { UserModel, hashPassword } =
+    await import("../../src/modules/user/user.model.js");
+  const { defaultPermissionsFor, ROLES } =
+    await import("../../src/config/roles.js");
 
   const hospital = await HospitalModel.create({
     name: "City General Hospital",
@@ -77,7 +86,9 @@ before(async () => {
     mustChangePassword: false,
   });
 
-  admin = ok(await login("admin@cgh.test", "AdminPassword123", "admin-device-1")).data;
+  admin = ok(
+    await login("admin@cgh.test", "AdminPassword123", "admin-device-1"),
+  ).data;
 
   const dept = ok(
     await h.api("POST", "/api/v1/departments", {
@@ -184,7 +195,6 @@ after(async () => {
   await h?.stop();
 });
 
-
 // ---- OP-01 — the history in front of the doctor before they start ----
 test("OP-01: the clinical context loads without a separate lookup", async () => {
   const body = ok(
@@ -198,7 +208,6 @@ test("OP-01: the clinical context loads without a separate lookup", async () => 
   assert.ok(Array.isArray(body.data.recentConsultations));
   assert.ok(Array.isArray(body.data.diagnosisHistory));
 });
-
 
 // ---- Flow 1 steps 5-6 — the consultation ----
 let consultationId;
@@ -226,15 +235,29 @@ test("OP-02/OP-03: symptoms, examination, vitals and a diagnosis are recorded", 
         chiefComplaint: "Fever and sore throat for three days",
         historyOfPresentIllness: "Gradual onset, no cough, no travel history",
         examination: "Temp 38.9, pharynx inflamed, no neck stiffness",
-        vitals: { temperatureC: 38.9, pulse: 96, systolic: 122, diastolic: 78, spo2: 98 },
+        vitals: {
+          temperatureC: 38.9,
+          pulse: 96,
+          systolic: 122,
+          diastolic: 78,
+          spo2: 98,
+        },
         diagnoses: [
-          { description: "Acute pharyngitis", code: "J02.9", type: "provisional", isPrimary: true },
+          {
+            description: "Acute pharyngitis",
+            code: "J02.9",
+            type: "provisional",
+            isPrimary: true,
+          },
         ],
         treatmentPlan: "Symptomatic treatment, antibiotics if no improvement",
       },
     }),
   );
-  assert.equal(body.data.chiefComplaint, "Fever and sore throat for three days");
+  assert.equal(
+    body.data.chiefComplaint,
+    "Fever and sore throat for three days",
+  );
   assert.equal(body.data.diagnoses[0].code, "J02.9");
   assert.equal(body.data.vitals.temperatureC, 38.9);
   assert.equal(body.data.isSigned, false);
@@ -266,7 +289,6 @@ test("section 6.2: a doctor cannot edit another doctor's consultation", async ()
   assert.equal(res.body.error.code, "NOT_YOUR_CONSULTATION");
 });
 
-
 // ---- THE INTERCEPTION — the headline of this phase ----
 test("THE CASE: prescribing amoxicillin to a penicillin-allergic patient is refused", async () => {
   // The check the prescribing screen runs live, before anything is written.
@@ -291,7 +313,14 @@ test("THE CASE: prescribing amoxicillin to a penicillin-allergic patient is refu
     body: {
       patientId,
       consultationId,
-      lines: [{ medicineId: amoxicillinId, dose: "1 cap", frequency: "TDS", durationDays: 5 }],
+      lines: [
+        {
+          medicineId: amoxicillinId,
+          dose: "1 cap",
+          frequency: "TDS",
+          durationDays: 5,
+        },
+      ],
     },
   });
   assert.equal(res.status, 409);
@@ -352,9 +381,13 @@ test("a real override reason is accepted, and recorded against the line", async 
 test("an override gets its own audit action, findable without reading every prescription", async () => {
   const entries = await eventually(async () => {
     const audit = ok(
-      await h.api("GET", "/api/v1/audit?action=prescription.allergy.override&limit=10", {
-        token: admin.accessToken,
-      }),
+      await h.api(
+        "GET",
+        "/api/v1/audit?action=prescription.allergy.override&limit=10",
+        {
+          token: admin.accessToken,
+        },
+      ),
     );
     return audit.data.length ? audit.data : null;
   });
@@ -382,7 +415,12 @@ test("duplicate therapy across two prescriptions is caught", async () => {
       body: {
         patientId,
         lines: [
-          { medicineId: paracetamolId, dose: "1 tab", frequency: "1-0-1", durationDays: 5 },
+          {
+            medicineId: paracetamolId,
+            dose: "1 tab",
+            frequency: "1-0-1",
+            durationDays: 5,
+          },
         ],
       },
     }),
@@ -395,10 +433,16 @@ test("duplicate therapy across two prescriptions is caught", async () => {
       body: { patientId, lines: [{ id: "1", medicineId: paracetamolId }] },
     }),
   );
-  const dup = check.data.lines[0].alerts.find((a) => a.type === "duplicate-therapy");
+  const dup = check.data.lines[0].alerts.find(
+    (a) => a.type === "duplicate-therapy",
+  );
   assert.ok(dup, "the patient is already on this and it was not flagged");
   assert.equal(dup.tier, "urgent");
-  assert.equal(check.data.blocked, false, "a duplicate warns, it does not block");
+  assert.equal(
+    check.data.blocked,
+    false,
+    "a duplicate warns, it does not block",
+  );
 });
 
 test("the quantity to dispense is computed from the frequency and duration", async () => {
@@ -408,7 +452,12 @@ test("the quantity to dispense is computed from the frequency and duration", asy
       body: {
         patientId,
         lines: [
-          { medicineId: pantoprazoleId, dose: "1 tab", frequency: "1-0-1", durationDays: 7 },
+          {
+            medicineId: pantoprazoleId,
+            dose: "1 tab",
+            frequency: "1-0-1",
+            durationDays: 7,
+          },
         ],
       },
     }),
@@ -436,12 +485,21 @@ test("prescribing for a patient nobody has asked raises the gap alert", async ()
   const check = ok(
     await h.api("POST", "/api/v1/prescriptions/check", {
       token: doctor.accessToken,
-      body: { patientId: fresh.data.id, lines: [{ id: "1", medicineId: amoxicillinId }] },
+      body: {
+        patientId: fresh.data.id,
+        lines: [{ id: "1", medicineId: amoxicillinId }],
+      },
     }),
   );
-  assert.ok(check.data.allergyStatusAlert, "no gap alert for an unrecorded patient");
+  assert.ok(
+    check.data.allergyStatusAlert,
+    "no gap alert for an unrecorded patient",
+  );
   assert.equal(check.data.allergyStatusAlert.tier, "urgent");
-  assert.match(check.data.allergyStatusAlert.message, /not the same as them having none/);
+  assert.match(
+    check.data.allergyStatusAlert.message,
+    /not the same as them having none/,
+  );
   // The drug itself is clean — the gap is about the absence of information.
   assert.deepEqual(check.data.lines[0].alerts, []);
 });
@@ -465,13 +523,19 @@ test("a prescription cannot be attached to a different patient's consultation", 
     body: {
       patientId: other.data.id,
       consultationId,
-      lines: [{ medicineId: pantoprazoleId, dose: "1 tab", frequency: "OD", durationDays: 5 }],
+      lines: [
+        {
+          medicineId: pantoprazoleId,
+          dose: "1 tab",
+          frequency: "OD",
+          durationDays: 5,
+        },
+      ],
     },
   });
   assert.equal(res.status, 409);
   assert.equal(res.body.error.code, "PATIENT_MISMATCH");
 });
-
 
 // ---- OP-06 / MR-05 — immutability ----
 test("OP-06: signing locks the consultation", async () => {
@@ -499,7 +563,10 @@ test("OP-06: a signed consultation cannot be edited", async () => {
       token: doctor.accessToken,
     }),
   );
-  assert.equal(after.data.chiefComplaint, "Fever and sore throat for three days");
+  assert.equal(
+    after.data.chiefComplaint,
+    "Fever and sore throat for three days",
+  );
 });
 
 test("OP-06: a correction is recorded as a new note beside the original", async () => {
@@ -516,14 +583,21 @@ test("OP-06: a correction is recorded as a new note beside the original", async 
   assert.equal(body.data.addenda[0].authorName, "Rajesh Test");
   assert.equal(body.data.addenda[0].reason, "additional_finding");
   // The original is still exactly as it was signed.
-  assert.equal(body.data.chiefComplaint, "Fever and sore throat for three days");
+  assert.equal(
+    body.data.chiefComplaint,
+    "Fever and sore throat for three days",
+  );
 });
 
 test("an addendum must actually say something", async () => {
-  const res = await h.api("POST", `/api/v1/consultations/${consultationId}/addendum`, {
-    token: doctor.accessToken,
-    body: { text: "typo" },
-  });
+  const res = await h.api(
+    "POST",
+    `/api/v1/consultations/${consultationId}/addendum`,
+    {
+      token: doctor.accessToken,
+      body: { text: "typo" },
+    },
+  );
   assert.equal(res.status, 400);
 });
 
@@ -545,12 +619,10 @@ test("a colleague can add an addendum — errors are spotted by other people", a
 });
 
 test("MR-05: the model itself refuses to delete or rewrite clinical history", async () => {
-  const { ConsultationModel } = await import(
-    "../../src/modules/consultation/consultation.model.js"
-  );
-  const { PrescriptionModel } = await import(
-    "../../src/modules/prescription/prescription.model.js"
-  );
+  const { ConsultationModel } =
+    await import("../../src/modules/consultation/consultation.model.js");
+  const { PrescriptionModel } =
+    await import("../../src/modules/prescription/prescription.model.js");
 
   await assert.rejects(
     () => ConsultationModel.deleteOne({ _id: consultationId }),
@@ -575,43 +647,58 @@ test("a consultation with nothing in it cannot be signed", async () => {
     }),
     201,
   );
-  const res = await h.api("POST", `/api/v1/consultations/${empty.data.id}/sign`, {
-    token: doctor.accessToken,
-  });
+  const res = await h.api(
+    "POST",
+    `/api/v1/consultations/${empty.data.id}/sign`,
+    {
+      token: doctor.accessToken,
+    },
+  );
   assert.equal(res.status, 400);
   assert.equal(res.body.error.code, "CONSULTATION_EMPTY");
 });
 
 test("a doctor can see their own unfinished notes", async () => {
   const body = ok(
-    await h.api("GET", "/api/v1/consultations/my-drafts", { token: doctor.accessToken }),
+    await h.api("GET", "/api/v1/consultations/my-drafts", {
+      token: doctor.accessToken,
+    }),
   );
   assert.ok(body.data.length >= 1);
   assert.ok(body.data.every((d) => d.patientId));
 });
 
-
 // ---- MR-02 / MR-03 / MR-04 — each role receives a DIFFERENT record ----
 test("MR-01: the doctor's record holds everything", async () => {
   const body = ok(
-    await h.api("GET", `/api/v1/records/${patientId}`, { token: doctor.accessToken }),
+    await h.api("GET", `/api/v1/records/${patientId}`, {
+      token: doctor.accessToken,
+    }),
   );
   assert.equal(body.data.scope, "full");
   assert.ok(body.data.consultations.length >= 1);
   assert.ok(body.data.prescriptions.length >= 1);
-  assert.ok(body.data.consultations[0].examination, "the examination narrative is present");
+  assert.ok(
+    body.data.consultations[0].examination,
+    "the examination narrative is present",
+  );
   assert.ok(body.data.diagnosisHistory.length >= 1);
 });
 
 test("MR-02: the nurse sees care-relevant content, not the examination narrative", async () => {
   const body = ok(
-    await h.api("GET", `/api/v1/records/${patientId}`, { token: nurse.accessToken }),
+    await h.api("GET", `/api/v1/records/${patientId}`, {
+      token: nurse.accessToken,
+    }),
   );
   assert.equal(body.data.scope, "nursing");
 
   const c = body.data.consultations[0];
   // NU-04: the doctor's instructions are what a nurse needs.
-  assert.ok(c.treatmentPlan !== undefined, "the plan is the instruction they act on");
+  assert.ok(
+    c.treatmentPlan !== undefined,
+    "the plan is the instruction they act on",
+  );
   assert.ok(c.diagnoses.length >= 1);
   // Not withheld in the UI — absent from the payload.
   assert.equal(c.examination, undefined);
@@ -624,11 +711,16 @@ test("MR-02: the nurse sees care-relevant content, not the examination narrative
 
 test("MR-04: the pharmacist sees allergies and prescriptions, NOT diagnoses", async () => {
   const body = ok(
-    await h.api("GET", `/api/v1/records/${patientId}`, { token: pharmacist.accessToken }),
+    await h.api("GET", `/api/v1/records/${patientId}`, {
+      token: pharmacist.accessToken,
+    }),
   );
   assert.equal(body.data.scope, "pharmacy");
 
-  assert.ok(body.data.prescriptions.length >= 1, "prescriptions are what they dispense");
+  assert.ok(
+    body.data.prescriptions.length >= 1,
+    "prescriptions are what they dispense",
+  );
   assert.equal(body.data.allergies[0].substance, "Penicillin");
   // Section 6.5: pharmacy CANNOT see diagnosis detail.
   assert.deepEqual(body.data.consultations, []);
@@ -637,7 +729,9 @@ test("MR-04: the pharmacist sees allergies and prescriptions, NOT diagnoses", as
 
 test("the pharmacist sees the alert the prescriber overrode, and their reason", async () => {
   const body = ok(
-    await h.api("GET", `/api/v1/records/${patientId}`, { token: pharmacist.accessToken }),
+    await h.api("GET", `/api/v1/records/${patientId}`, {
+      token: pharmacist.accessToken,
+    }),
   );
   const overridden = body.data.prescriptions
     .flatMap((p) => p.lines)
@@ -670,7 +764,14 @@ test("a nurse cannot prescribe", async () => {
     token: nurse.accessToken,
     body: {
       patientId,
-      lines: [{ medicineId: pantoprazoleId, dose: "1 tab", frequency: "OD", durationDays: 5 }],
+      lines: [
+        {
+          medicineId: pantoprazoleId,
+          dose: "1 tab",
+          frequency: "OD",
+          durationDays: 5,
+        },
+      ],
     },
   });
   assert.equal(res.status, 403);
@@ -694,7 +795,10 @@ test("every record view is in the audit trail with who and which scope", async (
     return audit.data.length >= 3 ? audit.data : null;
   });
   const names = entries.map((e) => e.user.name);
-  assert.ok(names.includes("Imran Test"), "the pharmacist's view was not logged");
+  assert.ok(
+    names.includes("Imran Test"),
+    "the pharmacist's view was not logged",
+  );
   assert.ok(names.includes("Meera Test"), "the nurse's view was not logged");
 });
 
@@ -715,7 +819,9 @@ test("an unsigned draft never appears in another clinician's record view", async
   );
 
   const record = ok(
-    await h.api("GET", `/api/v1/records/${patientId}`, { token: nurse.accessToken }),
+    await h.api("GET", `/api/v1/records/${patientId}`, {
+      token: nurse.accessToken,
+    }),
   );
   assert.ok(
     !record.data.consultations.some((c) => c.id === draft.data.id),
@@ -728,7 +834,9 @@ test("an unsigned draft never appears in another clinician's record view", async
 
   // Its author still sees it, because it is their unfinished work.
   const drafts = ok(
-    await h.api("GET", "/api/v1/consultations/my-drafts", { token: doctor.accessToken }),
+    await h.api("GET", "/api/v1/consultations/my-drafts", {
+      token: doctor.accessToken,
+    }),
   );
   assert.ok(drafts.data.some((d) => d.id === draft.data.id));
 });

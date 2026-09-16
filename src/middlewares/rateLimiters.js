@@ -1,7 +1,6 @@
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 
-
 /**
  * Targeted rate limits, keyed by account/token/user since a whole hospital shares one IP.
  * `req.ip` relies on TRUST_PROXY_HOPS being exact; too high lets X-Forwarded-For be forged.
@@ -18,8 +17,13 @@ const ip = (req) => ipKeyGenerator(req.ip || "");
 
 /** The identifier being tried (email or employee ID); non-strings key as empty. */
 const emailOf = (req) => {
-  const value = typeof req.body?.identifier === "string" ? req.body.identifier : req.body?.email;
-  return typeof value === "string" ? value.trim().toLowerCase().slice(0, 254) : "";
+  const value =
+    typeof req.body?.identifier === "string"
+      ? req.body.identifier
+      : req.body?.email;
+  return typeof value === "string"
+    ? value.trim().toLowerCase().slice(0, 254)
+    : "";
 };
 
 const common = { standardHeaders: "draft-7", legacyHeaders: false };
@@ -40,7 +44,9 @@ export const credentialFailureLimiter = rateLimit({
   limit: 100,
   skipSuccessfulRequests: true,
   keyGenerator: ip,
-  handler: refused("Too many failed sign-in attempts from this network. Wait and try again."),
+  handler: refused(
+    "Too many failed sign-in attempts from this network. Wait and try again.",
+  ),
 });
 
 /** Reset requests per email, against inbox flooding and fresh codes to guess. */
@@ -49,7 +55,9 @@ export const resetRequestLimiter = rateLimit({
   windowMs: 60 * 60_000,
   limit: 5,
   keyGenerator: (req) => `${ip(req)}|${emailOf(req)}`,
-  handler: refused("Too many reset requests. Check your email, or try again in an hour."),
+  handler: refused(
+    "Too many reset requests. Check your email, or try again in an hour.",
+  ),
 });
 
 /** Refresh keyed on the token's claimed `sub`, decoded unverified only to pick a bucket. */
@@ -93,5 +101,7 @@ export const exportLimiter = rateLimit({
   skip: (req) => !EXPORT_FORMATS.has(req.query?.format),
   skipFailedRequests: true,
   keyGenerator: (req) => `user:${req.user?.id || ip(req)}`,
-  handler: refused("Too many exports. Wait a few minutes before exporting again."),
+  handler: refused(
+    "Too many exports. Wait a few minutes before exporting again.",
+  ),
 });

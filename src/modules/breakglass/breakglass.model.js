@@ -17,13 +17,22 @@ export const BREAK_GLASS_CATEGORIES = Object.freeze({
  */
 const BreakGlassGrantSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     userId: { type: ObjectId, ref: "User", required: true },
     userName: { type: String, default: "" },
     userRole: { type: String, default: "" },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
 
-    category: { type: String, enum: Object.keys(BREAK_GLASS_CATEGORIES), required: true },
+    category: {
+      type: String,
+      enum: Object.keys(BREAK_GLASS_CATEGORIES),
+      required: true,
+    },
     reason: { type: String, required: true },
 
     grantedAt: { type: Date, required: true },
@@ -31,7 +40,12 @@ const BreakGlassGrantSchema = new mongoose.Schema(
     viewCount: { type: Number, default: 0 },
 
     review: {
-      status: { type: String, enum: ["pending", "appropriate", "inappropriate"], default: "pending", index: true },
+      status: {
+        type: String,
+        enum: ["pending", "appropriate", "inappropriate"],
+        default: "pending",
+        index: true,
+      },
       reviewedBy: { type: ObjectId, ref: "User", default: null },
       reviewedByName: { type: String, default: "" },
       reviewedAt: { type: Date, default: null },
@@ -41,12 +55,27 @@ const BreakGlassGrantSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-BreakGlassGrantSchema.index({ hospitalId: 1, userId: 1, patientId: 1, expiresAt: -1 });
-
-BreakGlassGrantSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], function refuse(next) {
-  next(new Error("A break-the-glass grant is part of the audit trail and cannot be deleted."));
+BreakGlassGrantSchema.index({
+  hospitalId: 1,
+  userId: 1,
+  patientId: 1,
+  expiresAt: -1,
 });
 
-const BreakGlassGrantModel = mongoose.model("BreakGlassGrant", BreakGlassGrantSchema);
+BreakGlassGrantSchema.pre(
+  ["deleteOne", "deleteMany", "findOneAndDelete"],
+  function refuse(next) {
+    next(
+      new Error(
+        "A break-the-glass grant is part of the audit trail and cannot be deleted.",
+      ),
+    );
+  },
+);
+
+const BreakGlassGrantModel = mongoose.model(
+  "BreakGlassGrant",
+  BreakGlassGrantSchema,
+);
 
 export { BreakGlassGrantModel };

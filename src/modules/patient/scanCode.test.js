@@ -4,24 +4,55 @@ import assert from "node:assert/strict";
 import { parseScanCode } from "./scanCode.js";
 
 test("a bare identifier is read as typed, whatever it identifies", () => {
-  assert.deepEqual(parseScanCode("CGH-P000001"), { ok: true, kind: "bare", id: "CGH-P000001" });
-  assert.deepEqual(parseScanCode("SMP-000123"), { ok: true, kind: "bare", id: "SMP-000123" });
+  assert.deepEqual(parseScanCode("CGH-P000001"), {
+    ok: true,
+    kind: "bare",
+    id: "CGH-P000001",
+  });
+  assert.deepEqual(parseScanCode("SMP-000123"), {
+    ok: true,
+    kind: "bare",
+    id: "SMP-000123",
+  });
 });
 
 test("the versioned payload says what was scanned", () => {
-  assert.deepEqual(parseScanCode("HMS1|P|CGH-P000001"), { ok: true, kind: "patient", id: "CGH-P000001" });
-  assert.deepEqual(parseScanCode("HMS1|S|SMP-000123"), { ok: true, kind: "specimen", id: "SMP-000123" });
+  assert.deepEqual(parseScanCode("HMS1|P|CGH-P000001"), {
+    ok: true,
+    kind: "patient",
+    id: "CGH-P000001",
+  });
+  assert.deepEqual(parseScanCode("HMS1|S|SMP-000123"), {
+    ok: true,
+    kind: "specimen",
+    id: "SMP-000123",
+  });
 });
 
 /** What a USB scanner actually sends: a trailing Enter, sometimes caps-lock. */
 test("scanner noise is stripped, and case does not matter", () => {
-  assert.deepEqual(parseScanCode("  cgh-p000001\r\n"), { ok: true, kind: "bare", id: "CGH-P000001" });
-  assert.deepEqual(parseScanCode("hms1|p|cgh-p000001\t"), { ok: true, kind: "patient", id: "CGH-P000001" });
-  assert.deepEqual(parseScanCode("HMS1|S|SMP-000123"), { ok: true, kind: "specimen", id: "SMP-000123" });
+  assert.deepEqual(parseScanCode("  cgh-p000001\r\n"), {
+    ok: true,
+    kind: "bare",
+    id: "CGH-P000001",
+  });
+  assert.deepEqual(parseScanCode("hms1|p|cgh-p000001\t"), {
+    ok: true,
+    kind: "patient",
+    id: "CGH-P000001",
+  });
+  assert.deepEqual(parseScanCode("HMS1|S|SMP-000123"), {
+    ok: true,
+    kind: "specimen",
+    id: "SMP-000123",
+  });
 });
 
 test("a later payload version is refused, not half-understood", () => {
-  assert.deepEqual(parseScanCode("HMS2|P|CGH-P000001"), { ok: false, reason: "version" });
+  assert.deepEqual(parseScanCode("HMS2|P|CGH-P000001"), {
+    ok: false,
+    reason: "version",
+  });
 });
 
 test("anything else is malformed rather than searched for", () => {

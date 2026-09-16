@@ -11,7 +11,9 @@ const DEFAULT_SCHEDULE = "0 21 * * *";
  */
 export function startBackupCron() {
   if (!env.BACKUP_ENCRYPTION_KEY) {
-    logger.info("Nightly backup not scheduled: BACKUP_ENCRYPTION_KEY is not set");
+    logger.info(
+      "Nightly backup not scheduled: BACKUP_ENCRYPTION_KEY is not set",
+    );
     return null;
   }
   const run = () => runBackup().catch(() => {}); // runBackup logs and alerts itself

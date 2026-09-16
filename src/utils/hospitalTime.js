@@ -77,8 +77,10 @@ export function toInstant(dateStr, timeStr, timeZone = "UTC") {
     Number(t[2]),
   );
 
-  const firstGuess = naiveUtc - offsetMinutesAt(new Date(naiveUtc), timeZone) * 60000;
-  const corrected = naiveUtc - offsetMinutesAt(new Date(firstGuess), timeZone) * 60000;
+  const firstGuess =
+    naiveUtc - offsetMinutesAt(new Date(naiveUtc), timeZone) * 60000;
+  const corrected =
+    naiveUtc - offsetMinutesAt(new Date(firstGuess), timeZone) * 60000;
   return new Date(corrected);
 }
 
@@ -117,7 +119,9 @@ export function todayIn(timeZone = "UTC", now = new Date()) {
 export function dayOfWeekFor(dateStr) {
   const d = DATE_RE.exec(String(dateStr));
   if (!d) return null;
-  return new Date(Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]))).getUTCDay();
+  return new Date(
+    Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3])),
+  ).getUTCDay();
 }
 
 /** Minutes since midnight for "HH:mm". */

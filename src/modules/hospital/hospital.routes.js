@@ -12,7 +12,11 @@ router.use(authenticate);
 
 // Every signed-in user reads the hospital — its name and logo are on every
 // screen and every printed slip. Only an administrator writes it.
-router.get("/", requirePermission(PERMISSIONS.DASHBOARD_VIEW), hospitalController.get);
+router.get(
+  "/",
+  requirePermission(PERMISSIONS.DASHBOARD_VIEW),
+  hospitalController.get,
+);
 router.patch(
   "/",
   requirePermission(PERMISSIONS.HOSPITAL_CONFIG),

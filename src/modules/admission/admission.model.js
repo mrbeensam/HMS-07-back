@@ -6,7 +6,11 @@ const BedMovementSchema = new mongoose.Schema(
   {
     bedId: { type: mongoose.Schema.Types.ObjectId, ref: "Bed", required: true },
     bedNumber: { type: String, default: "" },
-    wardId: { type: mongoose.Schema.Types.ObjectId, ref: "Ward", default: null },
+    wardId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Ward",
+      default: null,
+    },
     wardName: { type: String, default: "" },
     roomNumber: { type: String, default: "" },
 
@@ -14,7 +18,11 @@ const BedMovementSchema = new mongoose.Schema(
     to: { type: Date, default: null },
 
     reason: { type: String, default: "" },
-    movedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    movedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     movedByName: { type: String, default: "" },
   },
   { _id: true },
@@ -58,9 +66,23 @@ const AdmissionSchema = new mongoose.Schema(
     },
 
     // ---- Current location. Derived from the movement history. -------------
-    bedId: { type: mongoose.Schema.Types.ObjectId, ref: "Bed", default: null, index: true },
-    wardId: { type: mongoose.Schema.Types.ObjectId, ref: "Ward", default: null, index: true },
-    roomId: { type: mongoose.Schema.Types.ObjectId, ref: "Room", default: null },
+    bedId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Bed",
+      default: null,
+      index: true,
+    },
+    wardId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Ward",
+      default: null,
+      index: true,
+    },
+    roomId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Room",
+      default: null,
+    },
 
     bedMovements: { type: [BedMovementSchema], default: [] },
 
@@ -70,7 +92,11 @@ const AdmissionSchema = new mongoose.Schema(
     expectedStayDays: { type: Number, default: null },
 
     admittedAt: { type: Date, default: Date.now, index: true },
-    admittedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    admittedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     admittedByName: { type: String, default: "" },
 
     admissionType: {
@@ -94,11 +120,22 @@ const AdmissionSchema = new mongoose.Schema(
     dischargeDiagnosis: { type: String, default: "" },
 
     dischargedAt: { type: Date, default: null, index: true },
-    dischargedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    dischargedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     dischargedByName: { type: String, default: "" },
     dischargeType: {
       type: String,
-      enum: ["", "routine", "against_advice", "referred", "absconded", "deceased"],
+      enum: [
+        "",
+        "routine",
+        "against_advice",
+        "referred",
+        "absconded",
+        "deceased",
+      ],
       default: "",
     },
 
@@ -112,7 +149,11 @@ const AdmissionSchema = new mongoose.Schema(
 
     /** NEWS2 Scale 2 must be explicitly ordered, never inferred. */
     useNews2Scale2: { type: Boolean, default: false },
-    scale2OrderedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    scale2OrderedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
 
     /** Denormalised from the latest observation so the ward board is one query. */
     latestNews2Score: { type: Number, default: null },
@@ -143,18 +184,31 @@ AdmissionSchema.index({ hospitalId: 1, consultationId: 1 });
 /** One active admission per patient; a unique index because concurrent service checks both pass. */
 AdmissionSchema.index(
   { hospitalId: 1, patientId: 1 },
-  { unique: true, partialFilterExpression: { status: "admitted", isDeleted: false } },
+  {
+    unique: true,
+    partialFilterExpression: { status: "admitted", isDeleted: false },
+  },
 );
 
 AdmissionSchema.pre("deleteOne", function refuse(next) {
-  next(new Error("Clinical history is append-only. An admission cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. An admission cannot be deleted.",
+    ),
+  );
 });
 AdmissionSchema.pre("findOneAndDelete", function refuse(next) {
-  next(new Error("Clinical history is append-only. An admission cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. An admission cannot be deleted.",
+    ),
+  );
 });
 
 /** Whole days, counting the day of admission. Used for the room charge. */
-AdmissionSchema.methods.lengthOfStayDays = function lengthOfStay(asOf = new Date()) {
+AdmissionSchema.methods.lengthOfStayDays = function lengthOfStay(
+  asOf = new Date(),
+) {
   const end = this.dischargedAt || asOf;
   const ms = end.getTime() - this.admittedAt.getTime();
   return Math.max(1, Math.ceil(ms / 86400000));

@@ -3,7 +3,8 @@ import { objectIdSchema, empty } from "../../utils/validationPrimitives.js";
 import { ARRIVAL_MODES, DISPOSITIONS } from "./emergency.model.js";
 import { RESOURCES } from "./esi.js";
 
-const optionalNumber = (min, max) => z.number().min(min).max(max).nullable().optional();
+const optionalNumber = (min, max) =>
+  z.number().min(min).max(max).nullable().optional();
 
 const answersSchema = z
   .object({
@@ -11,7 +12,10 @@ const answersSchema = z
     highRisk: z.boolean().optional(),
     alteredMentalStatus: z.boolean().optional(),
     severePainOrDistress: z.boolean().optional(),
-    expectedResources: z.array(z.enum(Object.keys(RESOURCES))).max(10).optional(),
+    expectedResources: z
+      .array(z.enum(Object.keys(RESOURCES)))
+      .max(10)
+      .optional(),
   })
   .default({});
 
@@ -37,7 +41,11 @@ export const registerSchema = z.object({
         })
         .optional(),
       arrivalMode: z.enum(ARRIVAL_MODES).default("walk_in"),
-      chiefComplaint: z.string().trim().min(3, "What brought them in?").max(500),
+      chiefComplaint: z
+        .string()
+        .trim()
+        .min(3, "What brought them in?")
+        .max(500),
       broughtBy: z.string().trim().max(120).optional(),
       ambulance: z
         .object({
@@ -54,17 +62,26 @@ export const registerSchema = z.object({
       expectedAt: z.coerce.date().optional(),
     })
     .refine((b) => Boolean(b.patientId) !== Boolean(b.unidentified), {
-      message: "Choose the registered patient, or register them as unidentified — not both",
+      message:
+        "Choose the registered patient, or register them as unidentified — not both",
       path: ["patientId"],
     }),
   query: empty,
   params: empty,
 });
 
-export const idParamSchema = z.object({ params: z.object({ id: objectIdSchema }), body: empty, query: empty });
+export const idParamSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: empty,
+  query: empty,
+});
 
 export const previewSchema = z.object({
-  body: z.object({ patientId: objectIdSchema.optional(), answers: answersSchema, vitals: vitalsSchema }),
+  body: z.object({
+    patientId: objectIdSchema.optional(),
+    answers: answersSchema,
+    vitals: vitalsSchema,
+  }),
   query: empty,
   params: empty,
 });

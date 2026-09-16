@@ -7,10 +7,19 @@ const AddendumSchema = new mongoose.Schema(
     text: { type: String, required: true },
     reason: {
       type: String,
-      enum: ["correction", "clarification", "additional_finding", "late_result"],
+      enum: [
+        "correction",
+        "clarification",
+        "additional_finding",
+        "late_result",
+      ],
       default: "clarification",
     },
-    authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    authorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     authorName: { type: String, default: "" },
     createdAt: { type: Date, default: Date.now },
   },
@@ -117,7 +126,11 @@ const ConsultationSchema = new mongoose.Schema(
 
     /** Draft until signed (OP-06); after that only `addenda` may change. */
     signedAt: { type: Date, default: null, index: true },
-    signedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    signedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     signedByName: { type: String, default: "" },
 
     /** OP-06. Append-only; the original text above is never touched. */
@@ -141,7 +154,10 @@ ConsultationSchema.index({ hospitalId: 1, signedAt: 1 });
 // Admission recommendations (US-17). Partial, since few consultations recommend admission.
 ConsultationSchema.index(
   { hospitalId: 1, signedAt: -1 },
-  { name: "admission_requests", partialFilterExpression: { admissionRecommended: true } },
+  {
+    name: "admission_requests",
+    partialFilterExpression: { admissionRecommended: true },
+  },
 );
 
 ConsultationSchema.virtual("isSigned").get(function isSigned() {
@@ -159,7 +175,8 @@ function guardSigned(next) {
     Object.keys(update.$push || {}).every((k) => k === "addenda") &&
     Object.keys(update.$set || {}).every((k) => k.startsWith("addenda"));
 
-  if (touchesOnlyAddenda && Object.keys(update.$push || {}).length > 0) return next();
+  if (touchesOnlyAddenda && Object.keys(update.$push || {}).length > 0)
+    return next();
 
   this.model
     .findOne(this.getQuery())
@@ -182,13 +199,25 @@ ConsultationSchema.pre("updateOne", guardSigned);
 ConsultationSchema.pre("findOneAndUpdate", guardSigned);
 
 ConsultationSchema.pre("deleteOne", function refuse(next) {
-  next(new Error("Clinical history is append-only. A consultation cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. A consultation cannot be deleted.",
+    ),
+  );
 });
 ConsultationSchema.pre("findOneAndDelete", function refuse(next) {
-  next(new Error("Clinical history is append-only. A consultation cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. A consultation cannot be deleted.",
+    ),
+  );
 });
 ConsultationSchema.pre("deleteMany", function refuse(next) {
-  next(new Error("Clinical history is append-only. A consultation cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. A consultation cannot be deleted.",
+    ),
+  );
 });
 
 const ConsultationModel = mongoose.model("Consultation", ConsultationSchema);

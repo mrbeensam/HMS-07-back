@@ -15,18 +15,25 @@ import {
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 /** Prescriptions still supplying the patient, for the duplicate check. */
-const ACTIVE_STATUSES = ["pending_dispensing", "partially_dispensed", "dispensed"];
+const ACTIVE_STATUSES = [
+  "pending_dispensing",
+  "partially_dispensed",
+  "dispensed",
+];
 
 /** Days a course without a duration counts as active. */
 const DEFAULT_ACTIVE_DAYS = 30;
 
 /** Doses per day from a frequency: "1-0-1" notation or Latin abbreviations. Null if not implied. */
 export function dosesPerDay(frequency) {
-  const f = String(frequency || "").toLowerCase().trim();
+  const f = String(frequency || "")
+    .toLowerCase()
+    .trim();
   if (!f) return null;
 
   // 1-0-1, 1-1-1, 0-0-1, and the half-dose form 1/2-0-1/2.
-  const pattern = /^(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)(?:\s*-\s*(\d+(?:\/\d+)?))?$/;
+  const pattern =
+    /^(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)(?:\s*-\s*(\d+(?:\/\d+)?))?$/;
   const m = pattern.exec(f);
   if (m) {
     const toNumber = (part) => {
@@ -45,7 +52,10 @@ export function dosesPerDay(frequency) {
   if (/\btds\b|\btid\b|\bthrice\b|\bthree times\b/.test(f)) return 3;
   if (/\bbd\b|\bbid\b|\btwice\b/.test(f)) return 2;
   if (/\bstat\b|\bonce only\b/.test(f)) return 1;
-  if (/\bod\b|\bonce a day\b|\bonce daily\b|\bdaily\b|\bhs\b|\bat night\b/.test(f)) return 1;
+  if (
+    /\bod\b|\bonce a day\b|\bonce daily\b|\bdaily\b|\bhs\b|\bat night\b/.test(f)
+  )
+    return 1;
   if (/\bq(\d+)h\b/.test(f)) {
     const hours = Number(/\bq(\d+)h\b/.exec(f)[1]);
     return hours > 0 ? 24 / hours : null;
@@ -57,7 +67,11 @@ export function dosesPerDay(frequency) {
 }
 
 /** Total units for a course, or null when the frequency does not imply one. */
-export function courseQuantity({ frequency, durationDays, dosesPerAdministration = 1 }) {
+export function courseQuantity({
+  frequency,
+  durationDays,
+  dosesPerAdministration = 1,
+}) {
   const perDay = dosesPerDay(frequency);
   if (!perDay || !durationDays || durationDays <= 0) return null;
   return Math.ceil(perDay * durationDays * dosesPerAdministration);
@@ -129,7 +143,10 @@ class PrescriptionService {
     const activeMedicines = await this.activeMedicines(hospitalId, patientId);
 
     const result = checkPrescription({
-      lines: lines.map((l, i) => ({ id: l.id ?? String(i), medicine: medicines[i] })),
+      lines: lines.map((l, i) => ({
+        id: l.id ?? String(i),
+        medicine: medicines[i],
+      })),
       allergies: patient.allergies || [],
       activeMedicines,
     });
@@ -191,20 +208,37 @@ class PrescriptionService {
       });
       if (!consultation) throw new AppError("Consultation not found", 404);
       if (String(consultation.patientId) !== String(data.patientId)) {
-        throw new AppError("That consultation belongs to a different patient", 409, {
-          code: "PATIENT_MISMATCH",
-        });
+        throw new AppError(
+          "That consultation belongs to a different patient",
+          409,
+          {
+            code: "PATIENT_MISMATCH",
+          },
+        );
       }
     }
-    if (data.admissionId && !(await AdmissionModel.exists({ _id: data.admissionId, hospitalId, isDeleted: false }))) {
+    if (
+      data.admissionId &&
+      !(await AdmissionModel.exists({
+        _id: data.admissionId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Admission not found", 404);
     }
 
     const medicines = await this.#resolveMedicines(hospitalId, data.lines);
-    const activeMedicines = await this.activeMedicines(hospitalId, data.patientId);
+    const activeMedicines = await this.activeMedicines(
+      hospitalId,
+      data.patientId,
+    );
 
     const safety = checkPrescription({
-      lines: data.lines.map((l, i) => ({ id: String(i), medicine: medicines[i] })),
+      lines: data.lines.map((l, i) => ({
+        id: String(i),
+        medicine: medicines[i],
+      })),
       allergies: patient.allergies || [],
       activeMedicines,
     });
@@ -309,7 +343,15 @@ class PrescriptionService {
     return prescription;
   }
 
-  async list({ hospitalId, page, limit, patientId, doctorId, status, urgency }) {
+  async list({
+    hospitalId,
+    page,
+    limit,
+    patientId,
+    doctorId,
+    status,
+    urgency,
+  }) {
     requireHospital(hospitalId, "prescriptionService.list");
     const query = { hospitalId, isDeleted: false };
     if (patientId) query.patientId = patientId;

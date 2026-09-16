@@ -26,16 +26,39 @@ const VIEW = requirePermission(P.INVENTORY_VIEW, P.PHARMACY_STOCK_VIEW);
 const MOVE = requirePermission(P.INVENTORY_MANAGE, P.PHARMACY_DISPENSE);
 
 const ITEM_WRITE = requirePermission(P.INVENTORY_MANAGE, P.HOSPITAL_CONFIG);
-const SUPPLIER_READ = requirePermission(P.INVENTORY_VIEW, P.PHARMACY_STOCK_VIEW);
+const SUPPLIER_READ = requirePermission(
+  P.INVENTORY_VIEW,
+  P.PHARMACY_STOCK_VIEW,
+);
 const SUPPLIER_WRITE = requirePermission(P.INVENTORY_MANAGE, P.HOSPITAL_CONFIG);
 
 router.get("/items", VIEW, validateRequest(listItemsSchema), c.listItems);
-router.post("/items", ITEM_WRITE, validateRequest(createItemSchema), c.createItem);
+router.post(
+  "/items",
+  ITEM_WRITE,
+  validateRequest(createItemSchema),
+  c.createItem,
+);
 router.get("/items/:id", VIEW, validateRequest(itemIdParamSchema), c.getItem);
-router.patch("/items/:id", ITEM_WRITE, validateRequest(updateItemSchema), c.updateItem);
+router.patch(
+  "/items/:id",
+  ITEM_WRITE,
+  validateRequest(updateItemSchema),
+  c.updateItem,
+);
 
-router.get("/suppliers", SUPPLIER_READ, validateRequest(listSuppliersSchema), c.listSuppliers);
-router.post("/suppliers", SUPPLIER_WRITE, validateRequest(createSupplierSchema), c.createSupplier);
+router.get(
+  "/suppliers",
+  SUPPLIER_READ,
+  validateRequest(listSuppliersSchema),
+  c.listSuppliers,
+);
+router.post(
+  "/suppliers",
+  SUPPLIER_WRITE,
+  validateRequest(createSupplierSchema),
+  c.createSupplier,
+);
 
 router.post("/receipts", MOVE, validateRequest(receiveSchema), c.receive);
 router.post("/issues", MOVE, validateRequest(issueSchema), c.issue);

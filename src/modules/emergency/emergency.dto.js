@@ -11,7 +11,12 @@ export function toVisitDto(v, { clinical, row = null } = {}) {
   return {
     id: String(v._id),
     visitNumber: v.visitNumber,
-    patient: patient?.patientId ? { ...toPatientBannerDto(patient), accessRestricted: Boolean(patient.accessRestricted) } : { id: String(patient) },
+    patient: patient?.patientId
+      ? {
+          ...toPatientBannerDto(patient),
+          accessRestricted: Boolean(patient.accessRestricted),
+        }
+      : { id: String(patient) },
     unidentified: v.unidentified,
     arrivalMode: v.arrivalMode,
     arrivedAt: v.arrivedAt,
@@ -52,7 +57,9 @@ export function toVisitDto(v, { clinical, row = null } = {}) {
           at: v.disposition.at,
           byName: v.disposition.byName,
           ...(clinical ? { note: v.disposition.note } : {}),
-          admissionId: v.disposition.admissionId ? String(v.disposition.admissionId) : null,
+          admissionId: v.disposition.admissionId
+            ? String(v.disposition.admissionId)
+            : null,
         }
       : null,
 

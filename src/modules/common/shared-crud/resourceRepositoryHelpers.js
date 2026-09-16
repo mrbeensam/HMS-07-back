@@ -48,7 +48,10 @@ export async function runPagedQuery({
   if (lean) q = q.lean();
   if (collation) q = q.collation(collation);
 
-  let count = model.countDocuments(query, countLimit ? { limit: countLimit } : {});
+  let count = model.countDocuments(
+    query,
+    countLimit ? { limit: countLimit } : {},
+  );
   if (collation) count = count.collation(collation);
 
   const [items, total] = await Promise.all([q.exec(), count.exec()]);

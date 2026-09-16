@@ -46,7 +46,11 @@ const HospitalSchema = new mongoose.Schema(
     rejectionReason: { type: String, default: "" },
 
     subscription: {
-      planId: { type: mongoose.Schema.Types.ObjectId, ref: "Plan", default: null },
+      planId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Plan",
+        default: null,
+      },
       planCode: { type: String, default: "trial" },
       status: {
         type: String,

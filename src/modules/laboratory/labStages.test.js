@@ -14,7 +14,11 @@ import {
 
 test("each stage moves forward one step at a time", () => {
   for (let i = 0; i < STAGES.length - 1; i += 1) {
-    assert.equal(canAdvance(STAGES[i], STAGES[i + 1]).ok, true, `${STAGES[i]} → ${STAGES[i + 1]}`);
+    assert.equal(
+      canAdvance(STAGES[i], STAGES[i + 1]).ok,
+      true,
+      `${STAGES[i]} → ${STAGES[i + 1]}`,
+    );
   }
 });
 
@@ -43,11 +47,17 @@ test("a stage cannot be skipped", () => {
 });
 
 test("the same stage twice is refused with its own code", () => {
-  assert.equal(canAdvance("in_progress", "in_progress").code, "ALREADY_AT_STAGE");
+  assert.equal(
+    canAdvance("in_progress", "in_progress").code,
+    "ALREADY_AT_STAGE",
+  );
 });
 
 test("a cancelled test goes nowhere", () => {
-  assert.equal(canAdvance("cancelled", "sample_collected").code, "ORDER_CANCELLED");
+  assert.equal(
+    canAdvance("cancelled", "sample_collected").code,
+    "ORDER_CANCELLED",
+  );
 });
 
 test("an unknown stage is refused", () => {
@@ -73,7 +83,13 @@ test("a sample can be rejected only while there is a sample and no result", () =
 
 test("results are editable only while the test is running", () => {
   assert.equal(resultsEditable("in_progress"), true);
-  for (const s of ["requested", "sample_collected", "completed", "reported", "cancelled"]) {
+  for (const s of [
+    "requested",
+    "sample_collected",
+    "completed",
+    "reported",
+    "cancelled",
+  ]) {
     assert.equal(resultsEditable(s), false, s);
   }
 });
@@ -87,10 +103,22 @@ test("nextStage walks the sequence and stops at reported", () => {
 
 test("LB-02: stat before urgent before routine, then oldest first", () => {
   const rows = [
-    { id: "routine-old", urgency: "routine", requestedAt: "2026-09-14T06:00:00Z" },
-    { id: "urgent-new", urgency: "urgent", requestedAt: "2026-09-14T09:00:00Z" },
+    {
+      id: "routine-old",
+      urgency: "routine",
+      requestedAt: "2026-09-14T06:00:00Z",
+    },
+    {
+      id: "urgent-new",
+      urgency: "urgent",
+      requestedAt: "2026-09-14T09:00:00Z",
+    },
     { id: "stat", urgency: "stat", requestedAt: "2026-09-14T09:30:00Z" },
-    { id: "urgent-old", urgency: "urgent", requestedAt: "2026-09-14T07:00:00Z" },
+    {
+      id: "urgent-old",
+      urgency: "urgent",
+      requestedAt: "2026-09-14T07:00:00Z",
+    },
   ];
   assert.deepEqual(
     rows.sort(compareQueue).map((r) => r.id),
@@ -107,7 +135,10 @@ test("turnaround is measured against the order's own target", () => {
   assert.equal(late.ageMinutes, 90);
   assert.equal(late.overdue, true);
 
-  const onTime = turnaround({ urgency: "routine", requestedAt: "2026-09-14T08:30:00Z" }, now);
+  const onTime = turnaround(
+    { urgency: "routine", requestedAt: "2026-09-14T08:30:00Z" },
+    now,
+  );
   assert.equal(onTime.targetMinutes, 1440);
   assert.equal(onTime.overdue, false);
 });

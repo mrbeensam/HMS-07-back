@@ -15,7 +15,6 @@ import {
   isValidPermission,
 } from "../../config/roles.js";
 
-
 /**
  * Role-level permissions (US-04). A role may hold what the admin holds plus its own standard
  * set (section 6.8); the admin role is fixed. Applying to staff applies only the diff.
@@ -24,7 +23,8 @@ import {
 /** Sort permissions into catalogue order. */
 const ordered = (list) => PERMISSION_VALUES.filter((p) => list.includes(p));
 
-const sameSet = (a, b) => a.length === b.length && a.every((p) => b.includes(p));
+const sameSet = (a, b) =>
+  a.length === b.length && a.every((p) => b.includes(p));
 
 /** The set a person given `role` at this hospital starts with. */
 export async function permissionsForRole(hospitalId, role) {
@@ -41,7 +41,8 @@ export function grantableForRole(actor, role) {
   const held = new Set(actor.permissions || []);
   const standard = new Set(defaultPermissionsFor(role));
   return PERMISSION_VALUES.filter(
-    (p) => !ADMIN_ONLY_PERMISSIONS.includes(p) && (held.has(p) || standard.has(p)),
+    (p) =>
+      !ADMIN_ONLY_PERMISSIONS.includes(p) && (held.has(p) || standard.has(p)),
   );
 }
 
@@ -53,7 +54,12 @@ class RoleService {
     const [templates, counts] = await Promise.all([
       RolePermissionModel.find({ hospitalId }).lean(),
       UserModel.aggregate([
-        { $match: { hospitalId: new mongoose.Types.ObjectId(String(hospitalId)), isDeleted: false } },
+        {
+          $match: {
+            hospitalId: new mongoose.Types.ObjectId(String(hospitalId)),
+            isDeleted: false,
+          },
+        },
         {
           $group: {
             _id: "$role",
@@ -65,7 +71,8 @@ class RoleService {
     ]);
 
     return Object.values(ROLES).map((role) => {
-      const template = role === ROLES.ADMIN ? null : templates.find((t) => t.role === role);
+      const template =
+        role === ROLES.ADMIN ? null : templates.find((t) => t.role === role);
       const defaults = defaultPermissionsFor(role);
       const permissions = template ? ordered(template.permissions) : defaults;
       const staff = counts.find((c) => c._id === role);
@@ -94,11 +101,15 @@ class RoleService {
   /** Reset to the standard set from the permission matrix. */
   async reset(actor, role, { applyToStaff = false }) {
     this.#assertEditable(role);
-    return await this.#save(actor, role, defaultPermissionsFor(role), { applyToStaff, reset: true });
+    return await this.#save(actor, role, defaultPermissionsFor(role), {
+      applyToStaff,
+      reset: true,
+    });
   }
 
   #assertEditable(role) {
-    if (!isValidRole(role)) throw new AppError("Unknown role", 404, { code: "ROLE_UNKNOWN" });
+    if (!isValidRole(role))
+      throw new AppError("Unknown role", 404, { code: "ROLE_UNKNOWN" });
     if (role === ROLES.ADMIN) {
       throw new AppError(
         "The administrator role is fixed. It manages access to the record and must never be able to read it.",
@@ -121,13 +132,20 @@ class RoleService {
       throw new AppError(
         "Those permissions come with the administrator role and cannot be given to another role",
         403,
-        { code: "PERMISSION_NOT_ASSIGNABLE", details: { permissions: adminOnly } },
+        {
+          code: "PERMISSION_NOT_ASSIGNABLE",
+          details: { permissions: adminOnly },
+        },
       );
     }
     if (!next.includes(PERMISSIONS.DASHBOARD_VIEW)) {
-      throw new AppError("Every role keeps the dashboard — it is where staff land after signing in", 400, {
-        code: "DASHBOARD_REQUIRED",
-      });
+      throw new AppError(
+        "Every role keeps the dashboard — it is where staff land after signing in",
+        400,
+        {
+          code: "DASHBOARD_REQUIRED",
+        },
+      );
     }
     const allowed = new Set(grantableForRole(actor, role));
     const beyond = next.filter((p) => !allowed.has(p));
@@ -153,7 +171,11 @@ class RoleService {
     } else {
       await RolePermissionModel.findOneAndUpdate(
         { hospitalId, role },
-        { permissions: next, updatedBy: actor.id, updatedByName: actor.name || "" },
+        {
+          permissions: next,
+          updatedBy: actor.id,
+          updatedByName: actor.name || "",
+        },
         { upsert: true, new: true, setDefaultsOnInsert: true },
       );
     }
@@ -162,8 +184,14 @@ class RoleService {
     if (applyToStaff && (added.length || removed.length)) {
       const filter = { hospitalId, role, isDeleted: false };
       // Two writes: MongoDB refuses $pull and $addToSet on one field in one update.
-      if (removed.length) await UserModel.updateMany(filter, { $pull: { permissions: { $in: removed } } });
-      if (added.length) await UserModel.updateMany(filter, { $addToSet: { permissions: { $each: added } } });
+      if (removed.length)
+        await UserModel.updateMany(filter, {
+          $pull: { permissions: { $in: removed } },
+        });
+      if (added.length)
+        await UserModel.updateMany(filter, {
+          $addToSet: { permissions: { $each: added } },
+        });
       staffUpdated = await UserModel.countDocuments(filter);
     }
 

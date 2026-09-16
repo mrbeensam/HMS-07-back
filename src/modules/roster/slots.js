@@ -3,14 +3,23 @@
  * See `utils/hospitalTime.js`.
  */
 
-import { wallTimeToMinutes, minutesToWallTime, dayOfWeekFor } from "../../utils/hospitalTime.js";
+import {
+  wallTimeToMinutes,
+  minutesToWallTime,
+  dayOfWeekFor,
+} from "../../utils/hospitalTime.js";
 
 export const toMinutes = wallTimeToMinutes;
 export const toHHMM = minutesToWallTime;
 export { dayOfWeekFor };
 
 /** Expand one session into slots. The last slot must end by `endTime`. */
-export function expandSession({ startTime, endTime, slotMinutes = 15, slotCapacity = 1 }) {
+export function expandSession({
+  startTime,
+  endTime,
+  slotMinutes = 15,
+  slotCapacity = 1,
+}) {
   const start = toMinutes(startTime);
   const end = toMinutes(endTime);
   if (start === null || end === null || end <= start) return [];
@@ -59,7 +68,11 @@ export function buildDaySlots({
     (e) => e.type === "leave" && !e.startTime && !e.endTime,
   );
   if (wholeDayLeave) {
-    return { available: false, reason: wholeDayLeave.reason || "On leave", slots: [] };
+    return {
+      available: false,
+      reason: wholeDayLeave.reason || "On leave",
+      slots: [],
+    };
   }
 
   const sessions = [
@@ -89,7 +102,12 @@ export function buildDaySlots({
   }
 
   const partialBlocks = exceptions
-    .filter((e) => (e.type === "blocked" || e.type === "leave") && e.startTime && e.endTime)
+    .filter(
+      (e) =>
+        (e.type === "blocked" || e.type === "leave") &&
+        e.startTime &&
+        e.endTime,
+    )
     .map((e) => ({
       start: toMinutes(e.startTime),
       end: toMinutes(e.endTime),
@@ -100,7 +118,10 @@ export function buildDaySlots({
   // Bookings counted per slot start, compared against slot capacity.
   const bookedByMinute = new Map();
   for (const b of bookings) {
-    bookedByMinute.set(b.startMinutes, (bookedByMinute.get(b.startMinutes) || 0) + 1);
+    bookedByMinute.set(
+      b.startMinutes,
+      (bookedByMinute.get(b.startMinutes) || 0) + 1,
+    );
   }
 
   const seen = new Set();
@@ -113,7 +134,9 @@ export function buildDaySlots({
       seen.add(slot.minutes);
 
       const slotEnd = slot.minutes + slot.durationMinutes;
-      const block = partialBlocks.find((b) => overlaps(slot.minutes, slotEnd, b.start, b.end));
+      const block = partialBlocks.find((b) =>
+        overlaps(slot.minutes, slotEnd, b.start, b.end),
+      );
       const taken = bookedByMinute.get(slot.minutes) || 0;
       const inThePast = isToday && slotEnd <= nowMinutes;
 

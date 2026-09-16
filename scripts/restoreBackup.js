@@ -17,12 +17,17 @@ import process from "node:process";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 
-import { verifyBackup, restoreBackup } from "../src/modules/backup/backup.restore.js";
+import {
+  verifyBackup,
+  restoreBackup,
+} from "../src/modules/backup/backup.restore.js";
 
 dotenv.config();
 
 const args = process.argv.slice(2);
-const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--uri");
+const file = args.find(
+  (a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--uri",
+);
 const uriIdx = args.indexOf("--uri");
 const uri = uriIdx !== -1 ? args[uriIdx + 1] : null;
 const passphrase = process.env.BACKUP_ENCRYPTION_KEY;
@@ -32,21 +37,34 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!file) fail("usage: node scripts/restoreBackup.js <file.hmsbak> --uri <mongodb-uri> [--force] | --verify");
-if (!passphrase) fail("set BACKUP_ENCRYPTION_KEY to the passphrase the backup was written with.");
+if (!file)
+  fail(
+    "usage: node scripts/restoreBackup.js <file.hmsbak> --uri <mongodb-uri> [--force] | --verify",
+  );
+if (!passphrase)
+  fail(
+    "set BACKUP_ENCRYPTION_KEY to the passphrase the backup was written with.",
+  );
 
 try {
   if (args.includes("--verify")) {
     const manifest = await verifyBackup(file, passphrase);
     const documents = manifest.collections.reduce((n, c) => n + c.count, 0);
-    console.log(`\nIntact. Exported ${manifest.exportedAt}: ${manifest.collections.length} collections, ${documents} documents.`);
+    console.log(
+      `\nIntact. Exported ${manifest.exportedAt}: ${manifest.collections.length} collections, ${documents} documents.`,
+    );
     process.exit(0);
   }
   // Explicit on purpose: MONGODB_URI in .env is usually the live database.
-  if (!uri) fail("name the target with --uri. It is not read from .env, which usually points at the live database.");
+  if (!uri)
+    fail(
+      "name the target with --uri. It is not read from .env, which usually points at the live database.",
+    );
 
   await mongoose.connect(uri);
-  console.log(`\nTarget: ${mongoose.connection.host}/${mongoose.connection.db.databaseName}`);
+  console.log(
+    `\nTarget: ${mongoose.connection.host}/${mongoose.connection.db.databaseName}`,
+  );
   const { manifest, collections } = await restoreBackup({
     db: mongoose.connection.db,
     filePath: file,

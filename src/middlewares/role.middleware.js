@@ -5,14 +5,16 @@ import { userHasPermission, ROLES, PERMISSIONS } from "../config/roles.js";
 function authorizeRoles(...roles) {
   return (req, _res, next) => {
     if (!req.user) return next(new AppError("Unauthorized", 401));
-    if (!roles.includes(req.user.role)) return next(new AppError("Forbidden", 403));
+    if (!roles.includes(req.user.role))
+      return next(new AppError("Forbidden", 403));
     next();
   };
 }
 
 function requireAdmin(req, _res, next) {
   if (!req.user) return next(new AppError("Unauthorized", 401));
-  if (req.user.role !== ROLES.ADMIN) return next(new AppError("Forbidden", 403));
+  if (req.user.role !== ROLES.ADMIN)
+    return next(new AppError("Forbidden", 403));
   next();
 }
 
@@ -56,7 +58,10 @@ function requireAllPermissions(...permissions) {
 /** ICU gate (IP-04): needs the ICU permission AND the account's `icuAuthorized` flag. */
 function requireIcuAccess(req, _res, next) {
   if (!req.user) return next(new AppError("Unauthorized", 401));
-  if (!userHasPermission(req.user, PERMISSIONS.ICU_ACCESS) || !req.user.icuAuthorized) {
+  if (
+    !userHasPermission(req.user, PERMISSIONS.ICU_ACCESS) ||
+    !req.user.icuAuthorized
+  ) {
     return next(
       new AppError("ICU access is restricted to authorised staff", 403, {
         code: "ICU_ACCESS_DENIED",

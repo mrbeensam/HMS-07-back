@@ -14,7 +14,11 @@ const RolePermissionSchema = new mongoose.Schema(
     },
     role: { type: String, enum: Object.values(ROLES), required: true },
     permissions: { type: [String], default: [] },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     updatedByName: { type: String, default: "" },
   },
   { timestamps: true },
@@ -22,6 +26,9 @@ const RolePermissionSchema = new mongoose.Schema(
 
 RolePermissionSchema.index({ hospitalId: 1, role: 1 }, { unique: true });
 
-const RolePermissionModel = mongoose.model("RolePermission", RolePermissionSchema);
+const RolePermissionModel = mongoose.model(
+  "RolePermission",
+  RolePermissionSchema,
+);
 
 export { RolePermissionModel };

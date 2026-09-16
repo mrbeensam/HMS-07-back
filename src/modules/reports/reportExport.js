@@ -1,18 +1,25 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 
-
 /**
  * US-41: report export to Excel or PDF, built from the same report object as the screen and CSV.
  * Aggregate only; each export states that it names no patient.
  */
 const INR = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-const RUPEES = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const RUPEES = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 export const EXPORT_FORMATS = Object.freeze({
-  csv: { contentType: "text/csv; charset=utf-8", extension: "csv", label: "CSV" },
+  csv: {
+    contentType: "text/csv; charset=utf-8",
+    extension: "csv",
+    label: "CSV",
+  },
   xlsx: {
-    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    contentType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     extension: "xlsx",
     label: "Excel",
   },
@@ -56,12 +63,13 @@ function headerLines(report, meta) {
     meta.hospitalName,
     `${report.range.from} to ${report.range.to} · ${report.range.days} ${report.range.days === 1 ? "day" : "days"} · ${report.range.timeZone}`,
     `Department: ${report.department?.name ?? "All departments"}`,
-    ...(report.department ? [`What the department filter counts: ${report.departmentBasis}`] : []),
+    ...(report.department
+      ? [`What the department filter counts: ${report.departmentBasis}`]
+      : []),
     `Generated ${generatedAtText(meta.generatedAt, report.range.timeZone)} by ${meta.generatedBy}`,
     AGGREGATE_NOTICE,
   ];
 }
-
 
 // ---------------------------------------------------------------------------
 // Excel
@@ -100,10 +108,15 @@ export async function toXlsx(report, meta) {
   table.getRow(1).font = bold;
   table.views = [{ state: "frozen", ySplit: 1 }];
   for (const r of report.table.rows) {
-    table.addRow(Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? null])));
+    table.addRow(
+      Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? null])),
+    );
   }
   if (columns.length) {
-    table.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
+    table.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: 1, column: columns.length },
+    };
   }
 
   if (report.series?.length) {
@@ -120,7 +133,6 @@ export async function toXlsx(report, meta) {
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
-
 
 // ---------------------------------------------------------------------------
 // PDF
@@ -145,7 +157,11 @@ export function toPdf(report, meta) {
       layout: landscape ? "landscape" : "portrait",
       margins: { top: 40, bottom: 50, left: 40, right: 40 },
       bufferPages: true,
-      info: { Title: pdfText(report.title), Author: pdfText(meta.hospitalName), Creator: "HMS" },
+      info: {
+        Title: pdfText(report.title),
+        Author: pdfText(meta.hospitalName),
+        Creator: "HMS",
+      },
     });
 
     const chunks = [];
@@ -154,23 +170,36 @@ export function toPdf(report, meta) {
     doc.on("error", reject);
 
     const left = doc.page.margins.left;
-    const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const width =
+      doc.page.width - doc.page.margins.left - doc.page.margins.right;
     const bottom = () => doc.page.height - doc.page.margins.bottom;
     const ink = "#1F2937";
     const muted = "#6B7280";
     const rule = "#D1D5DB";
 
     // ---- Heading --------------------------------------------------------
-    doc.fillColor(ink).font("Helvetica-Bold").fontSize(16).text(pdfText(meta.hospitalName), left, doc.y, { width });
+    doc
+      .fillColor(ink)
+      .font("Helvetica-Bold")
+      .fontSize(16)
+      .text(pdfText(meta.hospitalName), left, doc.y, { width });
     doc.moveDown(0.2);
-    doc.font("Helvetica-Bold").fontSize(13).text(pdfText(report.title), { width });
+    doc
+      .font("Helvetica-Bold")
+      .fontSize(13)
+      .text(pdfText(report.title), { width });
     doc.moveDown(0.3);
     doc.font("Helvetica").fontSize(9).fillColor(muted);
-    for (const line of headerLines(report, meta).slice(1)) doc.text(pdfText(line), { width });
+    for (const line of headerLines(report, meta).slice(1))
+      doc.text(pdfText(line), { width });
     doc.moveDown(0.8);
 
     // ---- Summary, two columns of label and value ------------------------
-    doc.fillColor(ink).font("Helvetica-Bold").fontSize(11).text("Summary", left, doc.y, { width });
+    doc
+      .fillColor(ink)
+      .font("Helvetica-Bold")
+      .fontSize(11)
+      .text("Summary", left, doc.y, { width });
     doc.moveDown(0.3);
     const pairWidth = width / 2;
     const summaryRowHeight = 18;
@@ -179,16 +208,40 @@ export function toPdf(report, meta) {
       if (column === 0 && doc.y + summaryRowHeight > bottom()) doc.addPage();
       const y = column === 0 ? doc.y : doc.y - summaryRowHeight;
       const x = left + column * pairWidth;
-      doc.font("Helvetica").fontSize(9).fillColor(muted).text(pdfText(item.label), x, y + 4, { width: pairWidth * 0.62, lineBreak: false, ellipsis: true });
-      doc.font("Helvetica-Bold").fontSize(9).fillColor(ink).text(formatSummary(item, { rupee: "Rs." }), x + pairWidth * 0.62, y + 4, { width: pairWidth * 0.34, align: "right", lineBreak: false });
-      doc.moveTo(x, y + summaryRowHeight).lineTo(x + pairWidth - 8, y + summaryRowHeight).strokeColor(rule).lineWidth(0.5).stroke();
+      doc
+        .font("Helvetica")
+        .fontSize(9)
+        .fillColor(muted)
+        .text(pdfText(item.label), x, y + 4, {
+          width: pairWidth * 0.62,
+          lineBreak: false,
+          ellipsis: true,
+        });
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(9)
+        .fillColor(ink)
+        .text(
+          formatSummary(item, { rupee: "Rs." }),
+          x + pairWidth * 0.62,
+          y + 4,
+          { width: pairWidth * 0.34, align: "right", lineBreak: false },
+        );
+      doc
+        .moveTo(x, y + summaryRowHeight)
+        .lineTo(x + pairWidth - 8, y + summaryRowHeight)
+        .strokeColor(rule)
+        .lineWidth(0.5)
+        .stroke();
       doc.y = y + summaryRowHeight;
     });
     if (report.summary.length % 2 === 1) doc.y += 0;
     doc.moveDown(1);
 
     // ---- Table ----------------------------------------------------------
-    const numeric = columns.map((c) => report.table.rows.some((r) => typeof r[c.key] === "number"));
+    const numeric = columns.map((c) =>
+      report.table.rows.some((r) => typeof r[c.key] === "number"),
+    );
     // The first (label) column gets twice a numeric column's share.
     const weights = columns.map((_, i) => (numeric[i] ? 1 : 2));
     const unit = width / weights.reduce((a, b) => a + b, 0);
@@ -201,22 +254,34 @@ export function toPdf(report, meta) {
       doc.rect(left, y, width, rowHeight).fill("#F3F4F6");
       let x = left;
       columns.forEach((c, i) => {
-        doc.fillColor(ink).font("Helvetica-Bold").fontSize(8).text(pdfText(c.label), x + pad, y + 5, {
-          width: widths[i] - pad * 2,
-          align: numeric[i] ? "right" : "left",
-          lineBreak: false,
-          ellipsis: true,
-        });
+        doc
+          .fillColor(ink)
+          .font("Helvetica-Bold")
+          .fontSize(8)
+          .text(pdfText(c.label), x + pad, y + 5, {
+            width: widths[i] - pad * 2,
+            align: numeric[i] ? "right" : "left",
+            lineBreak: false,
+            ellipsis: true,
+          });
         x += widths[i];
       });
       doc.y = y + rowHeight;
     };
 
-    doc.fillColor(ink).font("Helvetica-Bold").fontSize(11).text("Detail", left, doc.y, { width });
+    doc
+      .fillColor(ink)
+      .font("Helvetica-Bold")
+      .fontSize(11)
+      .text("Detail", left, doc.y, { width });
     doc.moveDown(0.3);
 
     if (report.table.rows.length === 0) {
-      doc.font("Helvetica").fontSize(9).fillColor(muted).text("No activity in this range.", left, doc.y, { width });
+      doc
+        .font("Helvetica")
+        .fontSize(9)
+        .fillColor(muted)
+        .text("No activity in this range.", left, doc.y, { width });
     } else {
       if (doc.y + rowHeight * 2 > bottom()) doc.addPage();
       drawHeader();
@@ -228,15 +293,24 @@ export function toPdf(report, meta) {
         const y = doc.y;
         let x = left;
         columns.forEach((c, i) => {
-          doc.fillColor(ink).font("Helvetica").fontSize(8).text(cellText(c.key, r[c.key]), x + pad, y + 5, {
-            width: widths[i] - pad * 2,
-            align: numeric[i] ? "right" : "left",
-            lineBreak: false,
-            ellipsis: true,
-          });
+          doc
+            .fillColor(ink)
+            .font("Helvetica")
+            .fontSize(8)
+            .text(cellText(c.key, r[c.key]), x + pad, y + 5, {
+              width: widths[i] - pad * 2,
+              align: numeric[i] ? "right" : "left",
+              lineBreak: false,
+              ellipsis: true,
+            });
           x += widths[i];
         });
-        doc.moveTo(left, y + rowHeight).lineTo(left + width, y + rowHeight).strokeColor(rule).lineWidth(0.5).stroke();
+        doc
+          .moveTo(left, y + rowHeight)
+          .lineTo(left + width, y + rowHeight)
+          .strokeColor(rule)
+          .lineWidth(0.5)
+          .stroke();
         doc.y = y + rowHeight;
       });
     }
@@ -248,12 +322,18 @@ export function toPdf(report, meta) {
       // Zero the bottom margin while writing, or pdfkit treats the footer as overflow.
       const saved = doc.page.margins.bottom;
       doc.page.margins.bottom = 0;
-      doc.font("Helvetica").fontSize(7.5).fillColor(muted).text(
-        pdfText(`${report.title} · ${meta.hospitalName} · ${AGGREGATE_NOTICE} · Page ${i + 1} of ${range.count}`),
-        left,
-        doc.page.height - 32,
-        { width, align: "center", lineBreak: false },
-      );
+      doc
+        .font("Helvetica")
+        .fontSize(7.5)
+        .fillColor(muted)
+        .text(
+          pdfText(
+            `${report.title} · ${meta.hospitalName} · ${AGGREGATE_NOTICE} · Page ${i + 1} of ${range.count}`,
+          ),
+          left,
+          doc.page.height - 32,
+          { width, align: "center", lineBreak: false },
+        );
       doc.page.margins.bottom = saved;
     }
 

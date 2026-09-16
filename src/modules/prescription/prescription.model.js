@@ -43,7 +43,11 @@ const PrescriptionLineSchema = new mongoose.Schema(
 
     /** Required by the service when a critical alert was overridden. */
     overrideReason: { type: String, default: "" },
-    overriddenBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    overriddenBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     overriddenByName: { type: String, default: "" },
 
     // ---- Dispensing state (PH-05 advances this) --------------------------
@@ -99,7 +103,13 @@ const PrescriptionSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["created", "pending_dispensing", "partially_dispensed", "dispensed", "cancelled"],
+      enum: [
+        "created",
+        "pending_dispensing",
+        "partially_dispensed",
+        "dispensed",
+        "cancelled",
+      ],
       default: "pending_dispensing",
       index: true,
     },
@@ -132,7 +142,12 @@ PrescriptionSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 // The pharmacy queue: what is waiting, urgent first, oldest first.
-PrescriptionSchema.index({ hospitalId: 1, status: 1, urgency: 1, createdAt: 1 });
+PrescriptionSchema.index({
+  hospitalId: 1,
+  status: 1,
+  urgency: 1,
+  createdAt: 1,
+});
 // Index-only pharmacy waiting count (isDeleted must be in the key).
 PrescriptionSchema.index({ hospitalId: 1, isDeleted: 1, status: 1 });
 // The patient's medication history.
@@ -141,10 +156,18 @@ PrescriptionSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
 PrescriptionSchema.index({ hospitalId: 1, createdAt: 1 });
 
 PrescriptionSchema.pre("deleteOne", function refuse(next) {
-  next(new Error("Clinical history is append-only. A prescription cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. A prescription cannot be deleted.",
+    ),
+  );
 });
 PrescriptionSchema.pre("findOneAndDelete", function refuse(next) {
-  next(new Error("Clinical history is append-only. A prescription cannot be deleted."));
+  next(
+    new Error(
+      "Clinical history is append-only. A prescription cannot be deleted.",
+    ),
+  );
 });
 
 const PrescriptionModel = mongoose.model("Prescription", PrescriptionSchema);

@@ -17,13 +17,17 @@ const med = (name, generic, ingredients = [], extra = {}) => ({
   ...extra,
 });
 
-const allergy = (substance, severity = "severe", reaction = "", category = "drug") => ({
+const allergy = (
+  substance,
+  severity = "severe",
+  reaction = "",
+  category = "drug",
+) => ({
   substance,
   severity,
   reaction,
   category,
 });
-
 
 // ---------------------------------------------------------------------------
 // Normalisation
@@ -50,10 +54,13 @@ test("an allergy recorded as a phrase still resolves", () => {
 });
 
 test("a short token inside an unrelated word is not a match", () => {
-  assert.equal(groupFor("asacol"), null, "'asa' must not match inside 'asacol'");
+  assert.equal(
+    groupFor("asacol"),
+    null,
+    "'asa' must not match inside 'asacol'",
+  );
   assert.equal(groupFor("something else entirely"), null);
 });
-
 
 // ---------------------------------------------------------------------------
 // Drug allergy
@@ -76,7 +83,10 @@ test("THE CASE: penicillin allergy, amoxicillin prescribed — blocked", () => {
 test("a combination brand is caught through its ingredients", () => {
   // Augmentin is amoxicillin + clavulanate.
   const alerts = checkDrugAllergy(
-    med("Augmentin 625", "Amoxicillin + Clavulanic acid", ["amoxicillin", "clavulanic acid"]),
+    med("Augmentin 625", "Amoxicillin + Clavulanic acid", [
+      "amoxicillin",
+      "clavulanic acid",
+    ]),
     [allergy("penicillin", "severe")],
   );
   assert.equal(alerts.length, 1);
@@ -85,18 +95,29 @@ test("a combination brand is caught through its ingredients", () => {
 
 test("severity decides how loudly a direct match is raised", () => {
   const m = med("Amoxil", "Amoxicillin", ["amoxicillin"]);
-  assert.equal(checkDrugAllergy(m, [allergy("penicillin", "anaphylaxis")])[0].tier, "critical");
-  assert.equal(checkDrugAllergy(m, [allergy("penicillin", "severe")])[0].tier, "critical");
-  assert.equal(checkDrugAllergy(m, [allergy("penicillin", "moderate")])[0].tier, "urgent");
+  assert.equal(
+    checkDrugAllergy(m, [allergy("penicillin", "anaphylaxis")])[0].tier,
+    "critical",
+  );
+  assert.equal(
+    checkDrugAllergy(m, [allergy("penicillin", "severe")])[0].tier,
+    "critical",
+  );
+  assert.equal(
+    checkDrugAllergy(m, [allergy("penicillin", "moderate")])[0].tier,
+    "urgent",
+  );
   // A mild reaction must not block the drug.
-  assert.equal(checkDrugAllergy(m, [allergy("penicillin", "mild")])[0].tier, "caution");
+  assert.equal(
+    checkDrugAllergy(m, [allergy("penicillin", "mild")])[0].tier,
+    "caution",
+  );
 });
 
 test("cross-reactivity is raised, but below a direct match", () => {
-  const alerts = checkDrugAllergy(
-    med("Taxim-O", "Cefixime", ["cefixime"]),
-    [allergy("penicillin", "severe")],
-  );
+  const alerts = checkDrugAllergy(med("Taxim-O", "Cefixime", ["cefixime"]), [
+    allergy("penicillin", "severe"),
+  ]);
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].matchKind, MATCH_KIND.CROSS_REACTIVE);
   // Not critical: cross-reaction is around 2%.
@@ -105,10 +126,9 @@ test("cross-reactivity is raised, but below a direct match", () => {
 });
 
 test("a prior ANAPHYLAXIS does upgrade a cross-reactivity warning", () => {
-  const alerts = checkDrugAllergy(
-    med("Taxim-O", "Cefixime", ["cefixime"]),
-    [allergy("penicillin", "anaphylaxis", "Collapsed, ICU admission")],
-  );
+  const alerts = checkDrugAllergy(med("Taxim-O", "Cefixime", ["cefixime"]), [
+    allergy("penicillin", "anaphylaxis", "Collapsed, ICU admission"),
+  ]);
   assert.equal(alerts[0].tier, "critical");
 });
 
@@ -164,23 +184,24 @@ test("one allergy produces one alert, not three", () => {
 });
 
 test("two separate allergies produce two alerts", () => {
-  const alerts = checkDrugAllergy(med("Augmentin", "Amoxicillin + Clavulanate", ["amoxicillin"]), [
-    allergy("penicillin", "severe"),
-    allergy("amoxicillin", "moderate"),
-  ]);
+  const alerts = checkDrugAllergy(
+    med("Augmentin", "Amoxicillin + Clavulanate", ["amoxicillin"]),
+    [allergy("penicillin", "severe"), allergy("amoxicillin", "moderate")],
+  );
   assert.equal(alerts.length, 2);
 });
 
 test("an explicit group on the catalogue entry is honoured", () => {
   // Lets the catalogue cover drugs missing from the group table.
   const alerts = checkDrugAllergy(
-    med("Obscurabrand", "Unknown salt", ["unknownsalt"], { allergyGroups: ["penicillin"] }),
+    med("Obscurabrand", "Unknown salt", ["unknownsalt"], {
+      allergyGroups: ["penicillin"],
+    }),
     [allergy("penicillin", "severe")],
   );
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].tier, "critical");
 });
-
 
 // ---------------------------------------------------------------------------
 // Duplicate therapy
@@ -188,7 +209,11 @@ test("an explicit group on the catalogue entry is honoured", () => {
 test("the same ingredient under two brand names is caught", () => {
   const alerts = checkDuplicateTherapy(
     med("Dolo 650", "Paracetamol", ["paracetamol"]),
-    [med("Calpol", "Paracetamol", ["paracetamol"], { prescribedBy: "Dr Iyer" })],
+    [
+      med("Calpol", "Paracetamol", ["paracetamol"], {
+        prescribedBy: "Dr Iyer",
+      }),
+    ],
   );
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].tier, "urgent");
@@ -213,7 +238,6 @@ test("different drugs produce no duplicate alert", () => {
     [],
   );
 });
-
 
 // ---------------------------------------------------------------------------
 // Composition
@@ -251,7 +275,10 @@ test("a clean line raises nothing", () => {
 test("alerts come back strongest first", () => {
   const result = checkPrescriptionLine({
     medicine: med("Amoxil", "Amoxicillin", ["amoxicillin"]),
-    allergies: [allergy("amoxil", "mild"), allergy("penicillin", "anaphylaxis")],
+    allergies: [
+      allergy("amoxil", "mild"),
+      allergy("penicillin", "anaphylaxis"),
+    ],
   });
   assert.equal(result.alerts[0].tier, "critical");
 });
@@ -291,7 +318,6 @@ test("an empty prescription is clean, not an error", () => {
   assert.equal(result.alertCount, 0);
 });
 
-
 // ---------------------------------------------------------------------------
 // The gap alert
 // ---------------------------------------------------------------------------
@@ -306,23 +332,27 @@ test("a patient asked and recorded as having none raises nothing", () => {
   assert.equal(checkAllergyStatus({ allergiesRecorded: true }), null);
 });
 
-
 // ---------------------------------------------------------------------------
 // Robustness
 // ---------------------------------------------------------------------------
 test("missing and malformed input never throws", () => {
   assert.doesNotThrow(() => checkDrugAllergy({ name: "X" }, []));
-  assert.doesNotThrow(() => checkDrugAllergy({ name: "X" }, [{ substance: null }]));
+  assert.doesNotThrow(() =>
+    checkDrugAllergy({ name: "X" }, [{ substance: null }]),
+  );
   assert.doesNotThrow(() => checkDrugAllergy({}, [allergy("penicillin")]));
   assert.doesNotThrow(() => checkPrescriptionLine({ medicine: { name: "" } }));
   assert.doesNotThrow(() => checkDuplicateTherapy({ name: "X" }, [{}]));
 });
 
 test("an allergy with no substance is skipped rather than matching everything", () => {
-  const alerts = checkDrugAllergy(med("Amoxil", "Amoxicillin", ["amoxicillin"]), [
-    { substance: "", severity: "severe" },
-    { substance: "   ", severity: "severe" },
-  ]);
+  const alerts = checkDrugAllergy(
+    med("Amoxil", "Amoxicillin", ["amoxicillin"]),
+    [
+      { substance: "", severity: "severe" },
+      { substance: "   ", severity: "severe" },
+    ],
+  );
   assert.deepEqual(alerts, []);
 });
 

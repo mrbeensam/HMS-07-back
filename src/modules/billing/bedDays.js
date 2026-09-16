@@ -5,11 +5,22 @@ import { daysBetween } from "../inventory/stockRules.js";
  * counts calendar days in the hospital's timezone, not UTC: admission day charged, discharge day not.
  * a transfer day is charged once, to the bed moved into.
  */
-export function bedDays({ movements = [], timeZone = "UTC", endedAt = null, now = new Date() }) {
-  const sorted = [...movements].sort((a, b) => new Date(a.from) - new Date(b.from));
+export function bedDays({
+  movements = [],
+  timeZone = "UTC",
+  endedAt = null,
+  now = new Date(),
+}) {
+  const sorted = [...movements].sort(
+    (a, b) => new Date(a.from) - new Date(b.from),
+  );
   const rows = sorted.map((m, i) => {
     const isLast = i === sorted.length - 1;
-    const end = m.to ? new Date(m.to) : isLast ? new Date(endedAt ?? now) : new Date(sorted[i + 1].from);
+    const end = m.to
+      ? new Date(m.to)
+      : isLast
+        ? new Date(endedAt ?? now)
+        : new Date(sorted[i + 1].from);
     const fromDate = toCalendarDate(new Date(m.from), timeZone);
     const toDate = toCalendarDate(end, timeZone);
     return {

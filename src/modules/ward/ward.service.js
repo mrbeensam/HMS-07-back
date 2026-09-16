@@ -26,13 +26,19 @@ const MANUAL_TRANSITIONS = Object.freeze({
 
 /** Tenant-check a department id, since it is populated on ward reads. */
 async function assertDepartment(hospitalId, departmentId) {
-  if (departmentId && !(await DepartmentModel.exists({ _id: departmentId, hospitalId, isDeleted: false }))) {
+  if (
+    departmentId &&
+    !(await DepartmentModel.exists({
+      _id: departmentId,
+      hospitalId,
+      isDeleted: false,
+    }))
+  ) {
     throw new AppError("Department not found", 404);
   }
 }
 
 class WardService {
-
   // ---- Wards --------------------------------------------------------------
   async createWard(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createWard");
@@ -82,7 +88,6 @@ class WardService {
     return updated;
   }
 
-
   // ---- Rooms --------------------------------------------------------------
   async createRoom(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createRoom");
@@ -123,7 +128,6 @@ class WardService {
     });
   }
 
-
   // ---- Beds ---------------------------------------------------------------
   async createBed(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createBed");
@@ -160,13 +164,19 @@ class WardService {
   async createBedsBulk(hospitalId, { roomId, prefix = "", from, to, ...rest }) {
     requireHospital(hospitalId, "wardService.createBedsBulk");
 
-    const room = await RoomModel.findOne({ _id: roomId, hospitalId, isDeleted: false });
+    const room = await RoomModel.findOne({
+      _id: roomId,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!room) throw new AppError("Room not found", 404);
 
     const existing = new Set(
-      (await BedModel.find({ hospitalId, roomId, isDeleted: false }).select("number")).map(
-        (b) => b.number,
-      ),
+      (
+        await BedModel.find({ hospitalId, roomId, isDeleted: false }).select(
+          "number",
+        )
+      ).map((b) => b.number),
     );
 
     const docs = [];
@@ -184,7 +194,11 @@ class WardService {
     }
 
     if (docs.length === 0) {
-      return { created: 0, skipped: to - from + 1, message: "Those beds already exist" };
+      return {
+        created: 0,
+        skipped: to - from + 1,
+        message: "Those beds already exist",
+      };
     }
 
     const created = await BedModel.insertMany(docs);
@@ -235,7 +249,11 @@ class WardService {
       },
     ]);
 
-    const wards = await WardModel.find({ hospitalId, isDeleted: false, isActive: true })
+    const wards = await WardModel.find({
+      hospitalId,
+      isDeleted: false,
+      isActive: true,
+    })
       .select("name code type")
       .sort({ name: 1 });
 
@@ -279,7 +297,11 @@ class WardService {
   async setBedStatus(id, hospitalId, { status, maintenanceNote }) {
     requireHospital(hospitalId, "wardService.setBedStatus");
 
-    const bed = await BedModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const bed = await BedModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!bed) throw new AppError("Bed not found", 404);
 
     if (bed.status === status) return bed;
@@ -317,7 +339,10 @@ class WardService {
     return beds.map((b) => {
       const ward = b.wardId;
       const genderClash =
-        gender && ward?.gender && ward.gender !== "mixed" && ward.gender !== gender;
+        gender &&
+        ward?.gender &&
+        ward.gender !== "mixed" &&
+        ward.gender !== gender;
 
       let reason = null;
       if (UNAVAILABLE_BED_STATUSES.includes(b.status)) {

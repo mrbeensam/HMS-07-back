@@ -14,19 +14,35 @@ import { auditService, AUDIT } from "../audit/audit.service.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
-async function billResponse(req, res, bill, { statusCode = 200, extra = {} } = {}) {
-  const { bill: full, payments } = await billingService.getById(req.user.hospitalId, bill._id);
-  sendSuccess(res, { statusCode, data: { ...toBillDto(full, { payments }), ...extra } });
+async function billResponse(
+  req,
+  res,
+  bill,
+  { statusCode = 200, extra = {} } = {},
+) {
+  const { bill: full, payments } = await billingService.getById(
+    req.user.hospitalId,
+    bill._id,
+  );
+  sendSuccess(res, {
+    statusCode,
+    data: { ...toBillDto(full, { payments }), ...extra },
+  });
 }
 
 const billingController = {
   // ---- Configuration --------------------------------------------------------
   settings: asyncHandler(async (req, res) => {
-    sendSuccess(res, { data: toSettingsDto(await billingService.settings(req.user.hospitalId)) });
+    sendSuccess(res, {
+      data: toSettingsDto(await billingService.settings(req.user.hospitalId)),
+    });
   }),
 
   updateSettings: asyncHandler(async (req, res) => {
-    const s = await billingService.updateSettings(req.user.hospitalId, req.validated.body);
+    const s = await billingService.updateSettings(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BILLING_SETTINGS,
       entityType: "BillingSettings",
@@ -42,7 +58,10 @@ const billingController = {
   }),
 
   createTariff: asyncHandler(async (req, res) => {
-    const t = await billingService.createTariff(req.user.hospitalId, req.validated.body);
+    const t = await billingService.createTariff(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BILLING_TARIFF,
       entityType: "ServiceTariff",
@@ -53,7 +72,11 @@ const billingController = {
   }),
 
   updateTariff: asyncHandler(async (req, res) => {
-    const t = await billingService.updateTariff(req.user.hospitalId, req.validated.params.id, req.validated.body);
+    const t = await billingService.updateTariff(
+      req.user.hospitalId,
+      req.validated.params.id,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BILLING_TARIFF,
       entityType: "ServiceTariff",
@@ -65,12 +88,18 @@ const billingController = {
 
   // ---- BL-01 / BL-02 --------------------------------------------------------
   preview: asyncHandler(async (req, res) => {
-    const preview = await billingService.preview(req.user.hospitalId, req.validated.params.patientId);
+    const preview = await billingService.preview(
+      req.user.hospitalId,
+      req.validated.params.patientId,
+    );
     sendSuccess(res, { data: toPreviewDto(preview) });
   }),
 
   generate: asyncHandler(async (req, res) => {
-    const { bill, warnings } = await billingService.generate(req.user, req.validated.body);
+    const { bill, warnings } = await billingService.generate(
+      req.user,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BILL_GENERATE,
       entityType: "Bill",
@@ -78,24 +107,40 @@ const billingController = {
       patientId: bill.patientId,
       description: `Generated draft ${bill.billNumber} (${bill.billType}, ${bill.lines.length} charges, ${formatRupees(bill.totalPaise)})`,
     });
-    await billResponse(req, res, bill, { statusCode: 201, extra: { warnings } });
+    await billResponse(req, res, bill, {
+      statusCode: 201,
+      extra: { warnings },
+    });
   }),
 
   list: asyncHandler(async (req, res) => {
-    const result = await billingService.list({ hospitalId: req.user.hospitalId, ...req.validated.query });
+    const result = await billingService.list({
+      hospitalId: req.user.hospitalId,
+      ...req.validated.query,
+    });
     sendSuccess(res, {
       data: result.items.map(toBillRowDto),
-      meta: { total: result.total, page: result.page, totalPages: result.totalPages },
+      meta: {
+        total: result.total,
+        page: result.page,
+        totalPages: result.totalPages,
+      },
     });
   }),
 
   getById: asyncHandler(async (req, res) => {
-    const { bill, payments } = await billingService.getById(req.user.hospitalId, req.validated.params.id);
+    const { bill, payments } = await billingService.getById(
+      req.user.hospitalId,
+      req.validated.params.id,
+    );
     sendSuccess(res, { data: toBillDto(bill, { payments }) });
   }),
 
   refresh: asyncHandler(async (req, res) => {
-    const { bill, added, repriced, warnings } = await billingService.refresh(req.user, req.validated.params.id);
+    const { bill, added, repriced, warnings } = await billingService.refresh(
+      req.user,
+      req.validated.params.id,
+    );
     if (added || repriced) {
       auditService.record(req, {
         action: AUDIT.BILL_CHARGES_CHANGED,
@@ -105,11 +150,17 @@ const billingController = {
         description: `Refreshed ${bill.billNumber}: ${added} newly compiled charge(s), ${repriced} unpriced charge(s) now priced`,
       });
     }
-    await billResponse(req, res, bill, { extra: { added, repriced, warnings } });
+    await billResponse(req, res, bill, {
+      extra: { added, repriced, warnings },
+    });
   }),
 
   addService: asyncHandler(async (req, res) => {
-    const bill = await billingService.addService(req.user, req.validated.params.id, req.validated.body);
+    const bill = await billingService.addService(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
     const line = bill.lines[bill.lines.length - 1];
     auditService.record(req, {
       action: AUDIT.BILL_CHARGES_CHANGED,
@@ -141,7 +192,11 @@ const billingController = {
   }),
 
   requestDiscount: asyncHandler(async (req, res) => {
-    const bill = await billingService.requestDiscount(req.user, req.validated.params.id, req.validated.body);
+    const bill = await billingService.requestDiscount(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BILL_DISCOUNT_REQUEST,
       entityType: "Bill",
@@ -154,7 +209,11 @@ const billingController = {
   }),
 
   decideDiscount: asyncHandler(async (req, res) => {
-    const bill = await billingService.decideDiscount(req.user, req.validated.params.id, req.validated.body);
+    const bill = await billingService.decideDiscount(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BILL_DISCOUNT_DECISION,
       entityType: "Bill",
@@ -167,7 +226,10 @@ const billingController = {
   }),
 
   finalise: asyncHandler(async (req, res) => {
-    const bill = await billingService.finalise(req.user, req.validated.params.id);
+    const bill = await billingService.finalise(
+      req.user,
+      req.validated.params.id,
+    );
     auditService.record(req, {
       action: AUDIT.BILL_FINALISE,
       entityType: "Bill",
@@ -179,7 +241,11 @@ const billingController = {
   }),
 
   cancelDraft: asyncHandler(async (req, res) => {
-    const bill = await billingService.cancelDraft(req.user, req.validated.params.id, req.validated.body.reason);
+    const bill = await billingService.cancelDraft(
+      req.user,
+      req.validated.params.id,
+      req.validated.body.reason,
+    );
     auditService.record(req, {
       action: AUDIT.BILL_CANCEL,
       entityType: "Bill",
@@ -193,7 +259,11 @@ const billingController = {
 
   // ---- BL-03 / BL-04 --------------------------------------------------------
   recordPayment: asyncHandler(async (req, res) => {
-    const { payment, bill } = await billingService.recordPayment(req.user, req.validated.params.id, req.validated.body);
+    const { payment, bill } = await billingService.recordPayment(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.PAYMENT_RECORD,
       entityType: "Payment",
@@ -201,11 +271,18 @@ const billingController = {
       patientId: payment.patientId,
       description: `${payment.receiptNumber}: ${formatRupees(payment.amountPaise)} by ${payment.method} against ${payment.billNumber}; balance ${formatRupees(bill.balanceDuePaise)}`,
     });
-    await billResponse(req, res, bill, { statusCode: 201, extra: { payment: toPaymentDto(payment) } });
+    await billResponse(req, res, bill, {
+      statusCode: 201,
+      extra: { payment: toPaymentDto(payment) },
+    });
   }),
 
   voidPayment: asyncHandler(async (req, res) => {
-    const { payment, bill } = await billingService.voidPayment(req.user, req.validated.params.paymentId, req.validated.body.reason);
+    const { payment, bill } = await billingService.voidPayment(
+      req.user,
+      req.validated.params.paymentId,
+      req.validated.body.reason,
+    );
     auditService.record(req, {
       action: AUDIT.PAYMENT_VOID,
       entityType: "Payment",
@@ -214,17 +291,26 @@ const billingController = {
       description: `Voided ${payment.receiptNumber} (${formatRupees(payment.amountPaise)}) on ${payment.billNumber}`,
       reason: payment.voidReason,
     });
-    await billResponse(req, res, bill, { extra: { payment: toPaymentDto(payment) } });
+    await billResponse(req, res, bill, {
+      extra: { payment: toPaymentDto(payment) },
+    });
   }),
 
   receipt: asyncHandler(async (req, res) => {
-    const data = await billingService.receipt(req.user.hospitalId, req.validated.params.paymentId);
+    const data = await billingService.receipt(
+      req.user.hospitalId,
+      req.validated.params.paymentId,
+    );
     sendSuccess(res, { data: toReceiptDto(data) });
   }),
 
   // ---- BL-05 ----------------------------------------------------------------
   outstanding: asyncHandler(async (req, res) => {
-    sendSuccess(res, { data: toOutstandingDto(await billingService.outstanding(req.user.hospitalId)) });
+    sendSuccess(res, {
+      data: toOutstandingDto(
+        await billingService.outstanding(req.user.hospitalId),
+      ),
+    });
   }),
 };
 

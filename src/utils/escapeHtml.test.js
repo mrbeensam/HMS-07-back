@@ -20,5 +20,8 @@ test("missing values render as nothing, numbers as themselves", () => {
 });
 
 test("a subject cannot be split into extra headers", () => {
-  assert.equal(singleLine("City General\r\nBcc: someone@evil.example"), "City General Bcc: someone@evil.example");
+  assert.equal(
+    singleLine("City General\r\nBcc: someone@evil.example"),
+    "City General Bcc: someone@evil.example",
+  );
 });

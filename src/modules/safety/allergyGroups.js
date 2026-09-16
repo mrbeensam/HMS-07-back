@@ -94,7 +94,13 @@ export const ALLERGY_GROUPS = Object.freeze({
 
   tetracycline: ["tetracycline", "doxycycline", "minocycline"],
 
-  aminoglycoside: ["aminoglycoside", "gentamicin", "amikacin", "tobramycin", "streptomycin"],
+  aminoglycoside: [
+    "aminoglycoside",
+    "gentamicin",
+    "amikacin",
+    "tobramycin",
+    "streptomycin",
+  ],
 
   opioid: [
     "opioid",
@@ -116,13 +122,37 @@ export const ALLERGY_GROUPS = Object.freeze({
     "lamotrigine",
   ],
 
-  statin: ["statin", "atorvastatin", "simvastatin", "rosuvastatin", "pravastatin"],
+  statin: [
+    "statin",
+    "atorvastatin",
+    "simvastatin",
+    "rosuvastatin",
+    "pravastatin",
+  ],
 
-  ace_inhibitor: ["ace inhibitor", "enalapril", "lisinopril", "ramipril", "captopril", "perindopril"],
+  ace_inhibitor: [
+    "ace inhibitor",
+    "enalapril",
+    "lisinopril",
+    "ramipril",
+    "captopril",
+    "perindopril",
+  ],
 
-  iodinated_contrast: ["contrast", "iodinated contrast", "iohexol", "iopamidol", "ioversol"],
+  iodinated_contrast: [
+    "contrast",
+    "iodinated contrast",
+    "iohexol",
+    "iopamidol",
+    "ioversol",
+  ],
 
-  heparin: ["heparin", "enoxaparin", "dalteparin", "low molecular weight heparin"],
+  heparin: [
+    "heparin",
+    "enoxaparin",
+    "dalteparin",
+    "low molecular weight heparin",
+  ],
 });
 
 /**
@@ -168,7 +198,8 @@ export const CROSS_REACTIVITY = Object.freeze([
     to: "anticonvulsant_aromatic",
     tier: "urgent",
     // Same-group edge: strong cross-reaction, including severe cutaneous reactions.
-    reason: "Aromatic anticonvulsants cross-react, including in severe skin reactions",
+    reason:
+      "Aromatic anticonvulsants cross-react, including in severe skin reactions",
   },
 ]);
 
@@ -186,7 +217,10 @@ export function normaliseSubstance(input) {
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/\b\d+(\.\d+)?\s*(mg|mcg|g|ml|iu|units?|%)\b/g, " ")
-    .replace(/\b(tab|tabs|tablet|tablets|cap|caps|capsule|capsules|syp|syrup|inj|injection|susp|suspension|cream|ointment|drops|gel)\b/g, " ")
+    .replace(
+      /\b(tab|tabs|tablet|tablets|cap|caps|capsule|capsules|syp|syrup|inj|injection|susp|suspension|cream|ointment|drops|gel)\b/g,
+      " ",
+    )
     .replace(/[^a-z0-9\s-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -206,7 +240,8 @@ export function groupFor(substance) {
     (a, b) => b[0].length - a[0].length,
   )) {
     if (member.length < 5) continue; // "asa" inside "asacol" is not a match
-    if (new RegExp(`\\b${member.replace(/[-\s]/g, "[-\\s]")}\\b`).test(n)) return group;
+    if (new RegExp(`\\b${member.replace(/[-\s]/g, "[-\\s]")}\\b`).test(n))
+      return group;
   }
 
   return null;

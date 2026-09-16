@@ -8,7 +8,6 @@ import {
   RISK_BANDS,
 } from "./news2.js";
 
-
 // Thresholds checked against the published NEWS2 chart.
 
 /** A completely normal adult. */
@@ -30,10 +29,11 @@ test("a well patient scores zero and needs only routine observation", () => {
   assert.equal(r.band.tier, "normal");
 });
 
-
 // ---- Boundaries ----
 test("respiratory rate thresholds", () => {
-  const at = (rr) => calculateNews2({ ...normal, respiratoryRate: rr }).parameters.respiratoryRate.score;
+  const at = (rr) =>
+    calculateNews2({ ...normal, respiratoryRate: rr }).parameters
+      .respiratoryRate.score;
   assert.equal(at(8), 3);
   assert.equal(at(9), 1);
   assert.equal(at(11), 1);
@@ -45,7 +45,8 @@ test("respiratory rate thresholds", () => {
 });
 
 test("oxygen saturation thresholds on Scale 1", () => {
-  const at = (s) => calculateNews2({ ...normal, spo2: s }).parameters.spo2.score;
+  const at = (s) =>
+    calculateNews2({ ...normal, spo2: s }).parameters.spo2.score;
   assert.equal(at(91), 3);
   assert.equal(at(92), 2);
   assert.equal(at(93), 2);
@@ -56,7 +57,8 @@ test("oxygen saturation thresholds on Scale 1", () => {
 });
 
 test("systolic blood pressure thresholds, including the high end", () => {
-  const at = (s) => calculateNews2({ ...normal, systolic: s }).parameters.systolic.score;
+  const at = (s) =>
+    calculateNews2({ ...normal, systolic: s }).parameters.systolic.score;
   assert.equal(at(90), 3);
   assert.equal(at(91), 2);
   assert.equal(at(100), 2);
@@ -68,7 +70,8 @@ test("systolic blood pressure thresholds, including the high end", () => {
 });
 
 test("pulse thresholds, both bradycardia and tachycardia", () => {
-  const at = (p) => calculateNews2({ ...normal, pulse: p }).parameters.pulse.score;
+  const at = (p) =>
+    calculateNews2({ ...normal, pulse: p }).parameters.pulse.score;
   assert.equal(at(40), 3);
   assert.equal(at(41), 1);
   assert.equal(at(50), 1);
@@ -82,7 +85,9 @@ test("pulse thresholds, both bradycardia and tachycardia", () => {
 });
 
 test("temperature thresholds", () => {
-  const at = (t) => calculateNews2({ ...normal, temperatureC: t }).parameters.temperatureC.score;
+  const at = (t) =>
+    calculateNews2({ ...normal, temperatureC: t }).parameters.temperatureC
+      .score;
   assert.equal(at(35.0), 3);
   assert.equal(at(35.1), 1);
   assert.equal(at(36.0), 1);
@@ -94,7 +99,9 @@ test("temperature thresholds", () => {
 });
 
 test("anything other than Alert scores 3", () => {
-  const at = (c) => calculateNews2({ ...normal, consciousness: c }).parameters.consciousness.score;
+  const at = (c) =>
+    calculateNews2({ ...normal, consciousness: c }).parameters.consciousness
+      .score;
   assert.equal(at(CONSCIOUSNESS.ALERT), 0);
   assert.equal(at(CONSCIOUSNESS.CONFUSION), 3);
   assert.equal(at(CONSCIOUSNESS.VOICE), 3);
@@ -103,16 +110,26 @@ test("anything other than Alert scores 3", () => {
 });
 
 test("being on oxygen scores 2 in itself", () => {
-  assert.equal(calculateNews2({ ...normal, onOxygen: true }).parameters.onOxygen.score, 2);
-  assert.equal(calculateNews2({ ...normal, onOxygen: false }).parameters.onOxygen.score, 0);
+  assert.equal(
+    calculateNews2({ ...normal, onOxygen: true }).parameters.onOxygen.score,
+    2,
+  );
+  assert.equal(
+    calculateNews2({ ...normal, onOxygen: false }).parameters.onOxygen.score,
+    0,
+  );
 });
-
 
 // ---- Scale 2 ----
 test("Scale 2 scores a high saturation ON OXYGEN as a problem", () => {
   // For a CO2 retainer, 96% on oxygen is over-oxygenation.
   const scale1 = calculateNews2({ ...normal, spo2: 96, onOxygen: true });
-  const scale2 = calculateNews2({ ...normal, spo2: 96, onOxygen: true, useScale2: true });
+  const scale2 = calculateNews2({
+    ...normal,
+    spo2: 96,
+    onOxygen: true,
+    useScale2: true,
+  });
 
   assert.equal(scale1.parameters.spo2.score, 0);
   assert.equal(scale2.parameters.spo2.score, 2);
@@ -121,7 +138,8 @@ test("Scale 2 scores a high saturation ON OXYGEN as a problem", () => {
 
 test("Scale 2 thresholds", () => {
   const at = (s, ox) =>
-    calculateNews2({ ...normal, spo2: s, onOxygen: ox, useScale2: true }).parameters.spo2.score;
+    calculateNews2({ ...normal, spo2: s, onOxygen: ox, useScale2: true })
+      .parameters.spo2.score;
   assert.equal(at(83, false), 3);
   assert.equal(at(84, false), 2);
   assert.equal(at(85, false), 2);
@@ -143,7 +161,6 @@ test("Scale 2 thresholds", () => {
 test("Scale 1 is the default — Scale 2 must be asked for", () => {
   assert.equal(calculateNews2(normal).scale, 1);
 });
-
 
 // ---- Bands and the single-parameter rule ----
 test("band boundaries", () => {
@@ -212,7 +229,6 @@ test("a peri-arrest patient scores at the top", () => {
   assert.equal(r.redFlagParameters.length, 6);
 });
 
-
 // ---- Incomplete observations ----
 test("an incomplete set refuses to produce a total", () => {
   const r = calculateNews2({ respiratoryRate: 16, spo2: 98, pulse: 72 });
@@ -252,7 +268,6 @@ test("malformed input never throws", () => {
   assert.doesNotThrow(() => calculateNews2({ respiratoryRate: "sixteen" }));
 });
 
-
 // ---- Trend ----
 test("a rise of two or more is flagged even inside a calm band", () => {
   const before = calculateNews2({ ...normal, pulse: 95 }); // 1
@@ -288,7 +303,10 @@ test("no trend is claimed when either set is incomplete", () => {
 
 test("every band carries the monitoring frequency and response verbatim", () => {
   for (const band of Object.values(RISK_BANDS)) {
-    assert.ok(band.monitoringFrequency.length > 0, `${band.key} has no monitoring frequency`);
+    assert.ok(
+      band.monitoringFrequency.length > 0,
+      `${band.key} has no monitoring frequency`,
+    );
     assert.ok(band.response.length > 0, `${band.key} has no response`);
     assert.ok(["normal", "caution", "urgent", "critical"].includes(band.tier));
   }
@@ -300,7 +318,11 @@ test("an unreadable value counts as MISSING, never as a score of 3", () => {
   assert.equal(r.complete, false, "the set must not claim to be complete");
   assert.equal(r.total, null, "and must not produce a total");
   assert.ok(r.missing.includes("respiratoryRate"));
-  assert.equal(r.parameters.respiratoryRate, undefined, "no score is invented for it");
+  assert.equal(
+    r.parameters.respiratoryRate,
+    undefined,
+    "no score is invented for it",
+  );
 });
 
 test("NaN and Infinity are treated the same way", () => {

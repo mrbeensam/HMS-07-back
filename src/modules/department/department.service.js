@@ -13,7 +13,10 @@ import {
  * hospital would put that hospital's staff member's name on this one's list.
  */
 async function assertHeadInHospital(hospitalId, headId) {
-  if (headId && !(await UserModel.exists({ _id: headId, hospitalId, isDeleted: false }))) {
+  if (
+    headId &&
+    !(await UserModel.exists({ _id: headId, hospitalId, isDeleted: false }))
+  ) {
     throw new AppError("Head of department not found", 404);
   }
 }
@@ -32,9 +35,13 @@ class DepartmentService {
       ],
     });
     if (clash) {
-      throw new AppError("A department with that name or code already exists", 409, {
-        code: "DEPARTMENT_EXISTS",
-      });
+      throw new AppError(
+        "A department with that name or code already exists",
+        409,
+        {
+          code: "DEPARTMENT_EXISTS",
+        },
+      );
     }
 
     return await DepartmentModel.create({ ...data, hospitalId });
@@ -56,7 +63,10 @@ class DepartmentService {
       limit,
       sortBy: "name",
       sortDir: "asc",
-      populate: { path: "headOfDepartmentId", select: "firstName lastName designation" },
+      populate: {
+        path: "headOfDepartmentId",
+        select: "firstName lastName designation",
+      },
     });
   }
 
@@ -77,8 +87,10 @@ class DepartmentService {
 
     if (patch.code || patch.name) {
       const or = [];
-      if (patch.code) or.push({ code: new RegExp(`^${escapeRegex(patch.code)}$`, "i") });
-      if (patch.name) or.push({ name: new RegExp(`^${escapeRegex(patch.name)}$`, "i") });
+      if (patch.code)
+        or.push({ code: new RegExp(`^${escapeRegex(patch.code)}$`, "i") });
+      if (patch.name)
+        or.push({ name: new RegExp(`^${escapeRegex(patch.name)}$`, "i") });
       const clash = await DepartmentModel.findOne({
         hospitalId,
         isDeleted: false,
@@ -86,9 +98,13 @@ class DepartmentService {
         $or: or,
       });
       if (clash) {
-        throw new AppError("A department with that name or code already exists", 409, {
-          code: "DEPARTMENT_EXISTS",
-        });
+        throw new AppError(
+          "A department with that name or code already exists",
+          409,
+          {
+            code: "DEPARTMENT_EXISTS",
+          },
+        );
       }
     }
 
@@ -106,13 +122,24 @@ class DepartmentService {
     requireHospital(hospitalId, "departmentService.deactivate");
 
     const [staff, wards] = await Promise.all([
-      UserModel.countDocuments({ hospitalId, departmentId: id, isDeleted: false, isActive: true }),
-      WardModel.countDocuments({ hospitalId, departmentId: id, isDeleted: false, isActive: true }),
+      UserModel.countDocuments({
+        hospitalId,
+        departmentId: id,
+        isDeleted: false,
+        isActive: true,
+      }),
+      WardModel.countDocuments({
+        hospitalId,
+        departmentId: id,
+        isDeleted: false,
+        isActive: true,
+      }),
     ]);
 
     if (staff > 0 || wards > 0) {
       const parts = [];
-      if (staff) parts.push(`${staff} active ${staff === 1 ? "person" : "people"}`);
+      if (staff)
+        parts.push(`${staff} active ${staff === 1 ? "person" : "people"}`);
       if (wards) parts.push(`${wards} ${wards === 1 ? "ward" : "wards"}`);
       throw new AppError(
         `This department still has ${parts.join(" and ")} attached. Move them first.`,

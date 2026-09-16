@@ -6,7 +6,8 @@
 export const SHORT_DATED_DAYS = 90;
 
 const pad = (n) => String(n).padStart(2, "0");
-const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const daysInMonth = (year, month) =>
+  new Date(Date.UTC(year, month, 0)).getUTCDate();
 
 /**
  * Parse a pack expiry: "2027-03-31", "03/2027", "3-2027", "2027-03". Month-year means the last
@@ -50,7 +51,11 @@ export function isExpired(expiryDate, today) {
   return expiryDate < today;
 }
 
-export function expiryStatus(expiryDate, today, shortDatedDays = SHORT_DATED_DAYS) {
+export function expiryStatus(
+  expiryDate,
+  today,
+  shortDatedDays = SHORT_DATED_DAYS,
+) {
   const days = daysBetween(today, expiryDate);
   if (days < 0) return { status: "expired", days };
   if (days <= shortDatedDays) return { status: "short_dated", days };
@@ -66,7 +71,8 @@ export function usableBatches(batches, today) {
     .sort(
       (a, b) =>
         a.expiryDate.localeCompare(b.expiryDate) ||
-        new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime(),
+        new Date(a.createdAt ?? 0).getTime() -
+          new Date(b.createdAt ?? 0).getTime(),
     );
 }
 
@@ -92,7 +98,13 @@ export function planFefo(batches, quantity, today) {
  * Validation errors for a chosen allocation. Any batch may be chosen, but not an expired one,
  * one of another item or location, or more than it holds.
  */
-export function checkAllocations({ batches, allocations, today, itemId = null, location = null }) {
+export function checkAllocations({
+  batches,
+  allocations,
+  today,
+  itemId = null,
+  location = null,
+}) {
   const errors = [];
   const byId = new Map(batches.map((b) => [idOf(b), b]));
   const seen = new Set();
@@ -100,7 +112,10 @@ export function checkAllocations({ batches, allocations, today, itemId = null, l
   for (const a of allocations) {
     const b = byId.get(String(a.batchId));
     if (!b) {
-      errors.push({ code: "BATCH_NOT_FOUND", message: "One of the chosen batches does not exist here." });
+      errors.push({
+        code: "BATCH_NOT_FOUND",
+        message: "One of the chosen batches does not exist here.",
+      });
       continue;
     }
     if (seen.has(idOf(b))) {
@@ -155,19 +170,35 @@ export function checkAllocations({ batches, allocations, today, itemId = null, l
  * PH-02 stock status. Low = less than needed or at reorder level. Only-expired stock is
  * out of stock, with a note saying so.
  */
-export function availability({ usable, needed = 0, reorderLevel = 0, expiredQuantity = 0 }) {
+export function availability({
+  usable,
+  needed = 0,
+  reorderLevel = 0,
+  expiredQuantity = 0,
+}) {
   if (usable <= 0) {
     return {
       status: "out_of_stock",
       label: "Out of stock",
-      note: expiredQuantity > 0 ? `${expiredQuantity} on the shelf, all expired` : "",
+      note:
+        expiredQuantity > 0
+          ? `${expiredQuantity} on the shelf, all expired`
+          : "",
     };
   }
   if (needed > 0 && usable < needed) {
-    return { status: "low_stock", label: "Low stock", note: `Only ${usable} of ${needed} available` };
+    return {
+      status: "low_stock",
+      label: "Low stock",
+      note: `Only ${usable} of ${needed} available`,
+    };
   }
   if (usable <= reorderLevel) {
-    return { status: "low_stock", label: "Low stock", note: `At or below the reorder level of ${reorderLevel}` };
+    return {
+      status: "low_stock",
+      label: "Low stock",
+      note: `At or below the reorder level of ${reorderLevel}`,
+    };
   }
   return { status: "in_stock", label: "In stock", note: "" };
 }

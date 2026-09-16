@@ -72,8 +72,18 @@ router.post(
 );
 
 // ---- Notes ------------------------------------------------------------------
-router.post("/notes", NOTES, validateRequest(addNoteSchema), nursingController.addNote);
-router.get("/notes", VIEW_VITALS, validateRequest(noteListSchema), nursingController.notes);
+router.post(
+  "/notes",
+  NOTES,
+  validateRequest(addNoteSchema),
+  nursingController.addNote,
+);
+router.get(
+  "/notes",
+  VIEW_VITALS,
+  validateRequest(noteListSchema),
+  nursingController.notes,
+);
 
 // ---- NU-04: the drug round --------------------------------------------------
 router.get(
@@ -91,7 +101,12 @@ router.post(
 );
 
 // ---- NU-05: SBAR handover ---------------------------------------------------
-router.post("/handovers", HANDOVER, validateRequest(handoverSchema), nursingController.submitHandover);
+router.post(
+  "/handovers",
+  HANDOVER,
+  validateRequest(handoverSchema),
+  nursingController.submitHandover,
+);
 router.get(
   "/handovers",
   VIEW_VITALS,

@@ -1,6 +1,10 @@
 import { laboratoryService } from "./laboratory.service.js";
 import { sweepInBackground } from "./labEscalation.js";
-import { toLabTestDto, toLabOrderDto, toQueueRowDto } from "./laboratory.dto.js";
+import {
+  toLabTestDto,
+  toLabOrderDto,
+  toQueueRowDto,
+} from "./laboratory.dto.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
 import { emitToRole, emitToUser } from "../../config/socket.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
@@ -24,18 +28,28 @@ const laboratoryController = {
       category,
       includeInactive: includeInactive === "true",
     });
-    sendSuccess(res, { data: tests.map((t) => toLabTestDto(t, { showPrice: seesPrice(req.user) })) });
+    sendSuccess(res, {
+      data: tests.map((t) =>
+        toLabTestDto(t, { showPrice: seesPrice(req.user) }),
+      ),
+    });
   }),
 
   createTest: asyncHandler(async (req, res) => {
-    const test = await laboratoryService.createTest(req.user.hospitalId, req.validated.body);
+    const test = await laboratoryService.createTest(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.LAB_TEST_CREATE,
       entityType: "LabTest",
       entityId: test._id,
       description: `Added ${test.code} ${test.name} to the laboratory catalogue`,
     });
-    sendSuccess(res, { statusCode: 201, data: toLabTestDto(test, { showPrice: seesPrice(req.user) }) });
+    sendSuccess(res, {
+      statusCode: 201,
+      data: toLabTestDto(test, { showPrice: seesPrice(req.user) }),
+    });
   }),
 
   updateTest: asyncHandler(async (req, res) => {
@@ -50,11 +64,15 @@ const laboratoryController = {
       entityId: test._id,
       description: `Changed ${test.code} in the laboratory catalogue (${Object.keys(req.validated.body).join(", ")})`,
     });
-    sendSuccess(res, { data: toLabTestDto(test, { showPrice: seesPrice(req.user) }) });
+    sendSuccess(res, {
+      data: toLabTestDto(test, { showPrice: seesPrice(req.user) }),
+    });
   }),
 
   loadStandardCatalogue: asyncHandler(async (req, res) => {
-    const result = await laboratoryService.loadStandardCatalogue(req.user.hospitalId);
+    const result = await laboratoryService.loadStandardCatalogue(
+      req.user.hospitalId,
+    );
     auditService.record(req, {
       action: AUDIT.LAB_TEST_CREATE,
       entityType: "LabTest",
@@ -65,7 +83,10 @@ const laboratoryController = {
 
   // ---- LB-01 ----------------------------------------------------------------
   order: asyncHandler(async (req, res) => {
-    const { groupNumber, orders } = await laboratoryService.order(req.user, req.validated.body);
+    const { groupNumber, orders } = await laboratoryService.order(
+      req.user,
+      req.validated.body,
+    );
 
     auditService.record(req, {
       action: AUDIT.LAB_ORDER,
@@ -76,7 +97,9 @@ const laboratoryController = {
     });
 
     // The lab's queue updates on its own screen, without anyone refreshing.
-    emitToRole(String(req.user.hospitalId), "lab", "lab:queue-changed", { groupNumber });
+    emitToRole(String(req.user.hospitalId), "lab", "lab:queue-changed", {
+      groupNumber,
+    });
 
     sendSuccess(res, {
       statusCode: 201,
@@ -108,7 +131,10 @@ const laboratoryController = {
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
     });
-    sendSuccess(res, { data: rows.map(toQueueRowDto), meta: { total: rows.length } });
+    sendSuccess(res, {
+      data: rows.map(toQueueRowDto),
+      meta: { total: rows.length },
+    });
   }),
 
   getById: asyncHandler(async (req, res) => {
@@ -129,7 +155,12 @@ const laboratoryController = {
   // ---- LB-03 ----------------------------------------------------------------
   advance: asyncHandler(async (req, res) => {
     const { to, note } = req.validated.body;
-    const order = await laboratoryService.advance(req.user, req.validated.params.id, to, note);
+    const order = await laboratoryService.advance(
+      req.user,
+      req.validated.params.id,
+      to,
+      note,
+    );
 
     auditService.record(req, {
       action: to === "reported" ? AUDIT.LAB_REPORT : AUDIT.LAB_STAGE,
@@ -152,7 +183,10 @@ const laboratoryController = {
     }
     emitToRole(String(req.user.hospitalId), "lab", "lab:queue-changed", {});
 
-    const { order: full, prior } = await laboratoryService.getById(req.user.hospitalId, order._id);
+    const { order: full, prior } = await laboratoryService.getById(
+      req.user.hospitalId,
+      order._id,
+    );
     sendSuccess(res, { data: orderDto(req, full, { prior }) });
   }),
 
@@ -169,7 +203,10 @@ const laboratoryController = {
       patientId: order.patientId,
       description: `Rejected the sample for ${order.orderNumber} ${order.testName}: ${req.validated.body.reason}`,
     });
-    const { order: full, prior } = await laboratoryService.getById(req.user.hospitalId, order._id);
+    const { order: full, prior } = await laboratoryService.getById(
+      req.user.hospitalId,
+      order._id,
+    );
     sendSuccess(res, { data: orderDto(req, full, { prior }) });
   }),
 
@@ -186,10 +223,15 @@ const laboratoryController = {
       entityId: order._id,
       patientId: order.patientId,
       description: `Entered results for ${order.orderNumber} ${order.testName}${
-        interpretation.hasCritical ? ` (critical: ${interpretation.criticalParameters.join(", ")})` : ""
+        interpretation.hasCritical
+          ? ` (critical: ${interpretation.criticalParameters.join(", ")})`
+          : ""
       }`,
     });
-    const { order: full, prior } = await laboratoryService.getById(req.user.hospitalId, order._id);
+    const { order: full, prior } = await laboratoryService.getById(
+      req.user.hospitalId,
+      order._id,
+    );
     sendSuccess(res, {
       data: {
         order: orderDto(req, full, { prior }),
@@ -239,7 +281,10 @@ const laboratoryController = {
   }),
 
   markReviewed: asyncHandler(async (req, res) => {
-    const order = await laboratoryService.markReviewed(req.user, req.validated.params.id);
+    const order = await laboratoryService.markReviewed(
+      req.user,
+      req.validated.params.id,
+    );
     sendSuccess(res, { data: orderDto(req, order) });
   }),
 
@@ -248,7 +293,9 @@ const laboratoryController = {
     // Doctors default to their own orders; laboratory staff see the hospital's.
     const scope =
       req.validated.query.scope ??
-      (userHasPermission(req.user, PERMISSIONS.LAB_REQUEST_CREATE) ? "mine" : "all");
+      (userHasPermission(req.user, PERMISSIONS.LAB_REQUEST_CREATE)
+        ? "mine"
+        : "all");
     const buckets = await laboratoryService.inbox(req.user, {
       scope,
       patientId: req.validated.query.patientId,

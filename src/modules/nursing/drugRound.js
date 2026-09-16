@@ -1,6 +1,5 @@
 import { dosesPerDay } from "../prescription/prescription.service.js";
 
-
 /**
  * Maps a prescribed frequency to ward round times ("HH:MM" wall-clock, not instants).
  * Positional notation (`1-0-1`) is read by position; word forms use fixed ward patterns.
@@ -18,7 +17,8 @@ const STANDARD_PATTERN = Object.freeze({
   6: ["06:00", "10:00", "14:00", "18:00", "22:00", "02:00"],
 });
 
-const POSITIONAL = /^(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)(?:\s*-\s*(\d+(?:\/\d+)?))?$/;
+const POSITIONAL =
+  /^(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)\s*-\s*(\d+(?:\/\d+)?)(?:\s*-\s*(\d+(?:\/\d+)?))?$/;
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -26,7 +26,9 @@ function pad(n) {
 
 /** Round times for one day. `[]` for PRN, stat or unrecognised frequencies (unscheduled on the MAR). */
 export function roundTimesFor(frequency) {
-  const f = String(frequency || "").toLowerCase().trim();
+  const f = String(frequency || "")
+    .toLowerCase()
+    .trim();
   if (!f) return [];
 
   if (/\bsos\b|\bprn\b|\bas needed\b|\bif required\b/.test(f)) return [];

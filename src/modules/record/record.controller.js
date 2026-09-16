@@ -17,7 +17,10 @@ export function toAccessDto(access) {
 const recordController = {
   /** MR-01: the record as this role may see it; `scope` is returned so the client can label the view. */
   forPatient: asyncHandler(async (req, res) => {
-    const record = await recordService.forPatient(req.user, req.validated.params.patientId);
+    const record = await recordService.forPatient(
+      req.user,
+      req.validated.params.patientId,
+    );
 
     const viaBreakGlass = Boolean(record.access?.viaBreakGlass);
     auditService.record(req, {
@@ -29,7 +32,10 @@ const recordController = {
       breakGlass: viaBreakGlass,
       reason: viaBreakGlass ? record.access.grant.reason : "",
       description: `${viaBreakGlass ? "EMERGENCY ACCESS: opened" : "Opened"} the medical record of ${record.patient.patientId} (${record.scope} view)`,
-      metadata: { scope: record.scope, ...(viaBreakGlass ? { grantId: String(record.access.grant._id) } : {}) },
+      metadata: {
+        scope: record.scope,
+        ...(viaBreakGlass ? { grantId: String(record.access.grant._id) } : {}),
+      },
     });
 
     sendSuccess(res, {

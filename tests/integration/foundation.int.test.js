@@ -69,22 +69,23 @@ test("security headers are set and the server does not name itself", async () =>
 });
 
 test("the hospital scoping tripwire refuses an unscoped query rather than returning everything", async () => {
-  const { requireHospital } = await import(
-    "../../src/modules/common/shared-crud/resourceRepositoryHelpers.js"
-  );
+  const { requireHospital } =
+    await import("../../src/modules/common/shared-crud/resourceRepositoryHelpers.js");
   assert.throws(
     () => requireHospital(undefined, "test.query"),
     /refusing to run an unscoped tenant query/,
   );
-  assert.throws(() => requireHospital("", "test.query"), /hospitalId is required/);
+  assert.throws(
+    () => requireHospital("", "test.query"),
+    /hospitalId is required/,
+  );
   assert.equal(requireHospital("abc", "test.query"), "abc");
 });
 
 test("the per-hospital sequence generator is atomic and gapless", async () => {
   const mongoose = h.mongoose;
-  const { nextSequence, nextFormattedId } = await import(
-    "../../src/modules/common/counter.model.js"
-  );
+  const { nextSequence, nextFormattedId } =
+    await import("../../src/modules/common/counter.model.js");
   const hospitalId = new mongoose.Types.ObjectId();
 
   // fired together, not in sequence — two reception desks registering at once.
@@ -102,7 +103,8 @@ test("the per-hospital sequence generator is atomic and gapless", async () => {
 
 test("two hospitals do not share a counter", async () => {
   const mongoose = h.mongoose;
-  const { nextSequence } = await import("../../src/modules/common/counter.model.js");
+  const { nextSequence } =
+    await import("../../src/modules/common/counter.model.js");
   const a = new mongoose.Types.ObjectId();
   const b = new mongoose.Types.ObjectId();
 

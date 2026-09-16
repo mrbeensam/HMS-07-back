@@ -17,7 +17,17 @@ router.use(authenticate);
 const MANAGE = requirePermission(PERMISSIONS.MANAGE_ROLES);
 
 router.get("/", MANAGE, roleController.list);
-router.put("/:role", MANAGE, validateRequest(updateRoleSchema), roleController.update);
-router.post("/:role/reset", MANAGE, validateRequest(resetRoleSchema), roleController.reset);
+router.put(
+  "/:role",
+  MANAGE,
+  validateRequest(updateRoleSchema),
+  roleController.update,
+);
+router.post(
+  "/:role/reset",
+  MANAGE,
+  validateRequest(resetRoleSchema),
+  roleController.reset,
+);
 
 export default router;

@@ -33,7 +33,8 @@ export const newPasswordSchema = z
   .max(128)
   .superRefine((value, ctx) => {
     const problem = passwordWeakness(value);
-    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    if (problem)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
   });
 
 /** Indian mobile, stored E.164-ish. Accepts the forms staff actually type. */

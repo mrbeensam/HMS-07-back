@@ -34,7 +34,11 @@ export function computeTotals(lines, discountPaise = 0) {
   const taxBeforeDiscount = lines.reduce((n, l) => n + (l.taxPaise || 0), 0);
   const discount = Math.max(0, Math.min(discountPaise || 0, subtotalPaise));
   const taxPaise =
-    subtotalPaise === 0 ? 0 : roundHalfUp((taxBeforeDiscount * (subtotalPaise - discount)) / subtotalPaise);
+    subtotalPaise === 0
+      ? 0
+      : roundHalfUp(
+          (taxBeforeDiscount * (subtotalPaise - discount)) / subtotalPaise,
+        );
   return {
     subtotalPaise,
     discountPaise: discount,
@@ -51,15 +55,46 @@ export function formatRupees(paise) {
   const p = String(abs % 100).padStart(2, "0");
   const last3 = rupees.slice(-3);
   const rest = rupees.slice(0, -3);
-  const grouped = rest ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${last3}` : last3;
+  const grouped = rest
+    ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},${last3}`
+    : last3;
   return `${negative ? "-" : ""}₹${grouped}.${p}`;
 }
 
 const ONES = [
-  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-  "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+  "",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+  "Thirteen",
+  "Fourteen",
+  "Fifteen",
+  "Sixteen",
+  "Seventeen",
+  "Eighteen",
+  "Nineteen",
 ];
-const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const TENS = [
+  "",
+  "",
+  "Twenty",
+  "Thirty",
+  "Forty",
+  "Fifty",
+  "Sixty",
+  "Seventy",
+  "Eighty",
+  "Ninety",
+];
 
 function belowHundred(n) {
   if (n < 20) return ONES[n];
@@ -69,7 +104,9 @@ function belowHundred(n) {
 function belowThousand(n) {
   const h = Math.floor(n / 100);
   const r = n % 100;
-  return [h ? `${ONES[h]} Hundred` : "", r ? belowHundred(r) : ""].filter(Boolean).join(" ");
+  return [h ? `${ONES[h]} Hundred` : "", r ? belowHundred(r) : ""]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** the amount in words, in the Indian system: crore, lakh, thousand. */

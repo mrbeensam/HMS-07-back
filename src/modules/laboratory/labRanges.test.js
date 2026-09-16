@@ -14,7 +14,9 @@ import {
 import { STANDARD_LAB_TESTS } from "./labCatalog.js";
 
 const find = (testCode, paramCode) =>
-  STANDARD_LAB_TESTS.find((t) => t.code === testCode).parameters.find((p) => p.code === paramCode);
+  STANDARD_LAB_TESTS.find((t) => t.code === testCode).parameters.find(
+    (p) => p.code === paramCode,
+  );
 
 const K = find("RFT", "K");
 const HB = find("CBC", "HB");
@@ -26,7 +28,6 @@ const NS1 = find("DENGUE", "NS1");
 
 const adultMan = { sex: "male", ageYears: 45 };
 const adultWoman = { sex: "female", ageYears: 45 };
-
 
 // ---- Critical values -------------------------------------------------------
 test("a potassium of 6.8 is critical, not merely high", () => {
@@ -50,7 +51,6 @@ test("the normal range is inclusive at both ends", () => {
   assert.equal(flagParameter(K, "3.5", adultMan).flag, FLAGS.NORMAL);
   assert.equal(flagParameter(K, "5.1", adultMan).flag, FLAGS.NORMAL);
 });
-
 
 // ---- Sex and age -----------------------------------------------------------
 test("a haemoglobin of 12.5 is normal for a woman and low for a man", () => {
@@ -86,11 +86,17 @@ test("with no age recorded, no range is assumed — but critical values still fi
 });
 
 test("an age-independent range still applies when age is unknown", () => {
-  assert.equal(flagParameter(K, "5.3", { sex: "male", ageYears: null }).flag, FLAGS.HIGH);
+  assert.equal(
+    flagParameter(K, "5.3", { sex: "male", ageYears: null }).flag,
+    FLAGS.HIGH,
+  );
 });
 
 test("sex recorded as other with only sex-specific ranges gets no range, and says why", () => {
-  const r = flagParameter(find("LFT", "ALT"), "40", { sex: "other", ageYears: 30 });
+  const r = flagParameter(find("LFT", "ALT"), "40", {
+    sex: "other",
+    ageYears: 30,
+  });
   assert.equal(r.flag, FLAGS.NONE);
   assert.match(r.rangeNote, /depends on sex/);
 });
@@ -102,14 +108,22 @@ test("age bands are half-open — twelve exactly is the adult band", () => {
 
 test("exact age is fractional, so neonates are not all 'zero'", () => {
   const asOf = new Date("2026-09-14T00:00:00Z");
-  const threeWeeks = exactAgeYears({ dateOfBirth: new Date("2026-08-24T00:00:00Z") }, asOf);
-  const elevenMonths = exactAgeYears({ dateOfBirth: new Date("2025-10-14T00:00:00Z") }, asOf);
+  const threeWeeks = exactAgeYears(
+    { dateOfBirth: new Date("2026-08-24T00:00:00Z") },
+    asOf,
+  );
+  const elevenMonths = exactAgeYears(
+    { dateOfBirth: new Date("2025-10-14T00:00:00Z") },
+    asOf,
+  );
   assert.ok(threeWeeks < 0.08);
   assert.ok(elevenMonths > 0.5);
-  assert.equal(exactAgeYears({ approximateAgeYears: 1, approximateAgeMonths: 6 }), 1.5);
+  assert.equal(
+    exactAgeYears({ approximateAgeYears: 1, approximateAgeMonths: 6 }),
+    1.5,
+  );
   assert.equal(exactAgeYears({}), null);
 });
-
 
 // ---- Reading the value -----------------------------------------------------
 
@@ -136,7 +150,6 @@ test("numbers parse with or without a leading digit", () => {
   assert.equal(parseNumeric(Number.NaN).invalid, true);
 });
 
-
 // ---- Censored values -------------------------------------------------------
 test("a troponin below the detection limit is normal", () => {
   const r = flagParameter(TNI, "<0.01", adultMan);
@@ -155,7 +168,6 @@ test("a censored value that straddles a boundary is indeterminate, not normal", 
   assert.equal(r.isCritical, false);
 });
 
-
 // ---- Text results ----------------------------------------------------------
 test("a positive dengue NS1 is abnormal", () => {
   assert.equal(flagParameter(NS1, "Positive").flag, FLAGS.ABNORMAL);
@@ -165,7 +177,10 @@ test("a positive dengue NS1 is abnormal", () => {
 });
 
 test("falciparum malaria is a critical result, vivax is abnormal", () => {
-  assert.equal(flagParameter(MPAG, "Positive (P. falciparum)").isCritical, true);
+  assert.equal(
+    flagParameter(MPAG, "Positive (P. falciparum)").isCritical,
+    true,
+  );
   assert.equal(flagParameter(MPAG, "Positive (P. vivax)").flag, FLAGS.ABNORMAL);
 });
 
@@ -174,7 +189,6 @@ test("an answer that is not one of the recorded choices is refused", () => {
   assert.equal(r.invalid, true);
   assert.match(r.reason, /Negative, Positive/);
 });
-
 
 // ---- Delta checks ----------------------------------------------------------
 
@@ -202,9 +216,11 @@ test("an absolute delta threshold works where a percentage would not", () => {
 test("delta checks skip censored values and first results", () => {
   const current = flagParameter(TNI, "<0.01", adultMan);
   assert.equal(deltaCheck(TNI, current, { value: 0.02 }), null);
-  assert.equal(deltaCheck(CREAT, flagParameter(CREAT, "1.0", adultMan), undefined), null);
+  assert.equal(
+    deltaCheck(CREAT, flagParameter(CREAT, "1.0", adultMan), undefined),
+    null,
+  );
 });
-
 
 // ---- A whole test ----------------------------------------------------------
 test("interpreting a renal panel names missing, invalid and critical parameters", () => {
@@ -221,7 +237,10 @@ test("interpreting a renal panel names missing, invalid and critical parameters"
   assert.equal(out.hasCritical, true);
   assert.deepEqual(out.criticalParameters, ["Potassium"]);
   // Chloride is optional; its absence is not a gap.
-  assert.equal(out.results.some((r) => r.code === "CL"), false);
+  assert.equal(
+    out.results.some((r) => r.code === "CL"),
+    false,
+  );
 });
 
 test("a required parameter left blank is reported as missing", () => {
@@ -234,14 +253,17 @@ test("a required parameter left blank is reported as missing", () => {
   assert.deepEqual(out.missingRequired, ["Sodium", "Potassium"]);
 });
 
-
 // ---- The catalogue itself --------------------------------------------------
 test("every test and parameter in the standard catalogue has a unique code", () => {
   const codes = STANDARD_LAB_TESTS.map((t) => t.code);
   assert.equal(new Set(codes).size, codes.length);
   for (const t of STANDARD_LAB_TESTS) {
     const p = t.parameters.map((x) => x.code);
-    assert.equal(new Set(p).size, p.length, `duplicate parameter code in ${t.code}`);
+    assert.equal(
+      new Set(p).size,
+      p.length,
+      `duplicate parameter code in ${t.code}`,
+    );
   }
 });
 
@@ -271,11 +293,22 @@ test("every numeric range is internally consistent", () => {
       assert.ok(p.ranges.length > 0, `${where} has no range`);
 
       for (const r of p.ranges) {
-        assert.ok(r.low <= r.high, `${where}: low ${r.low} above high ${r.high}`);
+        assert.ok(
+          r.low <= r.high,
+          `${where}: low ${r.low} above high ${r.high}`,
+        );
         const cl = r.criticalLow ?? p.criticalLow;
         const ch = r.criticalHigh ?? p.criticalHigh;
-        if (cl != null) assert.ok(cl < r.low, `${where}: critical low ${cl} inside normal range`);
-        if (ch != null) assert.ok(ch > r.high, `${where}: critical high ${ch} inside normal range`);
+        if (cl != null)
+          assert.ok(
+            cl < r.low,
+            `${where}: critical low ${cl} inside normal range`,
+          );
+        if (ch != null)
+          assert.ok(
+            ch > r.high,
+            `${where}: critical high ${ch} inside normal range`,
+          );
         if (r.ageMaxYears != null) {
           assert.ok(r.ageMaxYears > r.ageMinYears, `${where}: empty age band`);
         }
@@ -291,7 +324,11 @@ test("every numeric range is internally consistent", () => {
           const aMax = a.ageMaxYears ?? Infinity;
           const bMax = b.ageMaxYears ?? Infinity;
           const overlap = a.ageMinYears < bMax && b.ageMinYears < aMax;
-          assert.equal(overlap, false, `${where}: overlapping ${a.sex} age bands`);
+          assert.equal(
+            overlap,
+            false,
+            `${where}: overlapping ${a.sex} age bands`,
+          );
         }
       }
     }
@@ -311,7 +348,15 @@ test("a mistyped range is caught and described in words", () => {
         code: "NA",
         name: "Sodium",
         type: "numeric",
-        ranges: [{ sex: "any", ageMinYears: 0, ageMaxYears: null, low: 135, high: 14.5 }],
+        ranges: [
+          {
+            sex: "any",
+            ageMinYears: 0,
+            ageMaxYears: null,
+            low: 135,
+            high: 14.5,
+          },
+        ],
         criticalLow: 140,
       },
       { code: "NA", name: "Sodium again", type: "numeric", ranges: [] },
@@ -326,8 +371,14 @@ test("every choice parameter's flagged answers are real choices", () => {
   for (const t of STANDARD_LAB_TESTS) {
     for (const p of t.parameters) {
       if (p.type !== "choice") continue;
-      for (const v of [...(p.abnormalValues || []), ...(p.criticalValues || [])]) {
-        assert.ok(p.choices.includes(v), `${t.code}.${p.code}: "${v}" is not a choice`);
+      for (const v of [
+        ...(p.abnormalValues || []),
+        ...(p.criticalValues || []),
+      ]) {
+        assert.ok(
+          p.choices.includes(v),
+          `${t.code}.${p.code}: "${v}" is not a choice`,
+        );
       }
     }
   }

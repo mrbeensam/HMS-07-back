@@ -27,7 +27,10 @@ export function parseScanCode(raw) {
   if (code.includes("|")) {
     const parts = code.split("|");
     if (parts[0] !== SCAN_PAYLOAD_VERSION) {
-      return { ok: false, reason: /^HMS\d+$/.test(parts[0]) ? "version" : "format" };
+      return {
+        ok: false,
+        reason: /^HMS\d+$/.test(parts[0]) ? "version" : "format",
+      };
     }
     if (parts.length !== 3) return { ok: false, reason: "format" };
     const [, kind, id] = parts;
@@ -43,6 +46,7 @@ export function parseScanCode(raw) {
 
 export const SCAN_REFUSAL_MESSAGES = Object.freeze({
   empty: "Nothing was scanned.",
-  version: "This label was printed by a different version of the system and cannot be read here.",
+  version:
+    "This label was printed by a different version of the system and cannot be read here.",
   format: "That is not a wristband or specimen code from this system.",
 });

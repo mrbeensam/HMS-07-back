@@ -2,12 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 
-import { toXlsx, toPdf, formatSummary, EXPORT_FORMATS } from "./reportExport.js";
+import {
+  toXlsx,
+  toPdf,
+  formatSummary,
+  EXPORT_FORMATS,
+} from "./reportExport.js";
 
 const report = {
   key: "pharmacy",
   title: "Pharmacy activity",
-  range: { from: "2026-09-01", to: "2026-09-30", days: 30, timeZone: "Asia/Kolkata" },
+  range: {
+    from: "2026-09-01",
+    to: "2026-09-30",
+    days: 30,
+    timeZone: "Asia/Kolkata",
+  },
   department: null,
   departmentBasis: "Prescriptions written by doctors in this department.",
   summary: [
@@ -30,12 +40,19 @@ const report = {
     ],
   },
 };
-const meta = { hospitalName: "City General Hospital", generatedBy: "Asha Menon", generatedAt: new Date("2026-09-30T10:00:00Z") };
+const meta = {
+  hospitalName: "City General Hospital",
+  generatedBy: "Asha Menon",
+  generatedAt: new Date("2026-09-30T10:00:00Z"),
+};
 
 test("summary values read the way the screen shows them, and nothing-to-measure is a dash", () => {
   assert.equal(formatSummary({ value: 1234567 }), "12,34,567");
   assert.equal(formatSummary({ value: 125000.5, unit: "₹" }), "₹ 1,25,000.50");
-  assert.equal(formatSummary({ value: 125000.5, unit: "₹" }, { rupee: "Rs." }), "Rs. 1,25,000.50");
+  assert.equal(
+    formatSummary({ value: 125000.5, unit: "₹" }, { rupee: "Rs." }),
+    "Rs. 1,25,000.50",
+  );
   assert.equal(formatSummary({ value: 12.5, unit: "%" }), "12.5%");
   assert.equal(formatSummary({ value: 1, unit: "days" }), "1 day");
   assert.equal(formatSummary({ value: null, unit: "min" }), "—");
@@ -50,7 +67,10 @@ test("every export format names a content type and extension", () => {
 test("Excel: summary with its filters, the table with numbers kept numeric, the series by day", async () => {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await toXlsx(report, meta));
-  assert.deepEqual(workbook.worksheets.map((w) => w.name), ["Summary", "Table", "By day"]);
+  assert.deepEqual(
+    workbook.worksheets.map((w) => w.name),
+    ["Summary", "Table", "By day"],
+  );
 
   const summary = workbook.getWorksheet("Summary");
   const text = summary.getSheetValues().flat().filter(Boolean).join("\n");
@@ -73,11 +93,21 @@ test("Excel: summary with its filters, the table with numbers kept numeric, the 
 test("PDF: a real PDF, and the rupee sign is written as Rs. the standard fonts can print", async () => {
   const pdf = await toPdf(report, meta);
   assert.equal(pdf.subarray(0, 5).toString("latin1"), "%PDF-");
-  assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length >= 1);
+  assert.ok(
+    (pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length >= 1,
+  );
 });
 
 test("PDF: a long table runs onto more pages rather than off the bottom of one", async () => {
-  const rows = Array.from({ length: 120 }, (_, i) => ({ medicine: `Medicine ${i}`, quantity: i }));
-  const pdf = await toPdf({ ...report, table: { ...report.table, rows } }, meta);
-  assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length >= 3);
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    medicine: `Medicine ${i}`,
+    quantity: i,
+  }));
+  const pdf = await toPdf(
+    { ...report, table: { ...report.table, rows } },
+    meta,
+  );
+  assert.ok(
+    (pdf.toString("latin1").match(/\/Type \/Page\b/g) || []).length >= 3,
+  );
 });

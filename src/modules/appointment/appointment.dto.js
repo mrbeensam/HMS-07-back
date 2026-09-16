@@ -44,7 +44,10 @@ export function toAppointmentDto(a) {
     /** Minutes the patient has been waiting. Null until they arrive. */
     waitingMinutes:
       a.arrivedAt && !a.consultationStartedAt
-        ? Math.max(0, Math.round((Date.now() - new Date(a.arrivedAt).getTime()) / 60000))
+        ? Math.max(
+            0,
+            Math.round((Date.now() - new Date(a.arrivedAt).getTime()) / 60000),
+          )
         : null,
     bookedByName: a.bookedByName || "",
     cancelledByName: a.cancelledByName || "",
@@ -90,7 +93,15 @@ export function toAvailabilityDto(result) {
 }
 
 export function toRosterRowDto(r) {
-  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const DAYS = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+  ];
   return {
     id: String(r._id),
     doctor: doctorSummary(r.doctorId) ?? { id: String(r.doctorId) },

@@ -24,7 +24,9 @@ const tzCache = new Map();
 export async function hospitalTimezone(hospitalId) {
   const key = String(hospitalId);
   if (tzCache.has(key)) return tzCache.get(key);
-  const hospital = await HospitalModel.findById(hospitalId).select("timezone").lean();
+  const hospital = await HospitalModel.findById(hospitalId)
+    .select("timezone")
+    .lean();
   const tz = hospital?.timezone || "Asia/Kolkata";
   tzCache.set(key, tz);
   return tz;
@@ -47,7 +49,14 @@ class RosterService {
     });
     if (!doctor) throw new AppError("Doctor not found", 404);
     // Tenant-check: the department is populated on roster reads.
-    if (data.departmentId && !(await DepartmentModel.exists({ _id: data.departmentId, hospitalId, isDeleted: false }))) {
+    if (
+      data.departmentId &&
+      !(await DepartmentModel.exists({
+        _id: data.departmentId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Department not found", 404);
     }
 
@@ -173,7 +182,9 @@ class RosterService {
       hospitalId,
       role: "doctor",
       isDeleted: false,
-    }).select("firstName lastName designation specialization departmentId isActive");
+    }).select(
+      "firstName lastName designation specialization departmentId isActive",
+    );
     if (!doctor) throw new AppError("Doctor not found", 404);
 
     if (!doctor.isActive) {
@@ -197,7 +208,10 @@ class RosterService {
         isDeleted: false,
         isActive: true,
         effectiveFrom: { $lte: dayStartInstant },
-        $or: [{ effectiveTo: null }, { effectiveTo: { $gte: dayStartInstant } }],
+        $or: [
+          { effectiveTo: null },
+          { effectiveTo: { $gte: dayStartInstant } },
+        ],
       }).lean(),
 
       RosterExceptionModel.find({
@@ -233,7 +247,13 @@ class RosterService {
   }
 
   /** Throw unless this exact slot is bookable now. Re-derived server-side, not trusted from the client. */
-  async assertSlotBookable({ hospitalId, doctorId, date, time, now = new Date() }) {
+  async assertSlotBookable({
+    hospitalId,
+    doctorId,
+    date,
+    time,
+    now = new Date(),
+  }) {
     const day = await this.availability({ hospitalId, doctorId, date, now });
 
     if (!day.available && day.slots.length === 0) {
@@ -247,28 +267,45 @@ class RosterService {
     if (!slot) {
       throw new AppError("That time is not on this doctor's roster", 409, {
         code: "SLOT_NOT_ON_ROSTER",
-        details: { time, available: day.slots.filter((s) => s.available).map((s) => s.time) },
-      });
-    }
-    if (!slot.available) {
-      throw new AppError(`That slot is not available — ${slot.unavailableReason}`, 409, {
-        code: "SLOT_UNAVAILABLE",
         details: {
           time,
-          reason: slot.unavailableReason,
           available: day.slots.filter((s) => s.available).map((s) => s.time),
         },
       });
+    }
+    if (!slot.available) {
+      throw new AppError(
+        `That slot is not available — ${slot.unavailableReason}`,
+        409,
+        {
+          code: "SLOT_UNAVAILABLE",
+          details: {
+            time,
+            reason: slot.unavailableReason,
+            available: day.slots.filter((s) => s.available).map((s) => s.time),
+          },
+        },
+      );
     }
 
     return { slot, date: day.date };
   }
 
   /** Free-slot summary per doctor on a date, in one call. */
-  async doctorsWithAvailability({ hospitalId, departmentId, date, now = new Date() }) {
+  async doctorsWithAvailability({
+    hospitalId,
+    departmentId,
+    date,
+    now = new Date(),
+  }) {
     requireHospital(hospitalId, "rosterService.doctorsWithAvailability");
 
-    const query = { hospitalId, role: "doctor", isActive: true, isDeleted: false };
+    const query = {
+      hospitalId,
+      role: "doctor",
+      isActive: true,
+      isDeleted: false,
+    };
     if (departmentId) query.departmentId = departmentId;
 
     const doctors = await UserModel.find(query)
@@ -277,7 +314,12 @@ class RosterService {
 
     return await Promise.all(
       doctors.map(async (d) => {
-        const day = await this.availability({ hospitalId, doctorId: d._id, date, now });
+        const day = await this.availability({
+          hospitalId,
+          doctorId: d._id,
+          date,
+          now,
+        });
         const free = day.slots.filter((s) => s.available);
         return {
           doctor: d,

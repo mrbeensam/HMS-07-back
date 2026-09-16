@@ -13,7 +13,12 @@ import {
 // A fixed Tuesday as a CALENDAR DATE, not an instant — slots are wall-clock
 // facts and nothing here may depend on the server's timezone.
 const TUESDAY = "2026-09-15";
-const MORNING = { startTime: "10:00", endTime: "13:00", slotMinutes: 15, slotCapacity: 1 };
+const MORNING = {
+  startTime: "10:00",
+  endTime: "13:00",
+  slotMinutes: 15,
+  slotCapacity: 1,
+};
 
 test("time parsing round-trips and rejects nonsense", () => {
   assert.equal(toMinutes("10:00"), 600);
@@ -29,7 +34,11 @@ test("time parsing round-trips and rejects nonsense", () => {
 });
 
 test("a session expands into whole slots that end by closing time", () => {
-  const slots = expandSession({ startTime: "10:00", endTime: "11:00", slotMinutes: 15 });
+  const slots = expandSession({
+    startTime: "10:00",
+    endTime: "11:00",
+    slotMinutes: 15,
+  });
   assert.equal(slots.length, 4);
   assert.equal(slots[0].time, "10:00");
   assert.equal(slots[3].time, "10:45");
@@ -39,7 +48,11 @@ test("a session expands into whole slots that end by closing time", () => {
 // A slot running past the close of clinic is a patient booked after the doctor
 // has gone home.
 test("a slot that would overrun the session is not created", () => {
-  const slots = expandSession({ startTime: "10:00", endTime: "10:50", slotMinutes: 15 });
+  const slots = expandSession({
+    startTime: "10:00",
+    endTime: "10:50",
+    slotMinutes: 15,
+  });
   assert.equal(slots.length, 3);
   assert.equal(slots[2].endTime, "10:45");
 });
@@ -47,11 +60,18 @@ test("a slot that would overrun the session is not created", () => {
 test("a nonsensical session yields nothing rather than throwing", () => {
   assert.deepEqual(expandSession({ startTime: "13:00", endTime: "10:00" }), []);
   assert.deepEqual(expandSession({ startTime: "bad", endTime: "10:00" }), []);
-  assert.deepEqual(expandSession({ startTime: "10:00", endTime: "11:00", slotMinutes: 0 }), []);
+  assert.deepEqual(
+    expandSession({ startTime: "10:00", endTime: "11:00", slotMinutes: 0 }),
+    [],
+  );
 });
 
 test("a normal clinic day offers its slots", () => {
-  const day = buildDaySlots({ date: TUESDAY, rosterRows: [MORNING], todayDate: null });
+  const day = buildDaySlots({
+    date: TUESDAY,
+    rosterRows: [MORNING],
+    todayDate: null,
+  });
   assert.equal(day.available, true);
   assert.equal(day.slots.length, 12);
   assert.ok(day.slots.every((s) => s.available));
@@ -74,7 +94,12 @@ test("a partial block removes only the slots it covers, and says why", () => {
     date: TUESDAY,
     rosterRows: [MORNING],
     exceptions: [
-      { type: "blocked", startTime: "11:00", endTime: "12:00", reason: "In theatre" },
+      {
+        type: "blocked",
+        startTime: "11:00",
+        endTime: "12:00",
+        reason: "In theatre",
+      },
     ],
     todayDate: null,
   });
@@ -98,7 +123,10 @@ test("a booked slot is shown as taken, not hidden", () => {
   });
 
   const slot = findSlot(day, "10:30");
-  assert.ok(slot, "the booked slot was removed from the list instead of marked");
+  assert.ok(
+    slot,
+    "the booked slot was removed from the list instead of marked",
+  );
   assert.equal(slot.available, false);
   assert.equal(slot.unavailableReason, "Fully booked");
   assert.equal(slot.booked, 1);
@@ -173,7 +201,13 @@ test("an extra clinic adds a session on a day with no roster", () => {
     date: TUESDAY,
     rosterRows: [],
     exceptions: [
-      { type: "extra", startTime: "17:00", endTime: "18:00", slotMinutes: 20, slotCapacity: 1 },
+      {
+        type: "extra",
+        startTime: "17:00",
+        endTime: "18:00",
+        slotMinutes: 20,
+        slotCapacity: 1,
+      },
     ],
     todayDate: null,
   });
@@ -186,8 +220,18 @@ test("two sessions in one day are merged in time order", () => {
   const day = buildDaySlots({
     date: TUESDAY,
     rosterRows: [
-      { startTime: "10:00", endTime: "11:00", slotMinutes: 30, slotCapacity: 1 },
-      { startTime: "17:00", endTime: "18:00", slotMinutes: 30, slotCapacity: 1 },
+      {
+        startTime: "10:00",
+        endTime: "11:00",
+        slotMinutes: 30,
+        slotCapacity: 1,
+      },
+      {
+        startTime: "17:00",
+        endTime: "18:00",
+        slotMinutes: 30,
+        slotCapacity: 1,
+      },
     ],
     todayDate: null,
   });
@@ -203,13 +247,27 @@ test("overlapping roster rows do not produce a duplicate time", () => {
   const day = buildDaySlots({
     date: TUESDAY,
     rosterRows: [
-      { startTime: "10:00", endTime: "11:00", slotMinutes: 30, slotCapacity: 1 },
-      { startTime: "10:30", endTime: "11:30", slotMinutes: 30, slotCapacity: 1 },
+      {
+        startTime: "10:00",
+        endTime: "11:00",
+        slotMinutes: 30,
+        slotCapacity: 1,
+      },
+      {
+        startTime: "10:30",
+        endTime: "11:30",
+        slotMinutes: 30,
+        slotCapacity: 1,
+      },
     ],
     todayDate: null,
   });
   const times = day.slots.map((s) => s.time);
-  assert.equal(new Set(times).size, times.length, `duplicate slot times: ${times}`);
+  assert.equal(
+    new Set(times).size,
+    times.length,
+    `duplicate slot times: ${times}`,
+  );
   assert.deepEqual(times, ["10:00", "10:30", "11:00"]);
 });
 
@@ -218,14 +276,27 @@ test("a fully booked day reports itself unavailable", () => {
     startMinutes: 600 + i * 15,
     durationMinutes: 15,
   }));
-  const day = buildDaySlots({ date: TUESDAY, rosterRows: [MORNING], bookings, todayDate: null });
+  const day = buildDaySlots({
+    date: TUESDAY,
+    rosterRows: [MORNING],
+    bookings,
+    todayDate: null,
+  });
   assert.equal(day.available, false);
   assert.equal(day.reason, "Fully booked");
-  assert.equal(day.slots.length, 12, "the slots are still listed, just not free");
+  assert.equal(
+    day.slots.length,
+    12,
+    "the slots are still listed, just not free",
+  );
 });
 
 test("findSlot returns null for a time that is not on the roster", () => {
-  const day = buildDaySlots({ date: TUESDAY, rosterRows: [MORNING], todayDate: null });
+  const day = buildDaySlots({
+    date: TUESDAY,
+    rosterRows: [MORNING],
+    todayDate: null,
+  });
   assert.equal(findSlot(day, "09:07"), null);
   assert.equal(findSlot(day, "garbage"), null);
 });

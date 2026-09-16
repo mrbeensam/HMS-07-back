@@ -21,14 +21,20 @@ test("every role in the spec has a default permission set", () => {
       Array.isArray(ROLE_DEFAULT_PERMISSIONS[role]),
       `${role} has no default permissions`,
     );
-    assert.ok(ROLE_DEFAULT_PERMISSIONS[role].length > 0, `${role} grants nothing`);
+    assert.ok(
+      ROLE_DEFAULT_PERMISSIONS[role].length > 0,
+      `${role} grants nothing`,
+    );
   }
 });
 
 test("every default permission is a real permission", () => {
   for (const [role, perms] of Object.entries(ROLE_DEFAULT_PERMISSIONS)) {
     for (const p of perms) {
-      assert.ok(isValidPermission(p), `${role} grants unknown permission "${p}"`);
+      assert.ok(
+        isValidPermission(p),
+        `${role} grants unknown permission "${p}"`,
+      );
     }
   }
 });
@@ -56,16 +62,25 @@ test("the administrator holds no clinical permission", () => {
 });
 
 test("there is no role short-circuit — an admin without the permission is denied", () => {
-  const admin = { role: ROLES.ADMIN, permissions: defaultPermissionsFor(ROLES.ADMIN) };
+  const admin = {
+    role: ROLES.ADMIN,
+    permissions: defaultPermissionsFor(ROLES.ADMIN),
+  };
   assert.equal(userHasPermission(admin, PERMISSIONS.RECORD_VIEW), false);
-  assert.equal(userHasPermission(admin, PERMISSIONS.PRESCRIPTION_CREATE), false);
+  assert.equal(
+    userHasPermission(admin, PERMISSIONS.PRESCRIPTION_CREATE),
+    false,
+  );
   // But they do hold what governance needs.
   assert.equal(userHasPermission(admin, PERMISSIONS.MANAGE_USERS), true);
   assert.equal(userHasPermission(admin, PERMISSIONS.AUDIT_VIEW), true);
 });
 
 test("reception sees demographics but never the clinical record", () => {
-  const rec = { role: ROLES.RECEPTIONIST, permissions: defaultPermissionsFor(ROLES.RECEPTIONIST) };
+  const rec = {
+    role: ROLES.RECEPTIONIST,
+    permissions: defaultPermissionsFor(ROLES.RECEPTIONIST),
+  };
   assert.equal(userHasPermission(rec, PERMISSIONS.PATIENTS_VIEW), true);
   assert.equal(userHasPermission(rec, PERMISSIONS.APPOINTMENTS_MANAGE), true);
   assert.equal(userHasPermission(rec, PERMISSIONS.RECORD_VIEW), false);
@@ -74,7 +89,10 @@ test("reception sees demographics but never the clinical record", () => {
 });
 
 test("billing sees charges but never the clinical reason behind them", () => {
-  const bil = { role: ROLES.BILLING, permissions: defaultPermissionsFor(ROLES.BILLING) };
+  const bil = {
+    role: ROLES.BILLING,
+    permissions: defaultPermissionsFor(ROLES.BILLING),
+  };
   assert.equal(userHasPermission(bil, PERMISSIONS.BILLING_MANAGE), true);
   assert.equal(userHasPermission(bil, PERMISSIONS.PAYMENT_RECORD), true);
   assert.equal(userHasPermission(bil, PERMISSIONS.RECORD_VIEW), false);
@@ -82,7 +100,10 @@ test("billing sees charges but never the clinical reason behind them", () => {
 });
 
 test("a nurse may chart but may not diagnose, order or discharge", () => {
-  const nur = { role: ROLES.NURSE, permissions: defaultPermissionsFor(ROLES.NURSE) };
+  const nur = {
+    role: ROLES.NURSE,
+    permissions: defaultPermissionsFor(ROLES.NURSE),
+  };
   assert.equal(userHasPermission(nur, PERMISSIONS.VITALS_RECORD), true);
   assert.equal(userHasPermission(nur, PERMISSIONS.MEDICATION_ADMINISTER), true);
   assert.equal(userHasPermission(nur, PERMISSIONS.CONSULTATION_MANAGE), false);
@@ -92,21 +113,30 @@ test("a nurse may chart but may not diagnose, order or discharge", () => {
 });
 
 test("lab may report results but may not order a test", () => {
-  const lab = { role: ROLES.LAB, permissions: defaultPermissionsFor(ROLES.LAB) };
+  const lab = {
+    role: ROLES.LAB,
+    permissions: defaultPermissionsFor(ROLES.LAB),
+  };
   assert.equal(userHasPermission(lab, PERMISSIONS.LAB_RESULTS_MANAGE), true);
   assert.equal(userHasPermission(lab, PERMISSIONS.LAB_REQUEST_CREATE), false);
   assert.equal(userHasPermission(lab, PERMISSIONS.PHARMACY_DISPENSE), false);
 });
 
 test("pharmacy may dispense but may not prescribe", () => {
-  const pha = { role: ROLES.PHARMACY, permissions: defaultPermissionsFor(ROLES.PHARMACY) };
+  const pha = {
+    role: ROLES.PHARMACY,
+    permissions: defaultPermissionsFor(ROLES.PHARMACY),
+  };
   assert.equal(userHasPermission(pha, PERMISSIONS.PHARMACY_DISPENSE), true);
   assert.equal(userHasPermission(pha, PERMISSIONS.PRESCRIPTION_CREATE), false);
   assert.equal(userHasPermission(pha, PERMISSIONS.RECORD_VIEW), false);
 });
 
 test("inventory staff reach no patient data at all", () => {
-  const inv = { role: ROLES.INVENTORY, permissions: defaultPermissionsFor(ROLES.INVENTORY) };
+  const inv = {
+    role: ROLES.INVENTORY,
+    permissions: defaultPermissionsFor(ROLES.INVENTORY),
+  };
   assert.equal(userHasPermission(inv, PERMISSIONS.PATIENTS_VIEW), false);
   assert.equal(userHasPermission(inv, PERMISSIONS.RECORD_VIEW), false);
   assert.equal(userHasPermission(inv, PERMISSIONS.INVENTORY_MANAGE), true);
@@ -140,7 +170,10 @@ test("a missing user is denied, never crashed on", () => {
 
 test("a user with a malformed permissions field is denied, not crashed on", () => {
   assert.deepEqual(resolvePermissions({ permissions: "admin" }), []);
-  assert.equal(userHasPermission({ permissions: null }, PERMISSIONS.RECORD_VIEW), false);
+  assert.equal(
+    userHasPermission({ permissions: null }, PERMISSIONS.RECORD_VIEW),
+    false,
+  );
 });
 
 test("permission values are unique", () => {

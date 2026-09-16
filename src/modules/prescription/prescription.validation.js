@@ -12,7 +12,19 @@ const lineSchema = z.object({
   frequency: z.string().trim().min(1, "Enter a frequency").max(60),
   durationDays: z.coerce.number().int().min(1).max(365).nullable().optional(),
   route: z
-    .enum(["oral", "iv", "im", "sc", "topical", "inhaled", "rectal", "ophthalmic", "otic", "nasal", "other"])
+    .enum([
+      "oral",
+      "iv",
+      "im",
+      "sc",
+      "topical",
+      "inhaled",
+      "rectal",
+      "ophthalmic",
+      "otic",
+      "nasal",
+      "other",
+    ])
     .optional(),
   instructions: z.string().trim().max(300).optional(),
   quantity: z.coerce.number().int().min(1).max(1000).nullable().optional(),
@@ -24,7 +36,9 @@ export const checkPrescriptionSchema = z.object({
   body: z.object({
     patientId: objectIdSchema,
     lines: z
-      .array(z.object({ id: z.string().optional(), medicineId: objectIdSchema }))
+      .array(
+        z.object({ id: z.string().optional(), medicineId: objectIdSchema }),
+      )
       .min(1)
       .max(30),
   }),
@@ -52,7 +66,13 @@ export const listPrescriptionsSchema = z.object({
     patientId: objectIdSchema.optional(),
     doctorId: objectIdSchema.optional(),
     status: z
-      .enum(["created", "pending_dispensing", "partially_dispensed", "dispensed", "cancelled"])
+      .enum([
+        "created",
+        "pending_dispensing",
+        "partially_dispensed",
+        "dispensed",
+        "cancelled",
+      ])
       .optional(),
     urgency: z.enum(["routine", "urgent", "stat"]).optional(),
   }),
@@ -71,7 +91,6 @@ export const prescriptionIdParamSchema = z.object({
   query: empty,
   body: empty,
 });
-
 
 // ---- Formulary --------------------------------------------------------------
 export const listMedicinesSchema = z.object({
@@ -94,13 +113,36 @@ export const createMedicineSchema = z.object({
     allergyGroups: z.array(z.string().trim().max(40)).max(10).optional(),
     form: z
       .enum([
-        "tablet", "capsule", "syrup", "suspension", "injection", "infusion",
-        "cream", "ointment", "drops", "inhaler", "patch", "sachet", "other",
+        "tablet",
+        "capsule",
+        "syrup",
+        "suspension",
+        "injection",
+        "infusion",
+        "cream",
+        "ointment",
+        "drops",
+        "inhaler",
+        "patch",
+        "sachet",
+        "other",
       ])
       .optional(),
     strength: z.string().trim().max(60).optional(),
     route: z
-      .enum(["oral", "iv", "im", "sc", "topical", "inhaled", "rectal", "ophthalmic", "otic", "nasal", "other"])
+      .enum([
+        "oral",
+        "iv",
+        "im",
+        "sc",
+        "topical",
+        "inhaled",
+        "rectal",
+        "ophthalmic",
+        "otic",
+        "nasal",
+        "other",
+      ])
       .optional(),
     drugClass: z.string().trim().max(80).optional(),
     atcCode: z.string().trim().max(20).optional(),
@@ -108,7 +150,13 @@ export const createMedicineSchema = z.object({
     isNarcotic: z.boolean().optional(),
     defaultDose: z.string().trim().max(60).optional(),
     defaultFrequency: z.string().trim().max(60).optional(),
-    defaultDurationDays: z.coerce.number().int().min(1).max(365).nullable().optional(),
+    defaultDurationDays: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(365)
+      .nullable()
+      .optional(),
     cautionNote: z.string().trim().max(300).optional(),
   }),
   query: empty,

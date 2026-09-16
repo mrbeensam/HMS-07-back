@@ -1,6 +1,7 @@
 import { toPatientBannerDto } from "../patient/patient.dto.js";
 
-const fullName = (u) => (u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "");
+const fullName = (u) =>
+  u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "";
 
 function prescriptionHeader(rx) {
   return {
@@ -23,11 +24,18 @@ function prescriptionHeader(rx) {
   };
 }
 
-export function toQueueRowDto({ prescription: rx, stockStatus, lineStock, allergiesChangedSinceWritten }) {
+export function toQueueRowDto({
+  prescription: rx,
+  stockStatus,
+  lineStock,
+  allergiesChangedSinceWritten,
+}) {
   const patient = rx.patientId;
   return {
     ...prescriptionHeader(rx),
-    patient: patient?.patientId ? toPatientBannerDto(patient) : { id: String(patient) },
+    patient: patient?.patientId
+      ? toPatientBannerDto(patient)
+      : { id: String(patient) },
     lineCount: rx.lines.filter((l) => l.status !== "cancelled").length,
     lineStock,
     stockStatus,
@@ -69,7 +77,12 @@ export function toDispenseContextDto(ctx) {
       // What the allergy check says NOW.
       currentAlerts: l.currentAlerts,
       item: l.item
-        ? { id: String(l.item._id), code: l.item.code, unit: l.item.unit, unitPrice: l.item.unitPrice ?? null }
+        ? {
+            id: String(l.item._id),
+            code: l.item.code,
+            unit: l.item.unit,
+            unitPrice: l.item.unitPrice ?? null,
+          }
         : null,
       stock: l.stock,
       usableQuantity: l.usableQuantity,
@@ -100,7 +113,11 @@ export function toDispensingDto(d) {
       medicineName: l.medicineName,
       strength: l.strength,
       quantity: l.quantity,
-      batches: l.batches.map((b) => ({ batchNumber: b.batchNumber, expiryDate: b.expiryDate, quantity: b.quantity })),
+      batches: l.batches.map((b) => ({
+        batchNumber: b.batchNumber,
+        expiryDate: b.expiryDate,
+        quantity: b.quantity,
+      })),
       unitPrice: l.unitPrice ?? null,
       amount: l.amount,
       unpriced: l.unpriced,

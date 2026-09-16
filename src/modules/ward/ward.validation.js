@@ -71,7 +71,9 @@ export const createRoomSchema = z.object({
   body: z.object({
     wardId: objectIdSchema,
     number: z.string().trim().min(1).max(20),
-    type: z.enum(["general", "semi-private", "private", "deluxe", "icu"]).optional(),
+    type: z
+      .enum(["general", "semi-private", "private", "deluxe", "icu"])
+      .optional(),
     dailyCharge: z.number().min(0).max(1_000_000).optional(),
   }),
   query: empty,
@@ -134,7 +136,9 @@ export const listBedsSchema = z.object({
     limit: limitSchema,
     wardId: objectIdSchema.optional(),
     roomId: objectIdSchema.optional(),
-    status: z.enum(["available", "occupied", "reserved", "maintenance"]).optional(),
+    status: z
+      .enum(["available", "occupied", "reserved", "maintenance"])
+      .optional(),
   }),
   body: empty,
   params: empty,

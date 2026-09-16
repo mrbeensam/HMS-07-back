@@ -14,7 +14,11 @@ const AuditLogSchema = new mongoose.Schema(
     },
 
     // Denormalised so entries keep the name and role the user had at the time.
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     userName: { type: String, default: "" },
     userRole: { type: String, default: "" },
     employeeId: { type: String, default: "" },
@@ -23,7 +27,11 @@ const AuditLogSchema = new mongoose.Schema(
     action: { type: String, required: true, index: true },
 
     entityType: { type: String, default: "", index: true },
-    entityId: { type: mongoose.Schema.Types.ObjectId, default: null, index: true },
+    entityId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
 
     /** Set whenever the entry concerns a patient, even if the entity is something else. */
     patientId: {
@@ -71,7 +79,9 @@ AuditLogSchema.index({ hospitalId: 1, breakGlass: 1, createdAt: -1 });
 AuditLogSchema.index({ hospitalId: 1, entityType: 1, createdAt: -1 });
 
 function refuseMutation(next) {
-  next(new Error("Audit entries are immutable and cannot be modified or deleted"));
+  next(
+    new Error("Audit entries are immutable and cannot be modified or deleted"),
+  );
 }
 
 // Refuse every query-level write, including the replace forms.
@@ -91,9 +101,13 @@ for (const op of [
 }
 
 // Document-level forms, including save() on a loaded entry, which query hooks never see.
-AuditLogSchema.pre(["deleteOne", "updateOne"], { document: true, query: false }, function pre(next) {
-  refuseMutation(next);
-});
+AuditLogSchema.pre(
+  ["deleteOne", "updateOne"],
+  { document: true, query: false },
+  function pre(next) {
+    refuseMutation(next);
+  },
+);
 AuditLogSchema.pre("save", function pre(next) {
   if (!this.isNew) return refuseMutation(next);
   next();

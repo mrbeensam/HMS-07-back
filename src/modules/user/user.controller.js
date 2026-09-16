@@ -13,23 +13,34 @@ const userController = {
     });
     sendSuccess(res, {
       data: toUserListDto(result.items),
-      meta: { total: result.total, pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 
   getById: asyncHandler(async (req, res) => {
-    const user = await userService.getById(req.validated.params.id, req.user.hospitalId);
+    const user = await userService.getById(
+      req.validated.params.id,
+      req.user.hospitalId,
+    );
     sendSuccess(res, { data: toUserDto(user) });
   }),
 
   create: asyncHandler(async (req, res) => {
-    const { user, tempPassword } = await userService.create(req.user, req.validated.body);
+    const { user, tempPassword } = await userService.create(
+      req.user,
+      req.validated.body,
+    );
 
     auditService.record(req, {
       action: AUDIT.USER_CREATE,
       entityType: "User",
       entityId: user._id,
-      description: `Created ${user.role} account for ${user.firstName} ${user.lastName || ""}`.trim(),
+      description:
+        `Created ${user.role} account for ${user.firstName} ${user.lastName || ""}`.trim(),
       metadata: { role: user.role, employeeId: user.employeeId },
     });
 
@@ -79,12 +90,16 @@ const userController = {
   }),
 
   deactivate: asyncHandler(async (req, res) => {
-    const user = await userService.deactivate(req.user, req.validated.params.id);
+    const user = await userService.deactivate(
+      req.user,
+      req.validated.params.id,
+    );
     auditService.record(req, {
       action: AUDIT.USER_DEACTIVATE,
       entityType: "User",
       entityId: user._id,
-      description: `Deactivated ${user.firstName} ${user.lastName || ""}`.trim(),
+      description:
+        `Deactivated ${user.firstName} ${user.lastName || ""}`.trim(),
     });
     sendSuccess(res, { data: toUserDto(user) });
   }),
@@ -95,7 +110,8 @@ const userController = {
       action: AUDIT.USER_ACTIVATE,
       entityType: "User",
       entityId: user._id,
-      description: `Reactivated ${user.firstName} ${user.lastName || ""}`.trim(),
+      description:
+        `Reactivated ${user.firstName} ${user.lastName || ""}`.trim(),
     });
     sendSuccess(res, { data: toUserDto(user) });
   }),
@@ -109,7 +125,8 @@ const userController = {
       action: AUDIT.USER_CREDENTIAL_RESET,
       entityType: "User",
       entityId: user._id,
-      description: `Reset the credential for ${user.firstName} ${user.lastName || ""}`.trim(),
+      description:
+        `Reset the credential for ${user.firstName} ${user.lastName || ""}`.trim(),
     });
     sendSuccess(res, {
       data: { user: toUserDto(user), temporaryPassword: tempPassword },

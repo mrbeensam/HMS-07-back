@@ -14,7 +14,12 @@ function person(u) {
 function location(a) {
   return {
     ward: a.wardId?.name
-      ? { id: String(a.wardId._id), name: a.wardId.name, code: a.wardId.code, type: a.wardId.type }
+      ? {
+          id: String(a.wardId._id),
+          name: a.wardId.name,
+          code: a.wardId.code,
+          type: a.wardId.type,
+        }
       : a.wardId
         ? { id: String(a.wardId) }
         : null,
@@ -46,13 +51,18 @@ function earlyWarning(a) {
   return {
     score: a.latestNews2Score,
     band: a.latestNews2Band || null,
-    label: band ? `${band.label} · NEWS ${a.latestNews2Score}` : `NEWS ${a.latestNews2Score}`,
+    label: band
+      ? `${band.label} · NEWS ${a.latestNews2Score}`
+      : `NEWS ${a.latestNews2Score}`,
     tier: band?.tier || "normal",
     monitoringFrequency: band?.monitoringFrequency || "",
     response: band?.response || "",
     recordedAt: at,
     // Overdue against the band's monitoring frequency, not a fixed interval.
-    overdue: hoursSince === null ? true : hoursSince > overdueAfterHours(a.latestNews2Band),
+    overdue:
+      hoursSince === null
+        ? true
+        : hoursSince > overdueAfterHours(a.latestNews2Band),
   };
 }
 
@@ -84,7 +94,8 @@ export function toAdmissionListDto(a) {
     reason: a.reason,
     admittedAt: a.admittedAt,
     status: a.status,
-    lengthOfStayDays: typeof a.lengthOfStayDays === "function" ? a.lengthOfStayDays() : null,
+    lengthOfStayDays:
+      typeof a.lengthOfStayDays === "function" ? a.lengthOfStayDays() : null,
     earlyWarning: earlyWarning(a),
     news2Scale: a.useNews2Scale2 ? 2 : 1,
   };
@@ -109,7 +120,10 @@ export function toAdmissionRequestDto(c) {
     consultationId: String(c._id),
     consultationNumber: c.consultationNumber,
     recommendedAt: c.signedAt,
-    patient: p && typeof p === "object" && p.patientId ? toPatientBannerDto(p) : { id: String(p) },
+    patient:
+      p && typeof p === "object" && p.patientId
+        ? toPatientBannerDto(p)
+        : { id: String(p) },
     restricted,
     reason: restricted ? "" : c.admissionReason || "",
     diagnosis: restricted ? "" : primary?.description || "",
@@ -124,7 +138,11 @@ export function toAdmissionDto(a) {
   return {
     ...toAdmissionListDto(a),
     department: a.departmentId?.name
-      ? { id: String(a.departmentId._id), name: a.departmentId.name, code: a.departmentId.code }
+      ? {
+          id: String(a.departmentId._id),
+          name: a.departmentId.name,
+          code: a.departmentId.code,
+        }
       : null,
     consultationId: a.consultationId ? String(a.consultationId) : null,
     provisionalDiagnosis: a.provisionalDiagnosis || "",

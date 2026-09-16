@@ -15,9 +15,13 @@ import { laboratoryService } from "../src/modules/laboratory/laboratory.service.
 async function main() {
   await connectDb();
 
-  const hospitals = await HospitalModel.find({ isDeleted: { $ne: true } }).select("_id name code");
+  const hospitals = await HospitalModel.find({
+    isDeleted: { $ne: true },
+  }).select("_id name code");
   for (const hospital of hospitals) {
-    const { added } = await laboratoryService.loadStandardCatalogue(hospital._id);
+    const { added } = await laboratoryService.loadStandardCatalogue(
+      hospital._id,
+    );
     logger.info(
       { hospital: hospital.code, added: added.length },
       added.length

@@ -59,10 +59,38 @@ test("expiry status: expired, short-dated, fine", () => {
 
 const today = "2026-09-14";
 const batches = [
-  { _id: "late", itemId: "amox", location: "pharmacy", batchNumber: "B-LATE", expiryDate: "2027-12-31", quantityOnHand: 100 },
-  { _id: "expired", itemId: "amox", location: "pharmacy", batchNumber: "B-OLD", expiryDate: "2026-08-31", quantityOnHand: 50 },
-  { _id: "soon", itemId: "amox", location: "pharmacy", batchNumber: "B-SOON", expiryDate: "2026-10-31", quantityOnHand: 10 },
-  { _id: "empty", itemId: "amox", location: "pharmacy", batchNumber: "B-EMPTY", expiryDate: "2026-09-30", quantityOnHand: 0 },
+  {
+    _id: "late",
+    itemId: "amox",
+    location: "pharmacy",
+    batchNumber: "B-LATE",
+    expiryDate: "2027-12-31",
+    quantityOnHand: 100,
+  },
+  {
+    _id: "expired",
+    itemId: "amox",
+    location: "pharmacy",
+    batchNumber: "B-OLD",
+    expiryDate: "2026-08-31",
+    quantityOnHand: 50,
+  },
+  {
+    _id: "soon",
+    itemId: "amox",
+    location: "pharmacy",
+    batchNumber: "B-SOON",
+    expiryDate: "2026-10-31",
+    quantityOnHand: 10,
+  },
+  {
+    _id: "empty",
+    itemId: "amox",
+    location: "pharmacy",
+    batchNumber: "B-EMPTY",
+    expiryDate: "2026-09-30",
+    quantityOnHand: 0,
+  },
 ];
 
 test("usable batches exclude expired and empty ones, earliest expiry first", () => {
@@ -76,7 +104,10 @@ test("FEFO takes the soonest-expiring batch first and spills into the next", () 
   const plan = planFefo(batches, 15, today);
   assert.deepEqual(
     plan.allocations.map((a) => [a.batchNumber, a.quantity]),
-    [["B-SOON", 10], ["B-LATE", 5]],
+    [
+      ["B-SOON", 10],
+      ["B-LATE", 5],
+    ],
   );
   assert.equal(plan.shortBy, 0);
 });
@@ -92,13 +123,21 @@ test("FEFO never plans from an expired batch, and says how short it is", () => {
 // ---- Checking a chosen allocation -----------------------------------------
 
 test("an expired batch is refused even when it holds enough", () => {
-  const errors = checkAllocations({ batches, allocations: [{ batchId: "expired", quantity: 5 }], today });
+  const errors = checkAllocations({
+    batches,
+    allocations: [{ batchId: "expired", quantity: 5 }],
+    today,
+  });
   assert.equal(errors[0].code, "BATCH_EXPIRED");
   assert.match(errors[0].message, /expired on 2026-08-31/);
 });
 
 test("taking more than a batch holds is refused", () => {
-  const errors = checkAllocations({ batches, allocations: [{ batchId: "soon", quantity: 11 }], today });
+  const errors = checkAllocations({
+    batches,
+    allocations: [{ batchId: "soon", quantity: 11 }],
+    today,
+  });
   assert.equal(errors[0].code, "INSUFFICIENT_STOCK");
   assert.match(errors[0].message, /only 10/);
 });
@@ -111,7 +150,10 @@ test("a batch from another item or location is refused", () => {
     itemId: "paracetamol",
     location: "main_store",
   });
-  assert.deepEqual(errors.map((e) => e.code).sort(), ["WRONG_ITEM", "WRONG_LOCATION"]);
+  assert.deepEqual(errors.map((e) => e.code).sort(), [
+    "WRONG_ITEM",
+    "WRONG_LOCATION",
+  ]);
 });
 
 test("the same batch twice, a zero quantity and an unknown batch are all refused", () => {
@@ -132,7 +174,11 @@ test("the same batch twice, a zero quantity and an unknown batch are all refused
 });
 
 test("a fractional quantity is refused", () => {
-  const errors = checkAllocations({ batches, allocations: [{ batchId: "late", quantity: 1.5 }], today });
+  const errors = checkAllocations({
+    batches,
+    allocations: [{ batchId: "late", quantity: 1.5 }],
+    today,
+  });
   assert.equal(errors[0].code, "INVALID_QUANTITY");
 });
 
@@ -140,7 +186,10 @@ test("a valid allocation has no errors", () => {
   assert.deepEqual(
     checkAllocations({
       batches,
-      allocations: [{ batchId: "soon", quantity: 10 }, { batchId: "late", quantity: 5 }],
+      allocations: [
+        { batchId: "soon", quantity: 10 },
+        { batchId: "late", quantity: 5 },
+      ],
       today,
       itemId: "amox",
       location: "pharmacy",
@@ -170,7 +219,10 @@ test("enough for this prescription but at the reorder level is still low", () =>
 });
 
 test("enough, above the reorder level, is in stock", () => {
-  assert.equal(availability({ usable: 100, needed: 15, reorderLevel: 20 }).status, "in_stock");
+  assert.equal(
+    availability({ usable: 100, needed: 15, reorderLevel: 20 }).status,
+    "in_stock",
+  );
 });
 
 test("IN-03: at or below the reorder level is low", () => {

@@ -2,24 +2,33 @@ import { toInstant, todayIn, addDays } from "../../utils/hospitalTime.js";
 import { daysBetween } from "../inventory/stockRules.js";
 import { AppError } from "../../utils/AppError.js";
 
-
 /**
  * Report ranges, statistics and CSV.
  * Ranges are calendar days in the hospital's time zone, not UTC (which would shift day edges).
  */
 export const MAX_RANGE_DAYS = 366;
 
-export function parseRange({ from, to, timeZone = "UTC", now = new Date(), defaultDays = 30 }) {
+export function parseRange({
+  from,
+  to,
+  timeZone = "UTC",
+  now = new Date(),
+  defaultDays = 30,
+}) {
   const today = todayIn(timeZone, now);
   const toDate = to || today;
   const fromDate = from || addDays(toDate, -(defaultDays - 1));
 
   const span = daysBetween(fromDate, toDate);
   if (span < 0) {
-    throw new AppError("The start date is after the end date.", 400, { code: "INVALID_RANGE" });
+    throw new AppError("The start date is after the end date.", 400, {
+      code: "INVALID_RANGE",
+    });
   }
   if (span + 1 > MAX_RANGE_DAYS) {
-    throw new AppError(`A report covers at most ${MAX_RANGE_DAYS} days.`, 400, { code: "RANGE_TOO_LONG" });
+    throw new AppError(`A report covers at most ${MAX_RANGE_DAYS} days.`, 400, {
+      code: "RANGE_TOO_LONG",
+    });
   }
 
   return {
@@ -51,7 +60,8 @@ export function percentile(values, p) {
   return sorted[rank - 1];
 }
 
-export const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
+export const pct = (part, whole) =>
+  whole ? Math.round((part / whole) * 1000) / 10 : null;
 
 // CSV formula injection: text cells starting =, +, -, @ (or full-width forms) get a leading
 // apostrophe. Real numbers are left alone so the column still sums.
@@ -66,6 +76,10 @@ export function toCsv(rows, columns) {
     return s;
   };
   const header = columns.map((c) => escape(c.label)).join(",");
-  const body = rows.map((r) => columns.map((c) => escape(typeof c.value === "function" ? c.value(r) : r[c.key])).join(","));
+  const body = rows.map((r) =>
+    columns
+      .map((c) => escape(typeof c.value === "function" ? c.value(r) : r[c.key]))
+      .join(","),
+  );
   return [header, ...body].join("\r\n");
 }

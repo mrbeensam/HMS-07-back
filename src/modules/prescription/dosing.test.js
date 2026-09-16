@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dosesPerDay, courseQuantity } from "./prescription.service.js";
 
-
 /** Unit tests for frequency parsing and course quantities; errors here silently mis-supply medicines. */
 test("the Indian morning-afternoon-night notation parses", () => {
   assert.equal(dosesPerDay("1-0-1"), 2);
@@ -77,7 +76,10 @@ test("a course quantity rounds UP, so nobody runs out a dose short", () => {
   assert.equal(courseQuantity({ frequency: "TDS", durationDays: 7 }), 21);
   assert.equal(courseQuantity({ frequency: "OD", durationDays: 30 }), 30);
   // 1.5/day over 5 days is 7.5 — dispensing 7 leaves the last day short.
-  assert.equal(courseQuantity({ frequency: "1/2-1/2-1/2", durationDays: 5 }), 8);
+  assert.equal(
+    courseQuantity({ frequency: "1/2-1/2-1/2", durationDays: 5 }),
+    8,
+  );
 });
 
 test("no quantity is computed when the frequency or duration does not imply one", () => {
@@ -90,7 +92,11 @@ test("no quantity is computed when the frequency or duration does not imply one"
 test("a multi-unit dose multiplies the course", () => {
   // Two tablets, twice a day, five days.
   assert.equal(
-    courseQuantity({ frequency: "BD", durationDays: 5, dosesPerAdministration: 2 }),
+    courseQuantity({
+      frequency: "BD",
+      durationDays: 5,
+      dosesPerAdministration: 2,
+    }),
     20,
   );
 });

@@ -1,21 +1,30 @@
 import crypto from "node:crypto";
 
-
 /**
  * Dispensing rules (sections 6.5 and 7). No changing medicine or dose, no expired batches,
  * no dispensing against an unacknowledged allergy warning.
  */
-const norm = (s) => String(s ?? "").trim().toLowerCase();
+const norm = (s) =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase();
 
 /**
  * Fingerprint of the allergy list the pharmacist saw. Sent back with the acknowledgement;
  * a mismatch (allergy changed meanwhile) refuses the dispense.
  */
 export function allergyFingerprint(allergies = [], allergiesRecorded = false) {
-  const parts = allergies.map((a) => `${norm(a.substance)}|${norm(a.severity)}`).sort();
+  const parts = allergies
+    .map((a) => `${norm(a.substance)}|${norm(a.severity)}`)
+    .sort();
   return crypto
     .createHash("sha256")
-    .update(JSON.stringify({ recorded: Boolean(allergiesRecorded), allergies: parts }))
+    .update(
+      JSON.stringify({
+        recorded: Boolean(allergiesRecorded),
+        allergies: parts,
+      }),
+    )
     .digest("hex")
     .slice(0, 16);
 }
@@ -33,13 +42,28 @@ export function remainingForLine(line) {
  */
 export function applyDispense(line, quantity) {
   if (line.status === "cancelled") {
-    return { error: { code: "LINE_CANCELLED", message: `${line.medicineName} was cancelled by the prescriber.` } };
+    return {
+      error: {
+        code: "LINE_CANCELLED",
+        message: `${line.medicineName} was cancelled by the prescriber.`,
+      },
+    };
   }
   if (line.status === "dispensed") {
-    return { error: { code: "LINE_ALREADY_DISPENSED", message: `${line.medicineName} has already been fully dispensed.` } };
+    return {
+      error: {
+        code: "LINE_ALREADY_DISPENSED",
+        message: `${line.medicineName} has already been fully dispensed.`,
+      },
+    };
   }
   if (!Number.isInteger(quantity) || quantity <= 0) {
-    return { error: { code: "INVALID_QUANTITY", message: `Enter a whole quantity for ${line.medicineName}.` } };
+    return {
+      error: {
+        code: "INVALID_QUANTITY",
+        message: `Enter a whole quantity for ${line.medicineName}.`,
+      },
+    };
   }
 
   const dispensedQuantity = (line.dispensedQuantity || 0) + quantity;
@@ -58,7 +82,8 @@ export function applyDispense(line, quantity) {
   }
   return {
     dispensedQuantity,
-    status: dispensedQuantity >= line.quantity ? "dispensed" : "partially_dispensed",
+    status:
+      dispensedQuantity >= line.quantity ? "dispensed" : "partially_dispensed",
   };
 }
 
@@ -67,7 +92,14 @@ export function prescriptionStatusFrom(lines) {
   const live = lines.filter((l) => l.status !== "cancelled");
   if (live.length === 0) return "cancelled";
   if (live.every((l) => l.status === "dispensed")) return "dispensed";
-  if (live.some((l) => l.status === "dispensed" || l.status === "partially_dispensed" || (l.dispensedQuantity || 0) > 0)) {
+  if (
+    live.some(
+      (l) =>
+        l.status === "dispensed" ||
+        l.status === "partially_dispensed" ||
+        (l.dispensedQuantity || 0) > 0,
+    )
+  ) {
     return "partially_dispensed";
   }
   return "pending_dispensing";
@@ -83,13 +115,17 @@ export function allergyConflicts(lines) {
 
   for (const line of lines) {
     if (line.status === "cancelled" || line.status === "dispensed") continue;
-    const criticals = (line.currentAlerts || []).filter((a) => a.tier === "critical");
+    const criticals = (line.currentAlerts || []).filter(
+      (a) => a.tier === "critical",
+    );
 
     for (const alert of criticals) {
       const prescriberSaw =
         Boolean(String(line.overrideReason || "").trim()) &&
         (line.safetyAlerts || []).some(
-          (f) => f.tier === "critical" && norm(f.substance) === norm(alert.substance),
+          (f) =>
+            f.tier === "critical" &&
+            norm(f.substance) === norm(alert.substance),
         );
 
       const entry = {
@@ -100,7 +136,11 @@ export function allergyConflicts(lines) {
         message: alert.message,
       };
       if (prescriberSaw) {
-        acknowledged.push({ ...entry, overrideReason: line.overrideReason, overriddenByName: line.overriddenByName || "" });
+        acknowledged.push({
+          ...entry,
+          overrideReason: line.overrideReason,
+          overriddenByName: line.overriddenByName || "",
+        });
       } else {
         blocked.push(entry);
       }

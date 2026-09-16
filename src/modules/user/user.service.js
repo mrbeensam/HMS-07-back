@@ -14,7 +14,10 @@ import {
   isValidRole,
   isValidPermission,
 } from "../../config/roles.js";
-import { sendWelcomeEmail, sendCredentialResetEmail } from "../../utils/emailService.js";
+import {
+  sendWelcomeEmail,
+  sendCredentialResetEmail,
+} from "../../utils/emailService.js";
 
 /** Readable temporary password; omits easily misread characters (0/O, 1/l/I). */
 function generateTempPassword() {
@@ -22,7 +25,9 @@ function generateTempPassword() {
   const lower = "abcdefghijkmnpqrstuvwxyz";
   const digits = "23456789";
   const pick = (set, n) =>
-    Array.from({ length: n }, () => set[crypto.randomInt(0, set.length)]).join("");
+    Array.from({ length: n }, () => set[crypto.randomInt(0, set.length)]).join(
+      "",
+    );
   return `${pick(upper, 2)}${pick(lower, 6)}${pick(digits, 3)}-${pick(lower, 2)}`;
 }
 
@@ -31,21 +36,30 @@ class UserService {
   #assertMayGrant(actor, permissions) {
     const held = new Set(actor.permissions || []);
 
-    const forbidden = permissions.filter((p) => ADMIN_ONLY_PERMISSIONS.includes(p));
+    const forbidden = permissions.filter((p) =>
+      ADMIN_ONLY_PERMISSIONS.includes(p),
+    );
     if (forbidden.length) {
       throw new AppError(
         "Those permissions come with the administrator role and cannot be granted individually",
         403,
-        { code: "PERMISSION_NOT_ASSIGNABLE", details: { permissions: forbidden } },
+        {
+          code: "PERMISSION_NOT_ASSIGNABLE",
+          details: { permissions: forbidden },
+        },
       );
     }
 
     const beyond = permissions.filter((p) => !held.has(p));
     if (beyond.length) {
-      throw new AppError("You cannot grant access you do not hold yourself", 403, {
-        code: "PERMISSION_ESCALATION",
-        details: { permissions: beyond },
-      });
+      throw new AppError(
+        "You cannot grant access you do not hold yourself",
+        403,
+        {
+          code: "PERMISSION_ESCALATION",
+          details: { permissions: beyond },
+        },
+      );
     }
   }
 
@@ -85,7 +99,11 @@ class UserService {
     }
 
     const [emailClash, idClash] = await Promise.all([
-      UserModel.findOne({ hospitalId, email: data.email.toLowerCase(), isDeleted: false }),
+      UserModel.findOne({
+        hospitalId,
+        email: data.email.toLowerCase(),
+        isDeleted: false,
+      }),
       userRepository.findByEmployeeId(data.employeeId, hospitalId),
     ]);
     if (emailClash) {
@@ -116,7 +134,11 @@ class UserService {
       this.#assertMayGrant(actor, data.permissions);
       permissions = data.permissions;
     }
-    const wardIds = await this.#resolveWards(hospitalId, data.role, data.wardIds);
+    const wardIds = await this.#resolveWards(
+      hospitalId,
+      data.role,
+      data.wardIds,
+    );
 
     const tempPassword = data.password || generateTempPassword();
 
@@ -162,17 +184,22 @@ class UserService {
   }
 
   async getById(id, hospitalId) {
-    const user = await UserModel.findOne({ _id: id, hospitalId, isDeleted: false }).populate(
-      "departmentId",
-      "name code",
-    );
+    const user = await UserModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    }).populate("departmentId", "name code");
     if (!user) throw new AppError("User not found", 404);
     return user;
   }
 
   async update(actor, id, patch) {
     const hospitalId = actor.hospitalId;
-    const user = await UserModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const user = await UserModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!user) throw new AppError("User not found", 404);
 
     if (patch.email && patch.email.toLowerCase() !== user.email) {
@@ -183,9 +210,13 @@ class UserService {
         _id: { $ne: id },
       });
       if (clash) {
-        throw new AppError("Someone here already uses that email address", 409, {
-          code: "EMAIL_EXISTS",
-        });
+        throw new AppError(
+          "Someone here already uses that email address",
+          409,
+          {
+            code: "EMAIL_EXISTS",
+          },
+        );
       }
     }
 
@@ -201,11 +232,16 @@ class UserService {
         user.permissions = await permissionsForRole(hospitalId, patch.role);
       }
       // Ward allocations are cleared when leaving the nurse role.
-      if (patch.role !== ROLES.NURSE && patch.wardIds === undefined) user.wardIds = [];
+      if (patch.role !== ROLES.NURSE && patch.wardIds === undefined)
+        user.wardIds = [];
     }
 
     if (patch.wardIds !== undefined) {
-      user.wardIds = await this.#resolveWards(hospitalId, user.role, patch.wardIds);
+      user.wardIds = await this.#resolveWards(
+        hospitalId,
+        user.role,
+        patch.wardIds,
+      );
     }
 
     if (Array.isArray(patch.permissions)) {
@@ -238,7 +274,8 @@ class UserService {
       "icuAuthorized",
     ]) {
       if (patch[field] !== undefined) {
-        user[field] = field === "email" ? String(patch[field]).toLowerCase() : patch[field];
+        user[field] =
+          field === "email" ? String(patch[field]).toLowerCase() : patch[field];
       }
     }
 
@@ -263,7 +300,10 @@ class UserService {
 
     // Keep at least one active admin, or the hospital locks itself out.
     if (user.role === ROLES.ADMIN && user.isActive) {
-      const admins = await userRepository.countByRole(actor.hospitalId, ROLES.ADMIN);
+      const admins = await userRepository.countByRole(
+        actor.hospitalId,
+        ROLES.ADMIN,
+      );
       if (admins <= 1) {
         throw new AppError(
           "This is the only active administrator. Appoint another one first.",
@@ -309,7 +349,10 @@ class UserService {
 
     await SessionModel.updateMany(
       { userId: user._id, revokedAt: null },
-      { revokedAt: new Date(), revokedReason: "credential reset by administrator" },
+      {
+        revokedAt: new Date(),
+        revokedReason: "credential reset by administrator",
+      },
     );
 
     await sendCredentialResetEmail({

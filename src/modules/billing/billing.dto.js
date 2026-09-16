@@ -2,11 +2,13 @@ import { describeAge } from "../patient/patient.model.js";
 import { fromPaise } from "./money.js";
 import { PAYMENT_METHOD_LABELS, AGING_LABELS } from "./billRules.js";
 
-const rupees = (paise) => (paise === null || paise === undefined ? null : fromPaise(paise));
+const rupees = (paise) =>
+  paise === null || paise === undefined ? null : fromPaise(paise);
 
 /** Patient as billing sees them: identity and phone only, not the banner with allergies (section 2). */
 export function toBillPatientDto(p) {
-  if (!p || typeof p !== "object" || !p.patientId) return p ? { id: String(p) } : null;
+  if (!p || typeof p !== "object" || !p.patientId)
+    return p ? { id: String(p) } : null;
   return {
     id: String(p._id),
     patientId: p.patientId,
@@ -61,7 +63,9 @@ export function toPaymentDto(p) {
 
 export function toBillDto(bill, { payments } = {}) {
   const categoryTotals = {};
-  for (const l of bill.lines) categoryTotals[l.category] = (categoryTotals[l.category] ?? 0) + l.amountPaise;
+  for (const l of bill.lines)
+    categoryTotals[l.category] =
+      (categoryTotals[l.category] ?? 0) + l.amountPaise;
 
   return {
     id: String(bill._id),
@@ -78,7 +82,9 @@ export function toBillDto(bill, { payments } = {}) {
       byName: r.byName,
       at: r.at,
     })),
-    categoryTotals: Object.fromEntries(Object.entries(categoryTotals).map(([k, v]) => [k, rupees(v)])),
+    categoryTotals: Object.fromEntries(
+      Object.entries(categoryTotals).map(([k, v]) => [k, rupees(v)]),
+    ),
     discount: {
       status: bill.discount?.status ?? "none",
       amount: rupees(bill.discount?.amountPaise ?? 0),
@@ -127,10 +133,15 @@ export function toBillRowDto(bill) {
 }
 
 export function toPreviewDto({ patient, opd, ipd, drafts }) {
-  const sum = (lines) => rupees(lines.reduce((n, l) => n + l.amountPaise + l.taxPaise, 0));
+  const sum = (lines) =>
+    rupees(lines.reduce((n, l) => n + l.amountPaise + l.taxPaise, 0));
   return {
     patient: toBillPatientDto(patient),
-    opd: { lines: opd.lines.map(toChargeDto), total: sum(opd.lines), warnings: opd.warnings },
+    opd: {
+      lines: opd.lines.map(toChargeDto),
+      total: sum(opd.lines),
+      warnings: opd.warnings,
+    },
     admissions: ipd.map((a) => ({
       id: String(a.admission._id),
       admissionNumber: a.admission.admissionNumber,
@@ -151,12 +162,21 @@ export function toPreviewDto({ patient, opd, ipd, drafts }) {
   };
 }
 
-export function toReceiptDto({ payment, bill, patient, hospital, footer, amountInWords }) {
+export function toReceiptDto({
+  payment,
+  bill,
+  patient,
+  hospital,
+  footer,
+  amountInWords,
+}) {
   const a = hospital?.address || {};
   return {
     hospital: {
       name: hospital?.name ?? "",
-      address: [a.line1, a.line2, a.city, a.state, a.pincode].filter(Boolean).join(", "),
+      address: [a.line1, a.line2, a.city, a.state, a.pincode]
+        .filter(Boolean)
+        .join(", "),
       phone: hospital?.phone ?? "",
       email: hospital?.email ?? "",
       gstin: hospital?.gstin ?? "",
@@ -180,14 +200,23 @@ export function toReceiptDto({ payment, bill, patient, hospital, footer, amountI
   };
 }
 
-export function toOutstandingDto({ rows, totalPaise, buckets, billCount = rows.length, truncated = false }) {
+export function toOutstandingDto({
+  rows,
+  totalPaise,
+  buckets,
+  billCount = rows.length,
+  truncated = false,
+}) {
   return {
     total: rupees(totalPaise),
     // The totals cover every outstanding bill; `rows` is the oldest of them.
     billCount,
     truncated,
     buckets: Object.fromEntries(
-      Object.entries(buckets).map(([k, v]) => [k, { label: AGING_LABELS[k], amount: rupees(v) }]),
+      Object.entries(buckets).map(([k, v]) => [
+        k,
+        { label: AGING_LABELS[k], amount: rupees(v) },
+      ]),
     ),
     rows: rows.map((r) => ({
       ...toBillRowDto(r.bill),

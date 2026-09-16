@@ -14,13 +14,25 @@ import fs from "node:fs";
 import { performance } from "node:perf_hooks";
 import mongoose from "mongoose";
 
-import { startPerfReplSet, pinEnv, readManifest, writeManifest, PERF_DB_DIR } from "../../scripts/perfDb.js";
+import {
+  startPerfReplSet,
+  pinEnv,
+  readManifest,
+  writeManifest,
+  PERF_DB_DIR,
+} from "../../scripts/perfDb.js";
 
 const args = parseArgs(process.argv.slice(2));
 // Environment fallbacks, because `npm run perf -- --label x` does not survive every shell.
 const LABEL = String(args.label ?? process.env.PERF_LABEL ?? "run");
 const N = Number(args.n ?? process.env.PERF_N ?? 40);
-const BUDGET_MS = { auth: 600, detail: 150, record: 400, report30: 400, report365: 2000 };
+const BUDGET_MS = {
+  auth: 600,
+  detail: 150,
+  record: 400,
+  report30: 400,
+  report365: 2000,
+};
 const SAMPLES = {
   auth: Math.max(8, Math.round(N / 3)),
   detail: N,
@@ -29,8 +41,28 @@ const SAMPLES = {
   report365: Math.max(4, Math.round(N / 8)),
 };
 const RATIO_LIMIT = 50;
-const ROLES = ["admin", "doctor", "nurse", "receptionist", "lab", "pharmacy", "billing", "inventory"];
-const REPORT_KEYS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency", "doctor_activity"];
+const ROLES = [
+  "admin",
+  "doctor",
+  "nurse",
+  "receptionist",
+  "lab",
+  "pharmacy",
+  "billing",
+  "inventory",
+];
+const REPORT_KEYS = [
+  "registrations",
+  "opd",
+  "admissions",
+  "bed_occupancy",
+  "laboratory",
+  "pharmacy",
+  "billing",
+  "inventory",
+  "emergency",
+  "doctor_activity",
+];
 const resultsPath = (label) => `${PERF_DB_DIR}.results.${label}.json`;
 
 function parseArgs(list) {
@@ -38,14 +70,14 @@ function parseArgs(list) {
   for (let i = 0; i < list.length; i += 1) {
     if (!list[i].startsWith("--")) continue;
     const key = list[i].slice(2);
-    const value = list[i + 1] && !list[i + 1].startsWith("--") ? list[(i += 1)] : true;
+    const value =
+      list[i + 1] && !list[i + 1].startsWith("--") ? list[(i += 1)] : true;
     out[key] = value;
   }
   return out;
 }
 
 const log = (...parts) => console.log(...parts);
-
 
 // ---- Database and app ----
 let manifest = args.reseed ? null : readManifest();
@@ -96,72 +128,282 @@ async function call(method, path, { token, body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  return { status: res.status, ms: performance.now() - started, bytes: text.length, text };
+  return {
+    status: res.status,
+    ms: performance.now() - started,
+    bytes: text.length,
+    text,
+  };
 }
-
 
 // ---- What is measured ----
 const hospital = manifest.hospitals[0];
 const tokens = {};
 for (const role of ROLES) {
   const res = await call("POST", "/auth/login", {
-    body: { email: hospital.emails[role], password: manifest.password, deviceId: `perf-${role}-device` },
+    body: {
+      email: hospital.emails[role],
+      password: manifest.password,
+      deviceId: `perf-${role}-device`,
+    },
   });
-  if (res.status !== 200) throw new Error(`Login as ${role} failed: ${res.status} ${res.text.slice(0, 200)}`);
+  if (res.status !== 200)
+    throw new Error(
+      `Login as ${role} failed: ${res.status} ${res.text.slice(0, 200)}`,
+    );
   tokens[role] = JSON.parse(res.text).data.accessToken;
 }
 
 const dateIn = (offsetDays = 0) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + offsetDays * 86400000));
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+    new Date(Date.now() + offsetDays * 86400000),
+  );
 const today = dateIn(0);
 // The seed's "today" (fullest OPD day); queue and schedule use it even if the seed is old.
-const seedDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(manifest.generatedAt));
+const seedDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+}).format(new Date(manifest.generatedAt));
 const q = (params) => `?${new URLSearchParams(params)}`;
 const lp = hospital.longPatient ?? { id: null, admissionId: null };
 const search = hospital.search;
 
 const PATHS = [
-  { name: "login", cls: "auth", method: "POST", path: "/auth/login", body: { email: hospital.emails.receptionist, password: manifest.password, deviceId: "perf-login-device" } },
-  { name: "patient list (newest)", cls: "detail", role: "receptionist", path: `/patients${q({ limit: 20 })}` },
-  { name: "patient search: name prefix", cls: "detail", role: "receptionist", path: `/patients${q({ search: search.namePrefix, limit: 20 })}` },
-  { name: "patient search: full name", cls: "detail", role: "receptionist", path: `/patients${q({ search: search.fullName, limit: 20 })}` },
-  { name: "patient search: mobile", cls: "detail", role: "receptionist", path: `/patients${q({ search: search.mobile, limit: 20 })}` },
-  { name: "patient search: hospital number", cls: "detail", role: "receptionist", path: `/patients${q({ search: search.hospitalNumber, limit: 20 })}` },
-  { name: "patient banner", cls: "detail", role: "nurse", path: `/patients/${lp.id}/banner` },
-  { name: "medical record (doctor)", cls: "record", role: "doctor", path: `/records/${lp.id}` },
-  { name: "medical record (nurse)", cls: "record", role: "nurse", path: `/records/${lp.id}` },
-  { name: "medical record (pharmacy)", cls: "record", role: "pharmacy", path: `/records/${lp.id}` },
-  { name: "clinical context", cls: "record", role: "doctor", path: `/consultations/context/${lp.id}` },
-  { name: "OPD queue (today)", cls: "detail", role: "receptionist", path: `/appointments/queue${q({ date: seedDay })}` },
-  { name: "doctor schedule (today)", cls: "detail", role: "doctor", path: `/appointments/my-schedule${q({ date: seedDay })}` },
-  { name: "appointment availability", cls: "detail", role: "receptionist", path: `/appointments/availability${q({ doctorId: hospital.doctorId, date: today })}` },
-  { name: "ward board (admitted)", cls: "detail", role: "nurse", path: `/admissions${q({ status: "admitted", limit: 100 })}` },
-  { name: "ward board (critical care)", cls: "detail", role: "doctor", path: `/admissions${q({ status: "admitted", acuity: "critical" })}` },
+  {
+    name: "login",
+    cls: "auth",
+    method: "POST",
+    path: "/auth/login",
+    body: {
+      email: hospital.emails.receptionist,
+      password: manifest.password,
+      deviceId: "perf-login-device",
+    },
+  },
+  {
+    name: "patient list (newest)",
+    cls: "detail",
+    role: "receptionist",
+    path: `/patients${q({ limit: 20 })}`,
+  },
+  {
+    name: "patient search: name prefix",
+    cls: "detail",
+    role: "receptionist",
+    path: `/patients${q({ search: search.namePrefix, limit: 20 })}`,
+  },
+  {
+    name: "patient search: full name",
+    cls: "detail",
+    role: "receptionist",
+    path: `/patients${q({ search: search.fullName, limit: 20 })}`,
+  },
+  {
+    name: "patient search: mobile",
+    cls: "detail",
+    role: "receptionist",
+    path: `/patients${q({ search: search.mobile, limit: 20 })}`,
+  },
+  {
+    name: "patient search: hospital number",
+    cls: "detail",
+    role: "receptionist",
+    path: `/patients${q({ search: search.hospitalNumber, limit: 20 })}`,
+  },
+  {
+    name: "patient banner",
+    cls: "detail",
+    role: "nurse",
+    path: `/patients/${lp.id}/banner`,
+  },
+  {
+    name: "medical record (doctor)",
+    cls: "record",
+    role: "doctor",
+    path: `/records/${lp.id}`,
+  },
+  {
+    name: "medical record (nurse)",
+    cls: "record",
+    role: "nurse",
+    path: `/records/${lp.id}`,
+  },
+  {
+    name: "medical record (pharmacy)",
+    cls: "record",
+    role: "pharmacy",
+    path: `/records/${lp.id}`,
+  },
+  {
+    name: "clinical context",
+    cls: "record",
+    role: "doctor",
+    path: `/consultations/context/${lp.id}`,
+  },
+  {
+    name: "OPD queue (today)",
+    cls: "detail",
+    role: "receptionist",
+    path: `/appointments/queue${q({ date: seedDay })}`,
+  },
+  {
+    name: "doctor schedule (today)",
+    cls: "detail",
+    role: "doctor",
+    path: `/appointments/my-schedule${q({ date: seedDay })}`,
+  },
+  {
+    name: "appointment availability",
+    cls: "detail",
+    role: "receptionist",
+    path: `/appointments/availability${q({ doctorId: hospital.doctorId, date: today })}`,
+  },
+  {
+    name: "ward board (admitted)",
+    cls: "detail",
+    role: "nurse",
+    path: `/admissions${q({ status: "admitted", limit: 100 })}`,
+  },
+  {
+    name: "ward board (critical care)",
+    cls: "detail",
+    role: "doctor",
+    path: `/admissions${q({ status: "admitted", acuity: "critical" })}`,
+  },
   { name: "bed board", cls: "detail", role: "nurse", path: "/beds/board" },
-  { name: "bed list (admin, 200)", cls: "detail", role: "admin", path: `/beds${q({ page: 1, limit: 200 })}` },
-  { name: "bedside chart", cls: "record", role: "nurse", path: `/nursing/bedside/${lp.admissionId}` },
-  { name: "my ward patients", cls: "detail", role: "nurse", path: "/admissions/my-patients" },
-  { name: "admission requests (US-17)", cls: "detail", role: "doctor", path: "/admissions/requests" },
-  { name: "roles and permissions (US-04)", cls: "detail", role: "admin", path: "/roles" },
-  { name: "escalations board", cls: "detail", role: "nurse", path: "/nursing/escalations" },
-  { name: "escalations board (ICU)", cls: "detail", role: "nurse", path: `/nursing/escalations${q({ wardId: hospital.icuWardId })}` },
+  {
+    name: "bed list (admin, 200)",
+    cls: "detail",
+    role: "admin",
+    path: `/beds${q({ page: 1, limit: 200 })}`,
+  },
+  {
+    name: "bedside chart",
+    cls: "record",
+    role: "nurse",
+    path: `/nursing/bedside/${lp.admissionId}`,
+  },
+  {
+    name: "my ward patients",
+    cls: "detail",
+    role: "nurse",
+    path: "/admissions/my-patients",
+  },
+  {
+    name: "admission requests (US-17)",
+    cls: "detail",
+    role: "doctor",
+    path: "/admissions/requests",
+  },
+  {
+    name: "roles and permissions (US-04)",
+    cls: "detail",
+    role: "admin",
+    path: "/roles",
+  },
+  {
+    name: "escalations board",
+    cls: "detail",
+    role: "nurse",
+    path: "/nursing/escalations",
+  },
+  {
+    name: "escalations board (ICU)",
+    cls: "detail",
+    role: "nurse",
+    path: `/nursing/escalations${q({ wardId: hospital.icuWardId })}`,
+  },
   { name: "lab queue", cls: "detail", role: "lab", path: "/laboratory/queue" },
-  { name: "doctor lab inbox", cls: "detail", role: "doctor", path: "/laboratory/inbox" },
-  { name: "pharmacy queue", cls: "detail", role: "pharmacy", path: "/pharmacy/queue" },
-  { name: "dispense context", cls: "detail", role: "pharmacy", path: `/pharmacy/prescriptions/${hospital.pendingPrescriptionId}/dispense-context` },
-  { name: "bills list", cls: "detail", role: "billing", path: `/billing/bills${q({ page: 1, limit: 20 })}` },
-  { name: "bills search", cls: "detail", role: "billing", path: `/billing/bills${q({ search: search.namePrefix, limit: 20 })}` },
-  { name: "outstanding list", cls: "detail", role: "billing", path: "/billing/outstanding" },
-  { name: "bill detail", cls: "detail", role: "billing", path: `/billing/bills/${hospital.billId}` },
-  { name: "inventory list", cls: "detail", role: "inventory", path: "/inventory/items" },
-  { name: "low stock", cls: "detail", role: "inventory", path: "/inventory/low-stock" },
-  { name: "stock ledger (item)", cls: "detail", role: "inventory", path: `/inventory/movements${q({ itemId: hospital.itemId, limit: 50 })}` },
-  { name: "stock ledger (all)", cls: "detail", role: "inventory", path: `/inventory/movements${q({ limit: 50 })}` },
+  {
+    name: "doctor lab inbox",
+    cls: "detail",
+    role: "doctor",
+    path: "/laboratory/inbox",
+  },
+  {
+    name: "pharmacy queue",
+    cls: "detail",
+    role: "pharmacy",
+    path: "/pharmacy/queue",
+  },
+  {
+    name: "dispense context",
+    cls: "detail",
+    role: "pharmacy",
+    path: `/pharmacy/prescriptions/${hospital.pendingPrescriptionId}/dispense-context`,
+  },
+  {
+    name: "bills list",
+    cls: "detail",
+    role: "billing",
+    path: `/billing/bills${q({ page: 1, limit: 20 })}`,
+  },
+  {
+    name: "bills search",
+    cls: "detail",
+    role: "billing",
+    path: `/billing/bills${q({ search: search.namePrefix, limit: 20 })}`,
+  },
+  {
+    name: "outstanding list",
+    cls: "detail",
+    role: "billing",
+    path: "/billing/outstanding",
+  },
+  {
+    name: "bill detail",
+    cls: "detail",
+    role: "billing",
+    path: `/billing/bills/${hospital.billId}`,
+  },
+  {
+    name: "inventory list",
+    cls: "detail",
+    role: "inventory",
+    path: "/inventory/items",
+  },
+  {
+    name: "low stock",
+    cls: "detail",
+    role: "inventory",
+    path: "/inventory/low-stock",
+  },
+  {
+    name: "stock ledger (item)",
+    cls: "detail",
+    role: "inventory",
+    path: `/inventory/movements${q({ itemId: hospital.itemId, limit: 50 })}`,
+  },
+  {
+    name: "stock ledger (all)",
+    cls: "detail",
+    role: "inventory",
+    path: `/inventory/movements${q({ limit: 50 })}`,
+  },
   { name: "ED board", cls: "detail", role: "nurse", path: "/emergency/board" },
-  { name: "audit trail", cls: "detail", role: "admin", path: `/audit${q({ limit: 50 })}` },
-  { name: "audit: action", cls: "detail", role: "admin", path: `/audit${q({ action: "record.view", limit: 50 })}` },
-  { name: "audit: user", cls: "detail", role: "admin", path: `/audit${q({ userId: hospital.doctorId, limit: 50 })}` },
-  { name: "audit: patient", cls: "detail", role: "admin", path: `/audit${q({ patientId: lp.id, limit: 50 })}` },
+  {
+    name: "audit trail",
+    cls: "detail",
+    role: "admin",
+    path: `/audit${q({ limit: 50 })}`,
+  },
+  {
+    name: "audit: action",
+    cls: "detail",
+    role: "admin",
+    path: `/audit${q({ action: "record.view", limit: 50 })}`,
+  },
+  {
+    name: "audit: user",
+    cls: "detail",
+    role: "admin",
+    path: `/audit${q({ userId: hospital.doctorId, limit: 50 })}`,
+  },
+  {
+    name: "audit: patient",
+    cls: "detail",
+    role: "admin",
+    path: `/audit${q({ patientId: lp.id, limit: 50 })}`,
+  },
   {
     name: "audit: denied, last 7 days",
     cls: "detail",
@@ -169,18 +411,59 @@ const PATHS = [
     path: `/audit${q({ outcome: "denied", from: new Date(Date.now() - 7 * 86400000).toISOString(), to: new Date().toISOString(), limit: 50 })}`,
   },
   // US-41: building the file is on top of running the report.
-  { name: "export doctor_activity 30d xlsx", cls: "report30", role: "admin", path: `/reports/doctor_activity${q({ from: dateIn(-29), to: today, format: "xlsx" })}` },
-  { name: "export opd 30d pdf", cls: "report30", role: "admin", path: `/reports/opd${q({ from: dateIn(-29), to: today, format: "pdf" })}` },
+  {
+    name: "export doctor_activity 30d xlsx",
+    cls: "report30",
+    role: "admin",
+    path: `/reports/doctor_activity${q({ from: dateIn(-29), to: today, format: "xlsx" })}`,
+  },
+  {
+    name: "export opd 30d pdf",
+    cls: "report30",
+    role: "admin",
+    path: `/reports/opd${q({ from: dateIn(-29), to: today, format: "pdf" })}`,
+  },
   ...REPORT_KEYS.flatMap((key) => [
-    { name: `report ${key} 30d`, cls: "report30", role: "admin", path: `/reports/${key}${q({ from: dateIn(-29), to: today })}` },
-    { name: `report ${key} 30d dept`, cls: "report30", role: "admin", path: `/reports/${key}${q({ from: dateIn(-29), to: today, departmentId: hospital.departmentId })}` },
-    { name: `report ${key} 365d`, cls: "report365", role: "admin", path: `/reports/${key}${q({ from: dateIn(-364), to: today })}` },
-    { name: `report ${key} 365d dept`, cls: "report365", role: "admin", path: `/reports/${key}${q({ from: dateIn(-364), to: today, departmentId: hospital.departmentId })}` },
+    {
+      name: `report ${key} 30d`,
+      cls: "report30",
+      role: "admin",
+      path: `/reports/${key}${q({ from: dateIn(-29), to: today })}`,
+    },
+    {
+      name: `report ${key} 30d dept`,
+      cls: "report30",
+      role: "admin",
+      path: `/reports/${key}${q({ from: dateIn(-29), to: today, departmentId: hospital.departmentId })}`,
+    },
+    {
+      name: `report ${key} 365d`,
+      cls: "report365",
+      role: "admin",
+      path: `/reports/${key}${q({ from: dateIn(-364), to: today })}`,
+    },
+    {
+      name: `report ${key} 365d dept`,
+      cls: "report365",
+      role: "admin",
+      path: `/reports/${key}${q({ from: dateIn(-364), to: today, departmentId: hospital.departmentId })}`,
+    },
   ]),
-  ...ROLES.map((role) => ({ name: `dashboard (${role})`, cls: "record", role, path: "/dashboard/summary" })),
+  ...ROLES.map((role) => ({
+    name: `dashboard (${role})`,
+    cls: "record",
+    role,
+    path: "/dashboard/summary",
+  })),
 ]
   // --only takes one name fragment or several, comma-separated.
-  .filter((p) => !args.only || String(args.only).split(",").some((part) => p.name.includes(part.trim())))
+  .filter(
+    (p) =>
+      !args.only ||
+      String(args.only)
+        .split(",")
+        .some((part) => p.name.includes(part.trim())),
+  )
   .filter((p) => {
     // A tiny seed may have no sample for a path; say so rather than time a 400.
     if (!/\/(null|undefined)(\/|\?|$)/.test(p.path)) return true;
@@ -188,15 +471,33 @@ const PATHS = [
     return false;
   });
 
-
 // ---- Query capture and explain ----
-const READS = new Set(["find", "findOne", "countDocuments", "aggregate", "distinct"]);
+const READS = new Set([
+  "find",
+  "findOne",
+  "countDocuments",
+  "aggregate",
+  "distinct",
+]);
 let captured = null;
 const capture = (collection, method, ...methodArgs) => {
-  if (captured && READS.has(method)) captured.push({ collection, method, args: methodArgs });
+  if (captured && READS.has(method))
+    captured.push({ collection, method, args: methodArgs });
 };
 
-const SKIP_KEYS = new Set(["rejectedPlans", "allPlansExecution", "parsedQuery", "filter", "indexBounds", "keyPattern", "slotBasedPlan", "command", "serverInfo", "serverParameters", "multiKeyPaths"]);
+const SKIP_KEYS = new Set([
+  "rejectedPlans",
+  "allPlansExecution",
+  "parsedQuery",
+  "filter",
+  "indexBounds",
+  "keyPattern",
+  "slotBasedPlan",
+  "command",
+  "serverInfo",
+  "serverParameters",
+  "multiKeyPaths",
+]);
 
 function walk(node, visit) {
   if (!node || typeof node !== "object") return;
@@ -206,7 +507,8 @@ function walk(node, visit) {
   }
   visit(node);
   for (const [key, value] of Object.entries(node)) {
-    if (!SKIP_KEYS.has(key) && value && typeof value === "object") walk(value, visit);
+    if (!SKIP_KEYS.has(key) && value && typeof value === "object")
+      walk(value, visit);
   }
 }
 
@@ -217,17 +519,37 @@ async function explain(op) {
   if (op.method === "find" || op.method === "findOne") {
     const options = a1 ?? {};
     const limit = op.method === "findOne" ? 1 : options.limit;
-    const cursor = collection.find(a0 ?? {}, { projection: options.projection, sort: options.sort, skip: options.skip, limit });
-    return { plan: await cursor.explain("executionStats"), paged: op.method === "find" && Boolean(options.limit) };
+    const cursor = collection.find(a0 ?? {}, {
+      projection: options.projection,
+      sort: options.sort,
+      skip: options.skip,
+      limit,
+    });
+    return {
+      plan: await cursor.explain("executionStats"),
+      paged: op.method === "find" && Boolean(options.limit),
+    };
   }
   if (op.method === "countDocuments") {
-    return { plan: await native.command({ explain: { count: op.collection, query: a0 ?? {} }, verbosity: "executionStats" }) };
+    return {
+      plan: await native.command({
+        explain: { count: op.collection, query: a0 ?? {} },
+        verbosity: "executionStats",
+      }),
+    };
   }
   if (op.method === "distinct") {
-    return { plan: await native.command({ explain: { distinct: op.collection, key: a0, query: a1 ?? {} }, verbosity: "executionStats" }) };
+    return {
+      plan: await native.command({
+        explain: { distinct: op.collection, key: a0, query: a1 ?? {} },
+        verbosity: "executionStats",
+      }),
+    };
   }
   if (op.method === "aggregate") {
-    return { plan: await collection.aggregate(a0, a1 ?? {}).explain("executionStats") };
+    return {
+      plan: await collection.aggregate(a0, a1 ?? {}).explain("executionStats"),
+    };
   }
   void a2;
   return null;
@@ -252,9 +574,16 @@ function analyse(op, { plan, paged }, cls) {
   const report = cls === "report30" || cls === "report365";
   // The isDeleted index can hide a full scan from the COLLSCAN check, so also flag high ratios
   // and fetching counts. Reports read date ranges by design and only get the COLLSCAN rule.
-  const pagedBreach = Boolean(paged) && docs > RATIO_LIMIT && ratio > RATIO_LIMIT;
-  const hiddenScan = !report && !paged && (op.method === "find" || op.method === "findOne") && docs > 1000 && ratio > RATIO_LIMIT;
-  const fetchingCount = !report && op.method === "countDocuments" && docs > 10_000;
+  const pagedBreach =
+    Boolean(paged) && docs > RATIO_LIMIT && ratio > RATIO_LIMIT;
+  const hiddenScan =
+    !report &&
+    !paged &&
+    (op.method === "find" || op.method === "findOne") &&
+    docs > 1000 &&
+    ratio > RATIO_LIMIT;
+  const fetchingCount =
+    !report && op.method === "countDocuments" && docs > 10_000;
   return {
     collection: op.collection,
     method: op.method,
@@ -270,16 +599,22 @@ function analyse(op, { plan, paged }, cls) {
   };
 }
 
-
 // ---- Run ----
-const percentile = (sorted, p) => sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)];
+const percentile = (sorted, p) =>
+  sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)];
 const round = (n) => Math.round(n * 10) / 10;
 const results = [];
 
-log(`\nScale ${manifest.scale} · ${manifest.totalDocuments?.toLocaleString() ?? "?"} documents · ${PATHS.length} paths · label "${LABEL}"\n`);
+log(
+  `\nScale ${manifest.scale} · ${manifest.totalDocuments?.toLocaleString() ?? "?"} documents · ${PATHS.length} paths · label "${LABEL}"\n`,
+);
 
 for (const p of PATHS) {
-  const request = () => call(p.method ?? "GET", p.path, { token: p.role ? tokens[p.role] : undefined, body: p.body });
+  const request = () =>
+    call(p.method ?? "GET", p.path, {
+      token: p.role ? tokens[p.role] : undefined,
+      body: p.body,
+    });
   // One warm-up for reports: they are slow and one run already warms the cache.
   const warmups = p.cls === "report30" || p.cls === "report365" ? 1 : 3;
   for (let i = 0; i < warmups; i += 1) await request();
@@ -293,7 +628,8 @@ for (const p of PATHS) {
 
   const times = [];
   let failures = probe.status === 200 ? 0 : 1;
-  let lastError = probe.status === 200 ? "" : `${probe.status} ${probe.text.slice(0, 160)}`;
+  let lastError =
+    probe.status === 200 ? "" : `${probe.status} ${probe.text.slice(0, 160)}`;
   for (let i = 0; i < SAMPLES[p.cls]; i += 1) {
     const res = await request();
     times.push(res.ms);
@@ -311,9 +647,16 @@ for (const p of PATHS) {
       const key = `${op.collection}.${op.method}:${JSON.stringify(op.args, (_k, v) => (v instanceof RegExp ? String(v) : v))}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const explained = await explain(op).catch((err) => ({ error: err.message }));
+      const explained = await explain(op).catch((err) => ({
+        error: err.message,
+      }));
       if (explained?.plan) plans.push(analyse(op, explained, p.cls));
-      else if (explained?.error) plans.push({ collection: op.collection, method: op.method, error: explained.error });
+      else if (explained?.error)
+        plans.push({
+          collection: op.collection,
+          method: op.method,
+          error: explained.error,
+        });
     }
   }
 
@@ -329,14 +672,31 @@ for (const p of PATHS) {
     queries: ops.length,
     failures,
     lastError,
-    collscans: plans.filter((x) => x.collscan).map((x) => `${x.collection}.${x.method}`),
-    ratioBreaches: plans.filter((x) => x.ratioBreach).map((x) => `${x.collection}.${x.method} ${x.docsExamined}/${x.returned ?? 0}`),
+    collscans: plans
+      .filter((x) => x.collscan)
+      .map((x) => `${x.collection}.${x.method}`),
+    ratioBreaches: plans
+      .filter((x) => x.ratioBreach)
+      .map(
+        (x) =>
+          `${x.collection}.${x.method} ${x.docsExamined}/${x.returned ?? 0}`,
+      ),
     sorts: plans.filter((x) => x.blockingSort).map((x) => x.collection),
-    maxDocsExamined: plans.reduce((n, x) => Math.max(n, x.docsExamined ?? 0), 0),
-    maxKeysExamined: plans.reduce((n, x) => Math.max(n, x.keysExamined ?? 0), 0),
+    maxDocsExamined: plans.reduce(
+      (n, x) => Math.max(n, x.docsExamined ?? 0),
+      0,
+    ),
+    maxKeysExamined: plans.reduce(
+      (n, x) => Math.max(n, x.keysExamined ?? 0),
+      0,
+    ),
     plans,
   };
-  row.ok = row.failures === 0 && row.p95 <= row.budget && row.collscans.length === 0 && row.ratioBreaches.length === 0;
+  row.ok =
+    row.failures === 0 &&
+    row.p95 <= row.budget &&
+    row.collscans.length === 0 &&
+    row.ratioBreaches.length === 0;
   results.push(row);
   log(
     `${row.ok ? "ok  " : "FAIL"} ${row.name.padEnd(34)} p50 ${String(row.p50).padStart(7)}  p95 ${String(row.p95).padStart(7)}  p99 ${String(row.p99).padStart(7)} / ${String(row.budget).padStart(4)} ms` +
@@ -344,10 +704,11 @@ for (const p of PATHS) {
   );
 }
 
-
 // ---- Report ----
 const stats = await mongoose.connection.db.stats({ scale: 1048576 });
-const serverStatus = await mongoose.connection.db.admin().command({ serverStatus: 1 });
+const serverStatus = await mongoose.connection.db
+  .admin()
+  .command({ serverStatus: 1 });
 const summary = {
   label: LABEL,
   at: new Date().toISOString(),
@@ -364,17 +725,42 @@ const summary = {
 };
 fs.writeFileSync(resultsPath(LABEL), JSON.stringify(summary, null, 2));
 
-const previous = args.compare ? JSON.parse(fs.readFileSync(resultsPath(String(args.compare)), "utf8")) : null;
+const previous = args.compare
+  ? JSON.parse(fs.readFileSync(resultsPath(String(args.compare)), "utf8"))
+  : null;
 const before = new Map((previous?.results ?? []).map((r) => [r.name, r]));
-log("\n| Path | Class | p50 | p95 | p99 | Budget |" + (previous ? ` p95 (${previous.label}) |` : "") + " Result |");
+log(
+  "\n| Path | Class | p50 | p95 | p99 | Budget |" +
+    (previous ? ` p95 (${previous.label}) |` : "") +
+    " Result |",
+);
 log("|---|---|---:|---:|---:|---:|" + (previous ? "---:|" : "") + "---|");
 for (const r of results) {
-  const verdict = r.ok ? "pass" : [r.p95 > r.budget ? "slow" : "", r.collscans.length ? "COLLSCAN" : "", r.ratioBreaches.length ? "examines too much" : "", r.failures ? "errors" : ""].filter(Boolean).join(", ");
-  log(`| ${r.name} | ${r.cls} | ${r.p50} | ${r.p95} | ${r.p99} | ${r.budget} |` + (previous ? ` ${before.get(r.name)?.p95 ?? "—"} |` : "") + ` ${verdict} |`);
+  const verdict = r.ok
+    ? "pass"
+    : [
+        r.p95 > r.budget ? "slow" : "",
+        r.collscans.length ? "COLLSCAN" : "",
+        r.ratioBreaches.length ? "examines too much" : "",
+        r.failures ? "errors" : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+  log(
+    `| ${r.name} | ${r.cls} | ${r.p50} | ${r.p95} | ${r.p99} | ${r.budget} |` +
+      (previous ? ` ${before.get(r.name)?.p95 ?? "—"} |` : "") +
+      ` ${verdict} |`,
+  );
 }
 log(`\nResults: ${resultsPath(LABEL)}`);
-log(`mongod resident ${summary.mongodResidentMb} MB · data ${summary.dataSizeMb} MB · indexes ${summary.indexSizeMb} MB`);
-log(summary.failed.length ? `\n${summary.failed.length} path(s) failed: ${summary.failed.join("; ")}` : "\nEvery path within budget, no collection scans.");
+log(
+  `mongod resident ${summary.mongodResidentMb} MB · data ${summary.dataSizeMb} MB · indexes ${summary.indexSizeMb} MB`,
+);
+log(
+  summary.failed.length
+    ? `\n${summary.failed.length} path(s) failed: ${summary.failed.join("; ")}`
+    : "\nEvery path within budget, no collection scans.",
+);
 
 await new Promise((resolve) => server.close(resolve));
 await disconnectDb().catch(() => {});

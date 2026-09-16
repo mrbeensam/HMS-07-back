@@ -12,7 +12,12 @@ const auditController = {
     });
     sendSuccess(res, {
       data: toAuditListDto(result.items),
-      meta: { total: result.total, totalCapped: Boolean(result.totalCapped), pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        totalCapped: Boolean(result.totalCapped),
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 
@@ -24,7 +29,12 @@ const auditController = {
     });
     sendSuccess(res, {
       data: toAuditListDto(result.items),
-      meta: { total: result.total, totalCapped: Boolean(result.totalCapped), pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        totalCapped: Boolean(result.totalCapped),
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 };

@@ -37,7 +37,8 @@ export function toPrescriptionDto(p) {
     doctor: p.doctorId?.firstName
       ? {
           id: String(p.doctorId._id),
-          fullName: `${p.doctorId.firstName} ${p.doctorId.lastName || ""}`.trim(),
+          fullName:
+            `${p.doctorId.firstName} ${p.doctorId.lastName || ""}`.trim(),
           designation: p.doctorId.designation || "",
           registrationNumber: p.doctorId.registrationNumber || "",
         }

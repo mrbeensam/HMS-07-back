@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { toPaise, fromPaise, lineTotals, computeTotals, formatRupees, amountInWords } from "./money.js";
+import {
+  toPaise,
+  fromPaise,
+  lineTotals,
+  computeTotals,
+  formatRupees,
+  amountInWords,
+} from "./money.js";
 
 test("rupees become paise, rounding half up", () => {
   assert.equal(toPaise(12), 1200);
@@ -14,12 +21,21 @@ test("rupees become paise, rounding half up", () => {
 });
 
 test("a line is quantity × price, with tax on the amount", () => {
-  assert.deepEqual(lineTotals({ quantity: 3, unitPricePaise: 3333, taxRate: 5 }), { amountPaise: 9999, taxPaise: 500 });
-  assert.deepEqual(lineTotals({ quantity: 10, unitPricePaise: 1200, taxRate: 0 }), { amountPaise: 12000, taxPaise: 0 });
+  assert.deepEqual(
+    lineTotals({ quantity: 3, unitPricePaise: 3333, taxRate: 5 }),
+    { amountPaise: 9999, taxPaise: 500 },
+  );
+  assert.deepEqual(
+    lineTotals({ quantity: 10, unitPricePaise: 1200, taxRate: 0 }),
+    { amountPaise: 12000, taxPaise: 0 },
+  );
 });
 
 test("an unpriced line contributes nothing, and is not silently priced at zero elsewhere", () => {
-  assert.deepEqual(lineTotals({ quantity: 5, unitPricePaise: null, taxRate: 12 }), { amountPaise: 0, taxPaise: 0 });
+  assert.deepEqual(
+    lineTotals({ quantity: 5, unitPricePaise: null, taxRate: 12 }),
+    { amountPaise: 0, taxPaise: 0 },
+  );
 });
 
 /** The drift this module exists to prevent: line totals and the bill total must agree to the paisa. */
@@ -36,7 +52,9 @@ test("totals add up exactly in paise", () => {
 });
 
 test("a discount comes off the subtotal, and tax follows it", () => {
-  const lines = [lineTotals({ quantity: 1, unitPricePaise: 100000, taxRate: 10 })];
+  const lines = [
+    lineTotals({ quantity: 1, unitPricePaise: 100000, taxRate: 10 }),
+  ];
   const t = computeTotals(lines, 20000);
   assert.equal(t.subtotalPaise, 100000);
   assert.equal(t.discountPaise, 20000);
@@ -52,7 +70,12 @@ test("a discount can never exceed the subtotal", () => {
 });
 
 test("an empty bill totals zero without dividing by zero", () => {
-  assert.deepEqual(computeTotals([], 100), { subtotalPaise: 0, discountPaise: 0, taxPaise: 0, totalPaise: 0 });
+  assert.deepEqual(computeTotals([], 100), {
+    subtotalPaise: 0,
+    discountPaise: 0,
+    taxPaise: 0,
+    totalPaise: 0,
+  });
 });
 
 test("rupees are grouped the Indian way", () => {
@@ -63,8 +86,14 @@ test("rupees are grouped the Indian way", () => {
 });
 
 test("amounts in words use lakh and crore", () => {
-  assert.equal(amountInWords(125050), "Rupees One Thousand Two Hundred Fifty and Fifty Paise Only");
-  assert.equal(amountInWords(12345600), "Rupees One Lakh Twenty Three Thousand Four Hundred Fifty Six Only");
+  assert.equal(
+    amountInWords(125050),
+    "Rupees One Thousand Two Hundred Fifty and Fifty Paise Only",
+  );
+  assert.equal(
+    amountInWords(12345600),
+    "Rupees One Lakh Twenty Three Thousand Four Hundred Fifty Six Only",
+  );
   assert.equal(amountInWords(250000000), "Rupees Twenty Five Lakh Only");
   assert.equal(amountInWords(2500000000), "Rupees Two Crore Fifty Lakh Only");
   assert.equal(amountInWords(0), "Rupees Zero Only");

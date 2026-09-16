@@ -30,7 +30,7 @@ export async function authenticateSocket(socket, next) {
       socket.data.role = user.role;
     }
   } catch {
-  // roomless, deliberately
+    // roomless, deliberately
   }
   next();
 }
@@ -51,7 +51,8 @@ export function initSocket(httpServer) {
   const allowlist = parseAllowlist(env.CORS_ORIGIN);
   io = new Server(httpServer, {
     cors: {
-      origin: (origin, cb) => cb(null, isOriginAllowed(origin, { allowlist, isProd: env.isProd })),
+      origin: (origin, cb) =>
+        cb(null, isOriginAllowed(origin, { allowlist, isProd: env.isProd })),
       credentials: true,
     },
   });

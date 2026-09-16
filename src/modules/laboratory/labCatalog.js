@@ -3,7 +3,14 @@
  * Critical values are notify thresholds; `labRanges.test.js` checks the ranges for consistency.
  */
 
-const band = (sex, low, high, ageMinYears = 0, ageMaxYears = null, extra = {}) => ({
+const band = (
+  sex,
+  low,
+  high,
+  ageMinYears = 0,
+  ageMaxYears = null,
+  extra = {},
+) => ({
   sex,
   low,
   high,
@@ -22,7 +29,12 @@ const numeric = (code, name, unit, ranges, extra = {}) => ({
   ...extra,
 });
 
-const choice = (code, name, choices, { abnormal = [], critical = [], normalText = "" } = {}) => ({
+const choice = (
+  code,
+  name,
+  choices,
+  { abnormal = [], critical = [], normalText = "" } = {},
+) => ({
   code,
   name,
   unit: "",
@@ -53,7 +65,10 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         "g/dL",
         [
           // Newborn Hb normally exceeds the adult panic value of 20, so the neonatal band has its own.
-          band("any", 14.0, 22.0, 0, 0.08, { criticalLow: 9.5, criticalHigh: 24.0 }),
+          band("any", 14.0, 22.0, 0, 0.08, {
+            criticalLow: 9.5,
+            criticalHigh: 24.0,
+          }),
           band("any", 9.5, 14.0, 0.08, 0.5),
           band("any", 10.5, 13.5, 0.5, 6),
           band("any", 11.5, 15.5, 6, 12),
@@ -74,22 +89,28 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         ],
         { criticalLow: 2.0, criticalHigh: 30.0, decimals: 1 },
       ),
-      numeric(
-        "PLT",
-        "Platelet count",
-        "×10³/µL",
-        [band("any", 150, 410)],
-        { criticalLow: 20, criticalHigh: 1000, deltaPercent: 40 },
-      ),
+      numeric("PLT", "Platelet count", "×10³/µL", [band("any", 150, 410)], {
+        criticalLow: 20,
+        criticalHigh: 1000,
+        deltaPercent: 40,
+      }),
       numeric(
         "HCT",
         "Haematocrit",
         "%",
-        [band("any", 32, 44, 0, 12), band("male", 40, 50, 12), band("female", 36, 46, 12)],
+        [
+          band("any", 32, 44, 0, 12),
+          band("male", 40, 50, 12),
+          band("female", 36, 46, 12),
+        ],
         { criticalLow: 20, criticalHigh: 60, decimals: 1 },
       ),
-      numeric("NEUT", "Neutrophils", "%", [band("any", 40, 80)], { required: false }),
-      numeric("LYMPH", "Lymphocytes", "%", [band("any", 20, 40)], { required: false }),
+      numeric("NEUT", "Neutrophils", "%", [band("any", 40, 80)], {
+        required: false,
+      }),
+      numeric("LYMPH", "Lymphocytes", "%", [band("any", 20, 40)], {
+        required: false,
+      }),
     ],
   },
   {
@@ -98,12 +119,18 @@ export const STANDARD_LAB_TESTS = Object.freeze([
     category: "Haematology",
     sampleType: "Citrated plasma",
     container: "Sodium citrate (light blue top), filled to the line",
-    preparation: "Note any anticoagulant and the time of the last dose on the request.",
+    preparation:
+      "Note any anticoagulant and the time of the last dose on the request.",
     targetMinutes: { routine: 240, urgent: 90, stat: 45 },
     price: 400,
     parameters: [
-      numeric("PT", "Prothrombin time", "seconds", [band("any", 11.0, 13.5)], { decimals: 1 }),
-      numeric("INR", "INR", "", [band("any", 0.8, 1.2)], { criticalHigh: 5.0, decimals: 2 }),
+      numeric("PT", "Prothrombin time", "seconds", [band("any", 11.0, 13.5)], {
+        decimals: 1,
+      }),
+      numeric("INR", "INR", "", [band("any", 0.8, 1.2)], {
+        criticalHigh: 5.0,
+        decimals: 2,
+      }),
     ],
   },
 
@@ -149,7 +176,9 @@ export const STANDARD_LAB_TESTS = Object.freeze([
     preparation: "No fasting required.",
     targetMinutes: { routine: 1440, urgent: 480, stat: 240 },
     price: 550,
-    parameters: [numeric("HBA1C", "HbA1c", "%", [band("any", 4.0, 5.6)], { decimals: 1 })],
+    parameters: [
+      numeric("HBA1C", "HbA1c", "%", [band("any", 4.0, 5.6)], { decimals: 1 }),
+    ],
   },
   {
     code: "RFT",
@@ -161,12 +190,18 @@ export const STANDARD_LAB_TESTS = Object.freeze([
     targetMinutes: { routine: 240, urgent: 90, stat: 45 },
     price: 600,
     parameters: [
-      numeric("UREA", "Blood urea", "mg/dL", [band("any", 17, 43)], { criticalHigh: 200 }),
+      numeric("UREA", "Blood urea", "mg/dL", [band("any", 17, 43)], {
+        criticalHigh: 200,
+      }),
       numeric(
         "CREAT",
         "Creatinine",
         "mg/dL",
-        [band("any", 0.2, 0.7, 0, 12), band("male", 0.7, 1.3, 12), band("female", 0.6, 1.1, 12)],
+        [
+          band("any", 0.2, 0.7, 0, 12),
+          band("male", 0.7, 1.3, 12),
+          band("female", 0.6, 1.1, 12),
+        ],
         // A 30% rise within the normal range is an early sign of acute kidney injury.
         { criticalHigh: 7.0, deltaPercent: 30, decimals: 2 },
       ),
@@ -180,7 +215,9 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         criticalHigh: 6.5,
         decimals: 1,
       }),
-      numeric("CL", "Chloride", "mmol/L", [band("any", 98, 107)], { required: false }),
+      numeric("CL", "Chloride", "mmol/L", [band("any", 98, 107)], {
+        required: false,
+      }),
     ],
   },
   {
@@ -197,10 +234,15 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         criticalHigh: 15,
         decimals: 1,
       }),
-      numeric("ALT", "ALT (SGPT)", "U/L", [band("male", 0, 45, 0), band("female", 0, 35, 0)]),
+      numeric("ALT", "ALT (SGPT)", "U/L", [
+        band("male", 0, 45, 0),
+        band("female", 0, 35, 0),
+      ]),
       numeric("AST", "AST (SGOT)", "U/L", [band("any", 8, 48)]),
       numeric("ALP", "Alkaline phosphatase", "U/L", [band("any", 44, 147)]),
-      numeric("ALB", "Albumin", "g/dL", [band("any", 3.5, 5.0)], { decimals: 1 }),
+      numeric("ALB", "Albumin", "g/dL", [band("any", 3.5, 5.0)], {
+        decimals: 1,
+      }),
     ],
   },
   {
@@ -228,7 +270,9 @@ export const STANDARD_LAB_TESTS = Object.freeze([
     preparation: "No fasting required.",
     targetMinutes: { routine: 240, urgent: 120, stat: 60 },
     price: 450,
-    parameters: [numeric("CRP", "CRP", "mg/L", [band("any", 0, 5)], { deltaPercent: 50 })],
+    parameters: [
+      numeric("CRP", "CRP", "mg/L", [band("any", 0, 5)], { deltaPercent: 50 }),
+    ],
   },
   {
     code: "LACT",
@@ -255,7 +299,9 @@ export const STANDARD_LAB_TESTS = Object.freeze([
     preparation: "No fasting required.",
     targetMinutes: { routine: 1440, urgent: 480, stat: 240 },
     price: 400,
-    parameters: [numeric("TSH", "TSH", "mIU/L", [band("any", 0.4, 4.0)], { decimals: 2 })],
+    parameters: [
+      numeric("TSH", "TSH", "mIU/L", [band("any", 0.4, 4.0)], { decimals: 2 }),
+    ],
   },
 
   // ---- Serology and microbiology -----------------------------------------
@@ -288,7 +334,12 @@ export const STANDARD_LAB_TESTS = Object.freeze([
       choice(
         "MPAG",
         "Malaria antigen",
-        ["Negative", "Positive (P. vivax)", "Positive (P. falciparum)", "Positive (mixed)"],
+        [
+          "Negative",
+          "Positive (P. vivax)",
+          "Positive (P. falciparum)",
+          "Positive (mixed)",
+        ],
         {
           abnormal: ["Positive (P. vivax)"],
           // Falciparum can kill within a day. It is a phone call, not a flag.
@@ -316,7 +367,9 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         abnormal: ["Trace", "1+", "2+", "3+", "4+"],
         normalText: "Nil",
       }),
-      numeric("UPUS", "Pus cells", "/hpf", [band("any", 0, 5)], { required: false }),
+      numeric("UPUS", "Pus cells", "/hpf", [band("any", 0, 5)], {
+        required: false,
+      }),
       {
         code: "UNOTE",
         name: "Microscopy notes",

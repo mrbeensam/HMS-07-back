@@ -5,14 +5,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PERMISSION_VALUES, ROLES } from "./roles.js";
 
-
 /**
  * Fails when the client's copy of the permission and role catalogue drifts from the server's
  * (menu items that 403, or capabilities the UI never offers).
  * Skipped when the app is not checked out beside the API, so the API still builds alone.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FRONT = path.resolve(here, "../../../11-9-26-HMS-front/src/shared/permissions.ts");
+const FRONT = path.resolve(
+  here,
+  "../../../11-9-26-HMS-front/src/shared/permissions.ts",
+);
 const available = fs.existsSync(FRONT);
 
 /** Pulls the string literals out of an `export const X = { ... } as const;` block. */
@@ -47,7 +49,10 @@ test(
   () => {
     const source = fs.readFileSync(FRONT, "utf8");
     const clientPermissions = parseBlock(source, "PERMISSIONS");
-    assert.ok(clientPermissions, "could not parse PERMISSIONS from the client file");
+    assert.ok(
+      clientPermissions,
+      "could not parse PERMISSIONS from the client file",
+    );
 
     const server = [...PERMISSION_VALUES].sort();
     const client = [...clientPermissions].sort();
@@ -91,14 +96,17 @@ test(
     const source = fs.readFileSync(FRONT, "utf8");
     // PERMISSION_META is keyed by computed member access, so the referenced
     // constant names are what matter here rather than the string values.
-    const referenced = [...source.matchAll(/\[PERMISSIONS\.([A-Z0-9_]+)\]/g)].map(
-      (m) => m[1],
-    );
+    const referenced = [
+      ...source.matchAll(/\[PERMISSIONS\.([A-Z0-9_]+)\]/g),
+    ].map((m) => m[1]);
     const known = new Set(
       parseBlock(source, "PERMISSIONS") ? Object.keys(PERMISSIONSByName()) : [],
     );
     for (const name of referenced) {
-      assert.ok(known.has(name), `client describes unknown permission PERMISSIONS.${name}`);
+      assert.ok(
+        known.has(name),
+        `client describes unknown permission PERMISSIONS.${name}`,
+      );
     }
   },
 );

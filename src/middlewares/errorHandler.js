@@ -31,7 +31,8 @@ function uploadError(err) {
     case "LIMIT_FILE_SIZE":
       return {
         status: 413,
-        message: "That file is too large. Take the photo again at a lower resolution.",
+        message:
+          "That file is too large. Take the photo again at a lower resolution.",
       };
     case "LIMIT_UNEXPECTED_FILE":
       return { status: 400, message: "Unexpected file field in the upload." };

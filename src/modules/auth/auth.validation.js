@@ -13,7 +13,12 @@ const deviceSchema = z.object({
 
 /** Email or badge employee ID (US-01). A bare `email` is still accepted for older app builds. */
 const identifierFields = {
-  identifier: z.string().trim().min(1, "Enter your email or employee ID").max(254).optional(),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, "Enter your email or employee ID")
+    .max(254)
+    .optional(),
   email: emailSchema().optional(),
 };
 
@@ -23,7 +28,10 @@ const withIdentifier = (schema) =>
       message: "Enter your email or employee ID",
       path: ["identifier"],
     })
-    .transform(({ email, identifier, ...rest }) => ({ ...rest, identifier: identifier || email }));
+    .transform(({ email, identifier, ...rest }) => ({
+      ...rest,
+      identifier: identifier || email,
+    }));
 
 export const loginSchema = z.object({
   body: withIdentifier(
@@ -96,7 +104,10 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z.object({
   body: z.object({
     email: emailSchema(),
-    code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Enter the 6-digit code"),
     newPassword: newPasswordSchema,
     hospitalId: objectIdSchema.optional(),
   }),

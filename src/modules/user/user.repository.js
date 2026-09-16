@@ -52,7 +52,15 @@ class UserRepository {
     return await UserModel.create(data);
   }
 
-  async list({ hospitalId, page, limit, search, role, departmentId, isActive }) {
+  async list({
+    hospitalId,
+    page,
+    limit,
+    search,
+    role,
+    departmentId,
+    isActive,
+  }) {
     requireHospital(hospitalId, "userRepository.list");
     const query = { hospitalId, isDeleted: false };
     if (role) query.role = role;
@@ -127,7 +135,9 @@ class UserRepository {
     };
     if (departmentId) query.departmentId = departmentId;
     return await UserModel.find(query)
-      .select("firstName lastName designation specialization departmentId registrationNumber")
+      .select(
+        "firstName lastName designation specialization departmentId registrationNumber",
+      )
       .sort({ firstName: 1 });
   }
 }

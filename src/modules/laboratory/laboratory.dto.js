@@ -47,7 +47,10 @@ function entryParameters(order) {
   const ctx = patient
     ? {
         sex: patient.gender,
-        ageYears: exactAgeYears(patient, order.sampleCollectedAt || order.requestedAt),
+        ageYears: exactAgeYears(
+          patient,
+          order.sampleCollectedAt || order.requestedAt,
+        ),
       }
     : { sex: null, ageYears: null };
 
@@ -65,7 +68,12 @@ function entryParameters(order) {
       abnormalValues: p.abnormalValues || [],
       criticalValues: p.criticalValues || [],
       range: range
-        ? { low: range.low, high: range.high, text: rangeText(range, p.unit), basis: range.basis }
+        ? {
+            low: range.low,
+            high: range.high,
+            text: rangeText(range, p.unit),
+            basis: range.basis,
+          }
         : p.normalText
           ? { low: null, high: null, text: p.normalText, basis: "all patients" }
           : null,
@@ -91,11 +99,17 @@ function toResultDto(r) {
     rangeText: r.rangeText,
     rangeBasis: r.rangeBasis,
     rangeNote: r.rangeNote,
-    delta: r.delta?.previousValue !== null && r.delta?.previousValue !== undefined ? r.delta : null,
+    delta:
+      r.delta?.previousValue !== null && r.delta?.previousValue !== undefined
+        ? r.delta
+        : null,
   };
 }
 
-export function toLabOrderDto(order, { turnaround, prior, showPrice = false, now } = {}) {
+export function toLabOrderDto(
+  order,
+  { turnaround, prior, showPrice = false, now } = {},
+) {
   const patient = patientOf(order);
   const critical = order.critical || {};
 
@@ -103,9 +117,13 @@ export function toLabOrderDto(order, { turnaround, prior, showPrice = false, now
     id: String(order._id),
     orderNumber: order.orderNumber,
     groupNumber: order.groupNumber,
-    patient: patient ? toPatientBannerDto(patient) : { id: String(order.patientId) },
+    patient: patient
+      ? toPatientBannerDto(patient)
+      : { id: String(order.patientId) },
     doctor: { id: String(order.doctorId), fullName: order.doctorName },
-    consultationId: order.consultationId ? String(order.consultationId._id ?? order.consultationId) : null,
+    consultationId: order.consultationId
+      ? String(order.consultationId._id ?? order.consultationId)
+      : null,
     admissionId: order.admissionId ? String(order.admissionId) : null,
 
     test: {
@@ -210,7 +228,9 @@ export function toQueueRowDto({ order, turnaround }) {
   return {
     id: String(order._id),
     orderNumber: order.orderNumber,
-    patient: patient ? toPatientBannerDto(patient) : { id: String(order.patientId) },
+    patient: patient
+      ? toPatientBannerDto(patient)
+      : { id: String(order.patientId) },
     testName: order.testName,
     testCode: order.testCode,
     sampleType: order.sampleType,

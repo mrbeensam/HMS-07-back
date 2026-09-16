@@ -14,10 +14,16 @@ export const admitSchema = z.object({
     departmentId: objectIdSchema.optional(),
     consultationId: objectIdSchema.optional(),
     bedId: objectIdSchema,
-    reason: z.string().trim().min(3, "Say why the patient is being admitted").max(1000),
+    reason: z
+      .string()
+      .trim()
+      .min(3, "Say why the patient is being admitted")
+      .max(1000),
     provisionalDiagnosis: z.string().trim().max(500).optional(),
     expectedStayDays: z.number().int().min(1).max(365).nullable().optional(),
-    admissionType: z.enum(["planned", "emergency", "transfer_in", "day_care"]).optional(),
+    admissionType: z
+      .enum(["planned", "emergency", "transfer_in", "day_care"])
+      .optional(),
   }),
   query: empty,
   params: empty,
@@ -40,7 +46,10 @@ export const dischargeSchema = z.object({
     dischargeSummary: z
       .string()
       .trim()
-      .min(20, "The summary is what the next clinician will read. Write more than a line."),
+      .min(
+        20,
+        "The summary is what the next clinician will read. Write more than a line.",
+      ),
     dischargeMedication: z
       .string()
       .trim()
@@ -61,10 +70,21 @@ export const listAdmissionsSchema = z.object({
   query: z.object({
     page: pageSchema,
     limit: limitSchema,
-    status: z.enum(["admitted", "discharged", "transferred_out", "lama", "deceased"]).optional(),
+    status: z
+      .enum(["admitted", "discharged", "transferred_out", "lama", "deceased"])
+      .optional(),
     wardId: objectIdSchema.optional(),
     wardType: z
-      .enum(["general", "icu", "hdu", "emergency", "maternity", "paediatric", "isolation", "private"])
+      .enum([
+        "general",
+        "icu",
+        "hdu",
+        "emergency",
+        "maternity",
+        "paediatric",
+        "isolation",
+        "private",
+      ])
       .optional(),
     /** The ICU workspace (IP-04) is `critical`: every ICU and HDU ward at once. */
     acuity: z.enum(["critical"]).optional(),
@@ -93,7 +113,11 @@ export const closeRequestSchema = z.object({
   params: z.object({ consultationId: objectIdSchema }),
   body: z.object({
     outcome: z.enum(CLOSURE_OUTCOMES),
-    note: z.string().trim().min(3, "Say briefly why this patient is not being admitted").max(500),
+    note: z
+      .string()
+      .trim()
+      .min(3, "Say briefly why this patient is not being admitted")
+      .max(500),
   }),
   query: empty,
 });

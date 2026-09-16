@@ -1,4 +1,8 @@
-import { BreakGlassGrantModel, BREAK_GLASS_MINUTES, BREAK_GLASS_CATEGORIES } from "./breakglass.model.js";
+import {
+  BreakGlassGrantModel,
+  BREAK_GLASS_MINUTES,
+  BREAK_GLASS_CATEGORIES,
+} from "./breakglass.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { AdmissionModel } from "../admission/admission.model.js";
 import { AppointmentModel } from "../appointment/appointment.model.js";
@@ -8,8 +12,10 @@ import { PrescriptionModel } from "../prescription/prescription.model.js";
 import { EmergencyVisitModel } from "../emergency/emergency.model.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { AppError } from "../../utils/AppError.js";
-import { requireHospital, runPagedQuery } from "../common/shared-crud/resourceRepositoryHelpers.js";
-
+import {
+  requireHospital,
+  runPagedQuery,
+} from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 /**
  * Restricted records and break-the-glass access. The treating team (current care relationship)
@@ -17,7 +23,12 @@ import { requireHospital, runPagedQuery } from "../common/shared-crud/resourceRe
  */
 const CONSULTATION_LOOKBACK_DAYS = 180;
 const APPOINTMENT_WINDOW_DAYS = 30;
-const ACTIVE_LAB = ["requested", "sample_collected", "in_progress", "completed"];
+const ACTIVE_LAB = [
+  "requested",
+  "sample_collected",
+  "in_progress",
+  "completed",
+];
 const ACTIVE_ED = ["expected", "waiting_triage", "triaged", "in_treatment"];
 
 /** Any clinical scope at all. Receptionists, billing, store and administration have none. */
@@ -43,7 +54,9 @@ export async function careRelationship(user, patientId) {
         hospitalId,
         patientId,
         doctorId: uid,
-        createdAt: { $gte: new Date(now - CONSULTATION_LOOKBACK_DAYS * 86400000) },
+        createdAt: {
+          $gte: new Date(now - CONSULTATION_LOOKBACK_DAYS * 86400000),
+        },
       }).then((x) => x && "saw the patient in consultation recently"),
       AppointmentModel.exists({
         hospitalId,
@@ -55,10 +68,18 @@ export async function careRelationship(user, patientId) {
         },
         status: { $ne: "cancelled" },
       }).then((x) => x && "has an appointment with the patient"),
-      AdmissionModel.exists({ hospitalId, patientId, doctorId: uid, status: "admitted" }).then(
-        (x) => x && "is the consultant for the current admission",
-      ),
-      EmergencyVisitModel.exists({ hospitalId, patientId, assignedDoctorId: uid, status: { $in: ACTIVE_ED } }).then(
+      AdmissionModel.exists({
+        hospitalId,
+        patientId,
+        doctorId: uid,
+        status: "admitted",
+      }).then((x) => x && "is the consultant for the current admission"),
+      EmergencyVisitModel.exists({
+        hospitalId,
+        patientId,
+        assignedDoctorId: uid,
+        status: { $in: ACTIVE_ED },
+      }).then(
         (x) => x && "is treating the patient in the emergency department",
       ),
     );
@@ -66,9 +87,12 @@ export async function careRelationship(user, patientId) {
 
   if (userHasPermission(user, PERMISSIONS.VITALS_RECORD)) {
     checks.push(
-      AdmissionModel.exists({ hospitalId, patientId, assignedNurseId: uid, status: "admitted" }).then(
-        (x) => x && "is the patient's assigned nurse",
-      ),
+      AdmissionModel.exists({
+        hospitalId,
+        patientId,
+        assignedNurseId: uid,
+        status: "admitted",
+      }).then((x) => x && "is the patient's assigned nurse"),
       // US-23: a nurse allocated to a ward covers everyone on it.
       ...(user.wardIds?.length
         ? [
@@ -80,17 +104,23 @@ export async function careRelationship(user, patientId) {
             }).then((x) => x && "works on the patient's ward"),
           ]
         : []),
-      EmergencyVisitModel.exists({ hospitalId, patientId, "triage.triagedBy": uid, status: { $in: ACTIVE_ED } }).then(
-        (x) => x && "triaged the patient in the emergency department",
-      ),
+      EmergencyVisitModel.exists({
+        hospitalId,
+        patientId,
+        "triage.triagedBy": uid,
+        status: { $in: ACTIVE_ED },
+      }).then((x) => x && "triaged the patient in the emergency department"),
     );
   }
 
   if (userHasPermission(user, PERMISSIONS.LAB_RESULTS_MANAGE)) {
     checks.push(
-      LabOrderModel.exists({ hospitalId, patientId, status: { $in: ACTIVE_LAB }, isDeleted: false }).then(
-        (x) => x && "has a test in progress for the patient",
-      ),
+      LabOrderModel.exists({
+        hospitalId,
+        patientId,
+        status: { $in: ACTIVE_LAB },
+        isDeleted: false,
+      }).then((x) => x && "has a test in progress for the patient"),
     );
   }
 
@@ -116,17 +146,30 @@ class BreakGlassService {
    * throws RECORD_RESTRICTED, which the client uses to offer break-the-glass.
    */
   async checkRecordAccess(user, patient) {
-    if (!patient?.accessRestricted) return { allowed: true, viaBreakGlass: false };
+    if (!patient?.accessRestricted)
+      return { allowed: true, viaBreakGlass: false };
 
     const rel = await careRelationship(user, patient._id);
-    if (rel.related) return { allowed: true, restricted: true, viaBreakGlass: false, basis: rel.basis };
+    if (rel.related)
+      return {
+        allowed: true,
+        restricted: true,
+        viaBreakGlass: false,
+        basis: rel.basis,
+      };
 
     const grant = await BreakGlassGrantModel.findOneAndUpdate(
-      { hospitalId: user.hospitalId, userId: user.id, patientId: patient._id, expiresAt: { $gt: new Date() } },
+      {
+        hospitalId: user.hospitalId,
+        userId: user.id,
+        patientId: patient._id,
+        expiresAt: { $gt: new Date() },
+      },
       { $inc: { viewCount: 1 } },
       { new: true, sort: { expiresAt: -1 } },
     );
-    if (grant) return { allowed: true, restricted: true, viaBreakGlass: true, grant };
+    if (grant)
+      return { allowed: true, restricted: true, viaBreakGlass: true, grant };
 
     throw new AppError(
       "This record is restricted to the patient's treating team. In an emergency you can break the glass: state a reason, and the access is logged and reviewed.",
@@ -151,13 +194,21 @@ class BreakGlassService {
   async assertCanReadClinical(user, { admissionId, patientId } = {}) {
     let pid = patientId;
     if (!pid && admissionId) {
-      const admission = await AdmissionModel.findOne({ _id: admissionId, hospitalId: user.hospitalId })
+      const admission = await AdmissionModel.findOne({
+        _id: admissionId,
+        hospitalId: user.hospitalId,
+      })
         .select("patientId")
         .lean();
       pid = admission?.patientId;
     }
     if (!pid) return { allowed: true, viaBreakGlass: false };
-    const patient = await PatientModel.findOne({ _id: pid, hospitalId: user.hospitalId }).select("accessRestricted").lean();
+    const patient = await PatientModel.findOne({
+      _id: pid,
+      hospitalId: user.hospitalId,
+    })
+      .select("accessRestricted")
+      .lean();
     if (!patient) return { allowed: true, viaBreakGlass: false };
     return this.checkRecordAccess(user, patient);
   }
@@ -167,25 +218,43 @@ class BreakGlassService {
     requireHospital(hospitalId, "breakGlassService.breakGlass");
 
     if (!hasClinicalScope(user)) {
-      throw new AppError("Emergency access is for clinical staff. Your role has no access to clinical records.", 403, {
-        code: "NO_CLINICAL_SCOPE",
-      });
+      throw new AppError(
+        "Emergency access is for clinical staff. Your role has no access to clinical records.",
+        403,
+        {
+          code: "NO_CLINICAL_SCOPE",
+        },
+      );
     }
-    const patient = await PatientModel.findOne({ _id: patientId, hospitalId, isDeleted: false });
+    const patient = await PatientModel.findOne({
+      _id: patientId,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!patient) throw new AppError("Patient not found", 404);
     if (!patient.accessRestricted) {
-      throw new AppError("This record is not restricted. Open it normally — there is nothing to break.", 409, {
-        code: "NOT_RESTRICTED",
-      });
+      throw new AppError(
+        "This record is not restricted. Open it normally — there is nothing to break.",
+        409,
+        {
+          code: "NOT_RESTRICTED",
+        },
+      );
     }
     const rel = await careRelationship(user, patient._id);
     if (rel.related) {
-      throw new AppError(`You already have access: you ${rel.basis}.`, 409, { code: "ALREADY_ON_TREATING_TEAM" });
+      throw new AppError(`You already have access: you ${rel.basis}.`, 409, {
+        code: "ALREADY_ON_TREATING_TEAM",
+      });
     }
     if (String(reason || "").trim().length < 20) {
-      throw new AppError("State the reason in a sentence. It is read by whoever reviews this access.", 400, {
-        code: "REASON_REQUIRED",
-      });
+      throw new AppError(
+        "State the reason in a sentence. It is read by whoever reviews this access.",
+        400,
+        {
+          code: "REASON_REQUIRED",
+        },
+      );
     }
 
     const existing = await BreakGlassGrantModel.findOne({
@@ -214,10 +283,16 @@ class BreakGlassService {
   /** Mark a record restricted, or lift the restriction. Both are recorded with a reason. */
   async setRestriction(actor, patientId, { restricted, reason }) {
     const hospitalId = actor.hospitalId;
-    const patient = await PatientModel.findOne({ _id: patientId, hospitalId, isDeleted: false });
+    const patient = await PatientModel.findOne({
+      _id: patientId,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!patient) throw new AppError("Patient not found", 404);
     if (restricted && String(reason || "").trim().length < 10) {
-      throw new AppError("Say why the record is being restricted.", 400, { code: "REASON_REQUIRED" });
+      throw new AppError("Say why the record is being restricted.", 400, {
+        code: "REASON_REQUIRED",
+      });
     }
     patient.accessRestricted = Boolean(restricted);
     patient.restrictionReason = restricted ? reason.trim() : "";
@@ -229,7 +304,13 @@ class BreakGlassService {
 
   async activeGrant(user, patientId) {
     // 404 for another hospital's patient; `null` means no active grant.
-    if (!(await PatientModel.exists({ _id: patientId, hospitalId: user.hospitalId, isDeleted: false }))) {
+    if (
+      !(await PatientModel.exists({
+        _id: patientId,
+        hospitalId: user.hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Patient not found", 404);
     }
     return await BreakGlassGrantModel.findOne({
@@ -258,18 +339,31 @@ class BreakGlassService {
 
   /** Review whether an access was appropriate. Self-review is refused. */
   async review(actor, grantId, { outcome, note }) {
-    const grant = await BreakGlassGrantModel.findOne({ _id: grantId, hospitalId: actor.hospitalId });
+    const grant = await BreakGlassGrantModel.findOne({
+      _id: grantId,
+      hospitalId: actor.hospitalId,
+    });
     if (!grant) throw new AppError("Grant not found", 404);
     if (String(grant.userId) === String(actor.id)) {
-      throw new AppError("You cannot review your own emergency access.", 403, { code: "SELF_REVIEW" });
+      throw new AppError("You cannot review your own emergency access.", 403, {
+        code: "SELF_REVIEW",
+      });
     }
     if (grant.review.status !== "pending") {
-      throw new AppError(`Already reviewed by ${grant.review.reviewedByName}.`, 409, { code: "ALREADY_REVIEWED" });
+      throw new AppError(
+        `Already reviewed by ${grant.review.reviewedByName}.`,
+        409,
+        { code: "ALREADY_REVIEWED" },
+      );
     }
     if (outcome === "inappropriate" && String(note || "").trim().length < 10) {
-      throw new AppError("Record why the access was inappropriate — it is the basis for any follow-up.", 400, {
-        code: "NOTE_REQUIRED",
-      });
+      throw new AppError(
+        "Record why the access was inappropriate — it is the basis for any follow-up.",
+        400,
+        {
+          code: "NOTE_REQUIRED",
+        },
+      );
     }
     grant.review = {
       status: outcome,

@@ -13,8 +13,14 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 const admissionController = {
   /** IP-01 */
   admit: asyncHandler(async (req, res) => {
-    const admission = await admissionService.admit(req.user, req.validated.body);
-    const full = await admissionService.getById(admission._id, req.user.hospitalId);
+    const admission = await admissionService.admit(
+      req.user,
+      req.validated.body,
+    );
+    const full = await admissionService.getById(
+      admission._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: AUDIT.ADMISSION_ADMIT,
@@ -34,7 +40,10 @@ const admissionController = {
       req.validated.params.id,
       req.validated.body,
     );
-    const full = await admissionService.getById(admission._id, req.user.hospitalId);
+    const full = await admissionService.getById(
+      admission._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: AUDIT.ADMISSION_TRANSFER,
@@ -54,7 +63,10 @@ const admissionController = {
       req.validated.params.id,
       req.validated.body,
     );
-    const full = await admissionService.getById(admission._id, req.user.hospitalId);
+    const full = await admissionService.getById(
+      admission._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: AUDIT.ADMISSION_DISCHARGE,
@@ -69,7 +81,9 @@ const admissionController = {
 
   getById: asyncHandler(async (req, res) => {
     // A restricted patient's admission is part of their record.
-    const access = await breakGlassService.assertCanReadClinical(req.user, { admissionId: req.validated.params.id });
+    const access = await breakGlassService.assertCanReadClinical(req.user, {
+      admissionId: req.validated.params.id,
+    });
     const admission = await admissionService.getById(
       req.validated.params.id,
       req.user.hospitalId,
@@ -114,13 +128,20 @@ const admissionController = {
   /** US-17: doctors' recommendations to admit, waiting for a bed. */
   requests: asyncHandler(async (req, res) => {
     const rows = await admissionService.admissionRequests(req.user);
-    sendSuccess(res, { data: rows.map(toAdmissionRequestDto), meta: { total: rows.length } });
+    sendSuccess(res, {
+      data: rows.map(toAdmissionRequestDto),
+      meta: { total: rows.length },
+    });
   }),
 
   closeRequest: asyncHandler(async (req, res) => {
     const { consultationId } = req.validated.params;
     const { outcome, note } = req.validated.body;
-    const consultation = await admissionService.closeRequest(req.user, consultationId, { outcome, note });
+    const consultation = await admissionService.closeRequest(
+      req.user,
+      consultationId,
+      { outcome, note },
+    );
     auditService.record(req, {
       action: AUDIT.ADMISSION_REQUEST_CLOSE,
       entityType: "Consultation",

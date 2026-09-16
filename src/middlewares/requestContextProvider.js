@@ -9,7 +9,10 @@ const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
  */
 function requestContextProvider(req, res, next) {
   const incoming = req.headers["x-request-id"];
-  req.id = typeof incoming === "string" && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
+  req.id =
+    typeof incoming === "string" && SAFE_REQUEST_ID.test(incoming)
+      ? incoming
+      : randomUUID();
   req.clientIp = req.ip || req.socket?.remoteAddress || "";
   res.setHeader("x-request-id", req.id);
   next();

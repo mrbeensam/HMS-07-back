@@ -30,14 +30,21 @@ const AdmissionRequestClosureSchema = new mongoose.Schema(
     },
     outcome: { type: String, enum: CLOSURE_OUTCOMES, required: true },
     note: { type: String, default: "" },
-    closedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    closedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     closedByName: { type: String, default: "" },
   },
   { timestamps: true },
 );
 
 // One closure per recommendation; a second attempt is refused, not stacked.
-AdmissionRequestClosureSchema.index({ hospitalId: 1, consultationId: 1 }, { unique: true });
+AdmissionRequestClosureSchema.index(
+  { hospitalId: 1, consultationId: 1 },
+  { unique: true },
+);
 
 const AdmissionRequestClosureModel = mongoose.model(
   "AdmissionRequestClosure",

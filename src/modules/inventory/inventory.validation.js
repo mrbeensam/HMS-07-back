@@ -9,9 +9,18 @@ import {
 import { LOCATIONS } from "./inventory.model.js";
 
 const locationSchema = z.enum(LOCATIONS);
-const categorySchema = z.enum(["medicine", "consumable", "surgical", "equipment", "other"]);
-const wholeQuantity = z.number().int("Quantities are whole units").min(1).max(1_000_000);
-
+const categorySchema = z.enum([
+  "medicine",
+  "consumable",
+  "surgical",
+  "equipment",
+  "other",
+]);
+const wholeQuantity = z
+  .number()
+  .int("Quantities are whole units")
+  .min(1)
+  .max(1_000_000);
 
 // ---- Items ------------------------------------------------------------------
 export const listItemsSchema = z.object({
@@ -34,7 +43,12 @@ export const itemIdParamSchema = z.object({
 export const createItemSchema = z.object({
   body: z
     .object({
-      code: z.string().trim().min(2).max(30).regex(/^[A-Za-z0-9_-]+$/, "Letters, digits, dash and underscore"),
+      code: z
+        .string()
+        .trim()
+        .min(2)
+        .max(30)
+        .regex(/^[A-Za-z0-9_-]+$/, "Letters, digits, dash and underscore"),
       name: z.string().trim().min(2).max(160),
       category: categorySchema.optional(),
       medicineId: objectIdSchema.optional(),
@@ -65,7 +79,6 @@ export const updateItemSchema = z.object({
   query: empty,
 });
 
-
 // ---- Suppliers --------------------------------------------------------------
 export const listSuppliersSchema = z.object({
   query: z.object({ search: z.string().trim().max(80).optional() }),
@@ -91,19 +104,26 @@ export const createSupplierSchema = z.object({
   params: empty,
 });
 
-
 // ---- IN-01: receiving -------------------------------------------------------
 export const receiveSchema = z.object({
   body: z.object({
     location: locationSchema,
     supplierId: objectIdSchema,
-    invoiceNumber: z.string().trim().min(1, "Enter the supplier's invoice number").max(60),
+    invoiceNumber: z
+      .string()
+      .trim()
+      .min(1, "Enter the supplier's invoice number")
+      .max(60),
     invoiceDate: calendarDateSchema.optional(),
     lines: z
       .array(
         z.object({
           itemId: objectIdSchema,
-          batchNumber: z.string().trim().min(1, "Enter the batch number").max(40),
+          batchNumber: z
+            .string()
+            .trim()
+            .min(1, "Enter the batch number")
+            .max(40),
           /** As printed: "03/2027" or "2027-03-31". Parsed by stockRules.normaliseExpiry. */
           expiry: z.string().trim().min(4, "Enter the expiry date").max(10),
           quantity: wholeQuantity,
@@ -117,7 +137,6 @@ export const receiveSchema = z.object({
   params: empty,
 });
 
-
 // ---- IN-02: issuing ---------------------------------------------------------
 export const issueSchema = z.object({
   body: z.object({
@@ -127,7 +146,11 @@ export const issueSchema = z.object({
       z.object({ type: z.literal("pharmacy") }),
     ]),
     /** IN-02: "both staff names". The issuer is the signed-in user. */
-    receivedByName: z.string().trim().min(2, "Who received the stock?").max(120),
+    receivedByName: z
+      .string()
+      .trim()
+      .min(2, "Who received the stock?")
+      .max(120),
     note: z.string().trim().max(500).optional(),
     lines: z
       .array(
@@ -148,12 +171,15 @@ export const disposeSchema = z.object({
   body: z.object({
     batchId: objectIdSchema,
     quantity: wholeQuantity,
-    reason: z.string().trim().min(5, "Say why — expired, damaged, recalled").max(500),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Say why — expired, damaged, recalled")
+      .max(500),
   }),
   query: empty,
   params: empty,
 });
-
 
 // ---- IN-04 ------------------------------------------------------------------
 export const movementsSchema = z.object({
@@ -162,7 +188,16 @@ export const movementsSchema = z.object({
     limit: limitSchema,
     itemId: objectIdSchema.optional(),
     batchId: objectIdSchema.optional(),
-    type: z.enum(["receipt", "issue", "transfer_out", "transfer_in", "dispense", "disposal"]).optional(),
+    type: z
+      .enum([
+        "receipt",
+        "issue",
+        "transfer_out",
+        "transfer_in",
+        "dispense",
+        "disposal",
+      ])
+      .optional(),
     reference: z.string().trim().max(30).optional(),
   }),
   body: empty,

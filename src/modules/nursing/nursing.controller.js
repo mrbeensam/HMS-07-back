@@ -17,7 +17,10 @@ import { toAccessDto } from "../record/record.controller.js";
  * as emergency access.
  */
 async function guardWardRead(req, target, description) {
-  const access = await breakGlassService.assertCanReadClinical(req.user, target);
+  const access = await breakGlassService.assertCanReadClinical(
+    req.user,
+    target,
+  );
   if (access.viaBreakGlass) {
     auditService.record(req, {
       action: AUDIT.RECORD_VIEW,
@@ -38,15 +41,15 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 const nursingController = {
   /** NU-02 / NU-03 */
   recordObservation: asyncHandler(async (req, res) => {
-    const { observation, escalation, replayed } = await nursingService.recordObservation(
-      req.user,
-      req.validated.body,
-    );
+    const { observation, escalation, replayed } =
+      await nursingService.recordObservation(req.user, req.validated.body);
 
     // Already recorded and audited the first time it arrived. A second audit
     // entry would read as the patient being observed twice.
     if (replayed) {
-      sendSuccess(res, { data: { ...toObservationDto(observation), replayed: true } });
+      sendSuccess(res, {
+        data: { ...toObservationDto(observation), replayed: true },
+      });
       return;
     }
 
@@ -95,7 +98,10 @@ const nursingController = {
       req.user.hospitalId,
       req.validated.query,
     );
-    sendSuccess(res, { data: rows.map(toEscalationDto), meta: { total: rows.length } });
+    sendSuccess(res, {
+      data: rows.map(toEscalationDto),
+      meta: { total: rows.length },
+    });
   }),
 
   acknowledgeEscalation: asyncHandler(async (req, res) => {
@@ -115,7 +121,10 @@ const nursingController = {
   }),
 
   addNote: asyncHandler(async (req, res) => {
-    const { note, replayed } = await nursingService.addNote(req.user, req.validated.body);
+    const { note, replayed } = await nursingService.addNote(
+      req.user,
+      req.validated.body,
+    );
     if (replayed) {
       sendSuccess(res, { data: { ...toNursingNoteDto(note), replayed: true } });
       return;
@@ -163,9 +172,15 @@ const nursingController = {
   }),
 
   administer: asyncHandler(async (req, res) => {
-    const record = await nursingService.administer(req.user, req.validated.body);
+    const record = await nursingService.administer(
+      req.user,
+      req.validated.body,
+    );
     auditService.record(req, {
-      action: record.status === "given" ? AUDIT.MEDICATION_ADMINISTER : AUDIT.MEDICATION_OMITTED,
+      action:
+        record.status === "given"
+          ? AUDIT.MEDICATION_ADMINISTER
+          : AUDIT.MEDICATION_OMITTED,
       entityType: "MedicationAdministration",
       entityId: record._id,
       patientId: record.patientId,
@@ -179,7 +194,10 @@ const nursingController = {
 
   /** NU-05 */
   submitHandover: asyncHandler(async (req, res) => {
-    const handover = await nursingService.submitHandover(req.user, req.validated.body);
+    const handover = await nursingService.submitHandover(
+      req.user,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.HANDOVER_SUBMIT,
       entityType: "Handover",
@@ -191,7 +209,10 @@ const nursingController = {
   }),
 
   acknowledgeHandover: asyncHandler(async (req, res) => {
-    const handover = await nursingService.acknowledgeHandover(req.user, req.validated.params.id);
+    const handover = await nursingService.acknowledgeHandover(
+      req.user,
+      req.validated.params.id,
+    );
     sendSuccess(res, { data: toHandoverDto(handover) });
   }),
 
@@ -201,13 +222,18 @@ const nursingController = {
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
     });
-    sendSuccess(res, { data: rows.map(toHandoverDto), meta: { total: rows.length } });
+    sendSuccess(res, {
+      data: rows.map(toHandoverDto),
+      meta: { total: rows.length },
+    });
   }),
 
   /** IP-04: everything the bedside screen shows, in one round trip. */
   bedside: asyncHandler(async (req, res) => {
     // Audited below with the chart itself, flagged when it is emergency access.
-    const access = await breakGlassService.assertCanReadClinical(req.user, { admissionId: req.validated.params.id });
+    const access = await breakGlassService.assertCanReadClinical(req.user, {
+      admissionId: req.validated.params.id,
+    });
     const data = await nursingService.bedside({
       hospitalId: req.user.hospitalId,
       admissionId: req.validated.params.id,
@@ -221,7 +247,9 @@ const nursingController = {
       patientId: data.admission?.patientId?._id || data.admission?.patientId,
       breakGlass: Boolean(access.viaBreakGlass),
       reason: access.viaBreakGlass ? access.grant.reason : "",
-      description: access.viaBreakGlass ? "EMERGENCY ACCESS: viewed bedside chart" : "Viewed bedside chart",
+      description: access.viaBreakGlass
+        ? "EMERGENCY ACCESS: viewed bedside chart"
+        : "Viewed bedside chart",
     });
 
     sendSuccess(res, {

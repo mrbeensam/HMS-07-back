@@ -4,7 +4,11 @@ import { AdmissionModel } from "./admission.model.js";
 import { AdmissionRequestClosureModel } from "./admissionRequest.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { UserModel } from "../user/user.model.js";
-import { BedModel, WardModel, UNAVAILABLE_BED_STATUSES } from "../ward/ward.model.js";
+import {
+  BedModel,
+  WardModel,
+  UNAVAILABLE_BED_STATUSES,
+} from "../ward/ward.model.js";
 import { DepartmentModel } from "../department/department.model.js";
 import { ConsultationModel } from "../consultation/consultation.model.js";
 import { patientService } from "../patient/patient.service.js";
@@ -15,7 +19,6 @@ import {
   runPagedQuery,
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
-
 
 /**
  * Admission, transfer and discharge. Only these write bed status (IP-03); each runs in a
@@ -32,25 +35,48 @@ const REQUEST_PATIENT_FIELDS =
 function allocationFilter(actor) {
   const wardIds = actor.wardIds ?? [];
   return {
-    $or: [{ assignedNurseId: actor.id }, ...(wardIds.length ? [{ wardId: { $in: wardIds } }] : [])],
+    $or: [
+      { assignedNurseId: actor.id },
+      ...(wardIds.length ? [{ wardId: { $in: wardIds } }] : []),
+    ],
   };
 }
 
 /** Claim a free bed. The findOneAndUpdate IS the lock. */
-async function occupyBed({ bedId, hospitalId, patientId, admissionId, session }) {
+async function occupyBed({
+  bedId,
+  hospitalId,
+  patientId,
+  admissionId,
+  session,
+}) {
   // Conditional on "available": of two racing admissions, only one matches.
   const bed = await BedModel.findOneAndUpdate(
-    { _id: bedId, hospitalId, isDeleted: false, isActive: true, status: "available" },
-    { status: "occupied", currentPatientId: patientId, currentAdmissionId: admissionId },
+    {
+      _id: bedId,
+      hospitalId,
+      isDeleted: false,
+      isActive: true,
+      status: "available",
+    },
+    {
+      status: "occupied",
+      currentPatientId: patientId,
+      currentAdmissionId: admissionId,
+    },
     { new: true, ...(session ? { session } : {}) },
   );
 
   if (!bed) {
     // Work out why, for a useful error.
-    const actual = await BedModel.findOne({ _id: bedId, hospitalId }).session(session ?? null);
+    const actual = await BedModel.findOne({ _id: bedId, hospitalId }).session(
+      session ?? null,
+    );
     if (!actual) throw new AppError("Bed not found", 404);
     if (!actual.isActive || actual.isDeleted) {
-      throw new AppError("That bed is not in service", 409, { code: "BED_NOT_IN_SERVICE" });
+      throw new AppError("That bed is not in service", 409, {
+        code: "BED_NOT_IN_SERVICE",
+      });
     }
     if (UNAVAILABLE_BED_STATUSES.includes(actual.status)) {
       throw new AppError(
@@ -63,7 +89,9 @@ async function occupyBed({ bedId, hospitalId, patientId, admissionId, session })
         { code: "BED_UNAVAILABLE", details: { status: actual.status } },
       );
     }
-    throw new AppError("That bed could not be taken", 409, { code: "BED_UNAVAILABLE" });
+    throw new AppError("That bed could not be taken", 409, {
+      code: "BED_UNAVAILABLE",
+    });
   }
 
   return bed;
@@ -85,7 +113,11 @@ class AdmissionService {
     requireHospital(hospitalId, "admissionService.admit");
 
     const [patient, doctor, bed] = await Promise.all([
-      PatientModel.findOne({ _id: data.patientId, hospitalId, isDeleted: false }),
+      PatientModel.findOne({
+        _id: data.patientId,
+        hospitalId,
+        isDeleted: false,
+      }),
       UserModel.findOne({
         _id: data.doctorId || actor.id,
         hospitalId,
@@ -102,10 +134,24 @@ class AdmissionService {
     if (!doctor) throw new AppError("Admitting doctor not found", 404);
     if (!bed) throw new AppError("Bed not found", 404);
     // Tenant-check ids that are later populated.
-    if (data.departmentId && !(await DepartmentModel.exists({ _id: data.departmentId, hospitalId, isDeleted: false }))) {
+    if (
+      data.departmentId &&
+      !(await DepartmentModel.exists({
+        _id: data.departmentId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Department not found", 404);
     }
-    if (data.consultationId && !(await ConsultationModel.exists({ _id: data.consultationId, hospitalId, isDeleted: false }))) {
+    if (
+      data.consultationId &&
+      !(await ConsultationModel.exists({
+        _id: data.consultationId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Consultation not found", 404);
     }
 
@@ -124,7 +170,11 @@ class AdmissionService {
 
     // Single-sex wards are enforced.
     const ward = bed.wardId;
-    if (ward?.gender && ward.gender !== "mixed" && ward.gender !== patient.gender) {
+    if (
+      ward?.gender &&
+      ward.gender !== "mixed" &&
+      ward.gender !== patient.gender
+    ) {
       throw new AppError(
         `${ward.name} is a ${ward.gender} ward and this patient is ${patient.gender}.`,
         409,
@@ -184,7 +234,12 @@ class AdmissionService {
       });
 
       // Section 7.1: the patient becomes Admitted.
-      await patientService.setStatus(patient._id, hospitalId, "admitted", session);
+      await patientService.setStatus(
+        patient._id,
+        hospitalId,
+        "admitted",
+        session,
+      );
 
       return admission;
     };
@@ -215,7 +270,9 @@ class AdmissionService {
       const admission = await build(null)();
       return admission;
     } catch (err) {
-      await releaseBed({ bedId: bed._id, hospitalId, session: null }).catch(() => {});
+      await releaseBed({ bedId: bed._id, hospitalId, session: null }).catch(
+        () => {},
+      );
       throw err;
     }
   }
@@ -238,7 +295,9 @@ class AdmissionService {
       });
     }
     if (String(admission.bedId) === String(bedId)) {
-      throw new AppError("The patient is already in that bed", 409, { code: "SAME_BED" });
+      throw new AppError("The patient is already in that bed", 409, {
+        code: "SAME_BED",
+      });
     }
 
     const [patient, newBed] = await Promise.all([
@@ -250,7 +309,12 @@ class AdmissionService {
     if (!newBed) throw new AppError("Bed not found", 404);
 
     const ward = newBed.wardId;
-    if (ward?.gender && ward.gender !== "mixed" && patient && ward.gender !== patient.gender) {
+    if (
+      ward?.gender &&
+      ward.gender !== "mixed" &&
+      patient &&
+      ward.gender !== patient.gender
+    ) {
       throw new AppError(
         `${ward.name} is a ${ward.gender} ward and this patient is ${patient.gender}.`,
         409,
@@ -325,14 +389,20 @@ class AdmissionService {
     if (admission.status !== "admitted") {
       throw new AppError("This patient has already been discharged", 409, {
         code: "NOT_ADMITTED",
-        details: { status: admission.status, dischargedAt: admission.dischargedAt },
+        details: {
+          status: admission.status,
+          dischargedAt: admission.dischargedAt,
+        },
       });
     }
 
     const missing = [];
-    if (!String(data.dischargeSummary || "").trim()) missing.push("discharge summary");
-    if (!String(data.dischargeMedication || "").trim()) missing.push("discharge medication");
-    if (!String(data.followUpInstructions || "").trim()) missing.push("follow-up instructions");
+    if (!String(data.dischargeSummary || "").trim())
+      missing.push("discharge summary");
+    if (!String(data.dischargeMedication || "").trim())
+      missing.push("discharge medication");
+    if (!String(data.followUpInstructions || "").trim())
+      missing.push("follow-up instructions");
 
     if (missing.length > 0) {
       throw new AppError(
@@ -346,7 +416,8 @@ class AdmissionService {
     const bedId = admission.bedId;
 
     const complete = async (session) => {
-      admission.status = data.dischargeType === "deceased" ? "deceased" : "discharged";
+      admission.status =
+        data.dischargeType === "deceased" ? "deceased" : "discharged";
       admission.dischargeSummary = data.dischargeSummary.trim();
       admission.dischargeMedication = data.dischargeMedication.trim();
       admission.followUpInstructions = data.followUpInstructions.trim();
@@ -393,7 +464,11 @@ class AdmissionService {
 
   async getById(id, hospitalId) {
     requireHospital(hospitalId, "admissionService.getById");
-    const admission = await AdmissionModel.findOne({ _id: id, hospitalId, isDeleted: false })
+    const admission = await AdmissionModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    })
       .populate("patientId")
       .populate("doctorId", "firstName lastName designation specialization")
       .populate("departmentId", "name code")
@@ -418,7 +493,11 @@ class AdmissionService {
     allocation,
   }) {
     requireHospital(hospitalId, "admissionService.list");
-    const query = { hospitalId, isDeleted: false, ...(allocation ? allocationFilter(allocation) : {}) };
+    const query = {
+      hospitalId,
+      isDeleted: false,
+      ...(allocation ? allocationFilter(allocation) : {}),
+    };
     if (status) query.status = status;
     if (wardId) query.wardId = wardId;
     if (doctorId) query.doctorId = doctorId;
@@ -426,7 +505,8 @@ class AdmissionService {
     if (patientId) query.patientId = patientId;
 
     // IP-04 ICU workspace is a ward-type filter; acuity "critical" covers ICU and HDU.
-    const types = acuity === "critical" ? ["icu", "hdu"] : wardType ? [wardType] : null;
+    const types =
+      acuity === "critical" ? ["icu", "hdu"] : wardType ? [wardType] : null;
     if (types) {
       const wards = await WardModel.find({
         hospitalId,
@@ -480,7 +560,6 @@ class AdmissionService {
     });
   }
 
-
   // ---- US-17: recommendations to admit, at the admission desk --------------
 
   /**
@@ -497,7 +576,9 @@ class AdmissionService {
       signedAt: { $gte: since },
       isDeleted: false,
     })
-      .select("patientId doctorId departmentId signedAt admissionReason diagnoses consultationNumber")
+      .select(
+        "patientId doctorId departmentId signedAt admissionReason diagnoses consultationNumber",
+      )
       .sort({ signedAt: -1 })
       .limit(500);
     if (populate) {
@@ -514,8 +595,13 @@ class AdmissionService {
     const patientIds = [...new Set(consultations.map(patientOf))];
 
     const [linked, closed, admissions] = await Promise.all([
-      AdmissionModel.find({ hospitalId, consultationId: { $in: ids } }).select("consultationId").lean(),
-      AdmissionRequestClosureModel.find({ hospitalId, consultationId: { $in: ids } })
+      AdmissionModel.find({ hospitalId, consultationId: { $in: ids } })
+        .select("consultationId")
+        .lean(),
+      AdmissionRequestClosureModel.find({
+        hospitalId,
+        consultationId: { $in: ids },
+      })
         .select("consultationId")
         .lean(),
       AdmissionModel.find({
@@ -528,7 +614,9 @@ class AdmissionService {
         .lean(),
     ]);
 
-    const done = new Set([...linked, ...closed].map((x) => String(x.consultationId)));
+    const done = new Set(
+      [...linked, ...closed].map((x) => String(x.consultationId)),
+    );
     const seen = new Set();
     return consultations.filter((c) => {
       const patient = patientOf(c);
@@ -538,7 +626,8 @@ class AdmissionService {
       return !admissions.some(
         (a) =>
           String(a.patientId) === patient &&
-          (a.status === "admitted" || new Date(a.admittedAt) >= new Date(c.signedAt)),
+          (a.status === "admitted" ||
+            new Date(a.admittedAt) >= new Date(c.signedAt)),
       );
     });
   }
@@ -565,12 +654,19 @@ class AdmissionService {
       .select("patientId consultationNumber")
       .lean();
     if (!consultation) {
-      throw new AppError("No recommendation to admit was found for that consultation", 404);
+      throw new AppError(
+        "No recommendation to admit was found for that consultation",
+        404,
+      );
     }
     if (await AdmissionModel.exists({ hospitalId, consultationId })) {
-      throw new AppError("This recommendation has already become an admission", 409, {
-        code: "REQUEST_ALREADY_ADMITTED",
-      });
+      throw new AppError(
+        "This recommendation has already become an admission",
+        409,
+        {
+          code: "REQUEST_ALREADY_ADMITTED",
+        },
+      );
     }
 
     try {
@@ -610,14 +706,23 @@ class AdmissionService {
       { assignedNurseId: nurseId },
       { new: true },
     );
-    if (!admission) throw new AppError("Admission not found, or the patient is not admitted", 404);
+    if (!admission)
+      throw new AppError(
+        "Admission not found, or the patient is not admitted",
+        404,
+      );
     return admission;
   }
 
   /** NEWS2 Scale 2 is a clinical order, so it is restricted to prescribers. */
   async setNews2Scale(actor, admissionId, useScale2) {
     const admission = await AdmissionModel.findOneAndUpdate(
-      { _id: admissionId, hospitalId: actor.hospitalId, status: "admitted", isDeleted: false },
+      {
+        _id: admissionId,
+        hospitalId: actor.hospitalId,
+        status: "admitted",
+        isDeleted: false,
+      },
       { useNews2Scale2: Boolean(useScale2), scale2OrderedBy: actor.id },
       { new: true },
     );

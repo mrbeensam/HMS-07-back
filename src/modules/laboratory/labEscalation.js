@@ -5,13 +5,14 @@ import { LabOrderModel } from "./laboratory.model.js";
 import { AdmissionModel } from "../admission/admission.model.js";
 import { UserModel } from "../user/user.model.js";
 
-
 /**
  * Unacknowledged critical results widen their audience every CRITICAL_RESULT_ESCALATE_MINUTES:
  * 1 ordering doctor; 2 + nurse, consultant, department; 3+ all doctors (and nurses if admitted).
  */
 export function escalationWindowMs() {
-  return Math.max(1, Number(env.CRITICAL_RESULT_ESCALATE_MINUTES) || 30) * 60000;
+  return (
+    Math.max(1, Number(env.CRITICAL_RESULT_ESCALATE_MINUTES) || 30) * 60000
+  );
 }
 
 /**
@@ -56,7 +57,10 @@ export async function recipientsFor(order, level) {
       userIds.add(String(admission.assignedNurseId._id));
       names.push(`${fullName(admission.assignedNurseId)} (assigned nurse)`);
     }
-    if (admission?.doctorId && String(admission.doctorId._id) !== String(order.doctorId)) {
+    if (
+      admission?.doctorId &&
+      String(admission.doctorId._id) !== String(order.doctorId)
+    ) {
       userIds.add(String(admission.doctorId._id));
       names.push(`${fullName(admission.doctorId)} (consultant)`);
     }
@@ -71,7 +75,9 @@ export async function recipientsFor(order, level) {
       const added = colleagues.filter((c) => !userIds.has(String(c._id)));
       added.forEach((c) => userIds.add(String(c._id)));
       if (added.length) {
-        names.push(`${added.length} doctor${added.length === 1 ? "" : "s"} in the department`);
+        names.push(
+          `${added.length} doctor${added.length === 1 ? "" : "s"} in the department`,
+        );
       }
     }
   }
@@ -101,7 +107,10 @@ export async function sweep({ now = new Date(), hospitalId = null } = {}) {
   };
   if (hospitalId) query.hospitalId = hospitalId;
 
-  const due = await LabOrderModel.find(query).sort({ "critical.lastEscalatedAt": 1 }).limit(200).lean();
+  const due = await LabOrderModel.find(query)
+    .sort({ "critical.lastEscalatedAt": 1 })
+    .limit(200)
+    .lean();
   const escalated = [];
 
   for (const order of due) {
@@ -116,8 +125,17 @@ export async function sweep({ now = new Date(), hospitalId = null } = {}) {
         "critical.escalationLevel": current,
       },
       {
-        $set: { "critical.escalationLevel": level, "critical.lastEscalatedAt": now },
-        $push: { "critical.escalations": { level, at: now, notified: recipients.names } },
+        $set: {
+          "critical.escalationLevel": level,
+          "critical.lastEscalatedAt": now,
+        },
+        $push: {
+          "critical.escalations": {
+            level,
+            at: now,
+            notified: recipients.names,
+          },
+        },
       },
       { new: true },
     );
@@ -125,7 +143,8 @@ export async function sweep({ now = new Date(), hospitalId = null } = {}) {
     if (!claimed) continue;
 
     const payload = criticalPayload(claimed, level);
-    for (const id of recipients.userIds) emitToUser(id, "lab:critical", payload);
+    for (const id of recipients.userIds)
+      emitToUser(id, "lab:critical", payload);
     for (const role of recipients.roles) {
       emitToRole(String(order.hospitalId), role, "lab:critical", payload);
     }
@@ -143,7 +162,9 @@ export async function sweep({ now = new Date(), hospitalId = null } = {}) {
 
 /** Fire-and-forget sweep for request paths. Never fails the request. */
 export function sweepInBackground(hospitalId) {
-  sweep({ hospitalId }).catch((err) => logger.error(err, "Critical result sweep failed"));
+  sweep({ hospitalId }).catch((err) =>
+    logger.error(err, "Critical result sweep failed"),
+  );
 }
 
 let timer = null;

@@ -30,16 +30,34 @@ parentPort.on("message", (msg) => {
     try {
       const { docs } = mongoose.mongo.BSON.deserialize(msg.bytes);
       await models.get(msg.model).insertMany(docs, { ordered: true });
-      parentPort.postMessage({ id: msg.id, model: msg.model, count: docs.length });
+      parentPort.postMessage({
+        id: msg.id,
+        model: msg.model,
+        count: docs.length,
+      });
     } catch (err) {
-      const details = err?.errors ? Object.values(err.errors).slice(0, 3).map((e) => e.message).join("; ") : "";
-      parentPort.postMessage({ id: msg.id, model: msg.model, error: `${err.message}${details ? ` — ${details}` : ""}` });
+      const details = err?.errors
+        ? Object.values(err.errors)
+            .slice(0, 3)
+            .map((e) => e.message)
+            .join("; ")
+        : "";
+      parentPort.postMessage({
+        id: msg.id,
+        model: msg.model,
+        error: `${err.message}${details ? ` — ${details}` : ""}`,
+      });
     }
     return { models };
   });
 });
 
-await mongoose.connect(workerData.uri, { serverSelectionTimeoutMS: 10_000, maxPoolSize: 4 });
+await mongoose.connect(workerData.uri, {
+  serverSelectionTimeoutMS: 10_000,
+  maxPoolSize: 4,
+});
 const { loadDomain } = await import("./seedVolume.js");
 const { m } = await loadDomain();
-ready({ models: new Map(Object.values(m).map((model) => [model.modelName, model])) });
+ready({
+  models: new Map(Object.values(m).map((model) => [model.modelName, model])),
+});

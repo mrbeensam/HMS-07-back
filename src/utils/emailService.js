@@ -30,7 +30,13 @@ async function send({ to, subject, text, html }) {
     return { delivered: false };
   }
   try {
-    await tx.sendMail({ from: env.EMAIL_FROM, to, subject: singleLine(subject), text, html });
+    await tx.sendMail({
+      from: env.EMAIL_FROM,
+      to,
+      subject: singleLine(subject),
+      text,
+      html,
+    });
     return { delivered: true };
   } catch (err) {
     // Never throws into the caller. A failed notification must not fail the
@@ -54,7 +60,12 @@ const wrap = (title, body) => `
   </p>
 </div>`;
 
-export async function sendPasswordResetEmail({ to, name, code, expiresInMinutes }) {
+export async function sendPasswordResetEmail({
+  to,
+  name,
+  code,
+  expiresInMinutes,
+}) {
   const subject = "Your password reset code";
   const text =
     `Hello ${name},\n\n` +
@@ -82,7 +93,13 @@ export async function sendPasswordResetEmail({ to, name, code, expiresInMinutes 
   });
 }
 
-export async function sendWelcomeEmail({ to, name, hospitalName, employeeId, tempPassword }) {
+export async function sendWelcomeEmail({
+  to,
+  name,
+  hospitalName,
+  employeeId,
+  tempPassword,
+}) {
   const subject = `Your ${singleLine(hospitalName)} account`;
   const text =
     `Hello ${name},\n\n` +

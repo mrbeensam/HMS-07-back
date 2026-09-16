@@ -99,8 +99,16 @@ test("an unknown timezone degrades to UTC rather than taking the hospital offlin
 test("date arithmetic stays on calendar dates", () => {
   assert.equal(addDays("2026-09-15", 1), "2026-09-16");
   assert.equal(addDays("2026-09-30", 1), "2026-10-01");
-  assert.equal(addDays("2026-01-01", -1), "2025-12-31", "crossing a year boundary");
-  assert.equal(addDays("2026-03-01", -1), "2026-02-28", "2026 is not a leap year");
+  assert.equal(
+    addDays("2026-01-01", -1),
+    "2025-12-31",
+    "crossing a year boundary",
+  );
+  assert.equal(
+    addDays("2026-03-01", -1),
+    "2026-02-28",
+    "2026 is not a leap year",
+  );
   assert.equal(addDays("2028-03-01", -1), "2028-02-29", "2028 is");
   assert.equal(addDays("bad", 1), null);
 });
@@ -117,7 +125,10 @@ test("minute conversion round-trips", () => {
 test("coercion accepts a calendar date untouched and converts an instant", () => {
   assert.equal(coerceCalendarDate("2026-09-15", IST), "2026-09-15");
   // An instant at 22:30 UTC is already the 15th in India.
-  assert.equal(coerceCalendarDate(new Date("2026-09-14T22:30:00Z"), IST), "2026-09-15");
+  assert.equal(
+    coerceCalendarDate(new Date("2026-09-14T22:30:00Z"), IST),
+    "2026-09-15",
+  );
   assert.equal(coerceCalendarDate("rubbish", IST), null);
 });
 

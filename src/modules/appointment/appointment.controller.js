@@ -38,8 +38,14 @@ const appointmentController = {
 
   // ---- Booking ------------------------------------------------------------
   book: asyncHandler(async (req, res) => {
-    const appointment = await appointmentService.book(req.user, req.validated.body);
-    const full = await appointmentService.getById(appointment._id, req.user.hospitalId);
+    const appointment = await appointmentService.book(
+      req.user,
+      req.validated.body,
+    );
+    const full = await appointmentService.getById(
+      appointment._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: "appointment.book",
@@ -58,8 +64,14 @@ const appointmentController = {
   }),
 
   walkIn: asyncHandler(async (req, res) => {
-    const appointment = await appointmentService.walkIn(req.user, req.validated.body);
-    const full = await appointmentService.getById(appointment._id, req.user.hospitalId);
+    const appointment = await appointmentService.walkIn(
+      req.user,
+      req.validated.body,
+    );
+    const full = await appointmentService.getById(
+      appointment._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: "appointment.walkin",
@@ -79,7 +91,10 @@ const appointmentController = {
       req.validated.params.id,
       req.validated.body,
     );
-    const full = await appointmentService.getById(replacement._id, req.user.hospitalId);
+    const full = await appointmentService.getById(
+      replacement._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: "appointment.reschedule",
@@ -124,7 +139,10 @@ const appointmentController = {
       req.user,
       req.validated.params.id,
     );
-    const full = await appointmentService.getById(appointment._id, req.user.hospitalId);
+    const full = await appointmentService.getById(
+      appointment._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: "appointment.arrived",
@@ -183,7 +201,10 @@ const appointmentController = {
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
     });
-    sendSuccess(res, { data: toAppointmentListDto(result.items), meta: paged(result) });
+    sendSuccess(res, {
+      data: toAppointmentListDto(result.items),
+      meta: paged(result),
+    });
   }),
 
   getById: asyncHandler(async (req, res) => {
@@ -209,7 +230,10 @@ const appointmentController = {
   }),
 
   createRosterRow: asyncHandler(async (req, res) => {
-    const row = await rosterService.createRow(req.user.hospitalId, req.validated.body);
+    const row = await rosterService.createRow(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: "roster.create",
       entityType: "Roster",
@@ -249,10 +273,8 @@ const appointmentController = {
   }),
 
   createException: asyncHandler(async (req, res) => {
-    const { exception, affectedAppointments } = await rosterService.createException(
-      req.user,
-      req.validated.body,
-    );
+    const { exception, affectedAppointments } =
+      await rosterService.createException(req.user, req.validated.body);
 
     auditService.record(req, {
       action: "roster.exception.create",

@@ -28,12 +28,47 @@ router.get("/board", DEPARTMENT, c.board);
 router.post("/esi/preview", TRIAGE, validateRequest(previewSchema), c.preview);
 
 router.post("/visits", DEPARTMENT, validateRequest(registerSchema), c.register);
-router.get("/visits/:id", DEPARTMENT, validateRequest(idParamSchema), c.getById);
-router.post("/visits/:id/arrive", DEPARTMENT, validateRequest(idParamSchema), c.arrive);
-router.post("/visits/:id/triage", TRIAGE, validateRequest(triageSchema), c.triage);
-router.post("/visits/:id/assign", TRIAGE, validateRequest(assignSchema), c.assign);
-router.post("/visits/:id/start", TREAT, validateRequest(idParamSchema), c.start);
-router.post("/visits/:id/dispose", TREAT, validateRequest(disposeSchema), c.dispose);
-router.post("/visits/:id/left", DEPARTMENT, validateRequest(leftSchema), c.left);
+router.get(
+  "/visits/:id",
+  DEPARTMENT,
+  validateRequest(idParamSchema),
+  c.getById,
+);
+router.post(
+  "/visits/:id/arrive",
+  DEPARTMENT,
+  validateRequest(idParamSchema),
+  c.arrive,
+);
+router.post(
+  "/visits/:id/triage",
+  TRIAGE,
+  validateRequest(triageSchema),
+  c.triage,
+);
+router.post(
+  "/visits/:id/assign",
+  TRIAGE,
+  validateRequest(assignSchema),
+  c.assign,
+);
+router.post(
+  "/visits/:id/start",
+  TREAT,
+  validateRequest(idParamSchema),
+  c.start,
+);
+router.post(
+  "/visits/:id/dispose",
+  TREAT,
+  validateRequest(disposeSchema),
+  c.dispose,
+);
+router.post(
+  "/visits/:id/left",
+  DEPARTMENT,
+  validateRequest(leftSchema),
+  c.left,
+);
 
 export default router;

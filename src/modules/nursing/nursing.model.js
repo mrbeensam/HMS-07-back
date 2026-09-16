@@ -72,15 +72,27 @@ const ObservationSchema = new mongoose.Schema(
     escalationRequired: { type: Boolean, default: false, index: true },
     escalationReason: { type: String, default: "" },
     escalatedAt: { type: Date, default: null },
-    acknowledgedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    acknowledgedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     acknowledgedByName: { type: String, default: "" },
     acknowledgedAt: { type: Date, default: null },
     acknowledgementNote: { type: String, default: "" },
 
     recordedAt: { type: Date, default: Date.now, index: true },
-    recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    recordedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     recordedByName: { type: String, default: "" },
-    source: { type: String, enum: ["ward", "opd", "emergency", "theatre"], default: "ward" },
+    source: {
+      type: String,
+      enum: ["ward", "opd", "emergency", "theatre"],
+      default: "ward",
+    },
 
     // Set when the set was charted on a device and may be replayed; see offlineWrites.js.
     ...clientOpField,
@@ -94,7 +106,11 @@ const ObservationSchema = new mongoose.Schema(
 ObservationSchema.index({ hospitalId: 1, admissionId: 1, recordedAt: -1 });
 ObservationSchema.index({ hospitalId: 1, patientId: 1, recordedAt: -1 });
 // The escalation board: who is waiting for a review.
-ObservationSchema.index({ hospitalId: 1, escalationRequired: 1, acknowledgedAt: 1 });
+ObservationSchema.index({
+  hospitalId: 1,
+  escalationRequired: 1,
+  acknowledgedAt: 1,
+});
 // A queued set replayed after a lost response is one observation, not two.
 ObservationSchema.index(...clientOpIndex);
 
@@ -116,7 +132,14 @@ const NursingNoteSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ["general", "assessment", "intervention", "incident", "family", "escalation"],
+      enum: [
+        "general",
+        "assessment",
+        "intervention",
+        "incident",
+        "family",
+        "escalation",
+      ],
       default: "general",
     },
     note: { type: String, required: true },
@@ -128,9 +151,17 @@ const NursingNoteSchema = new mongoose.Schema(
       default: null,
     },
 
-    shift: { type: String, enum: ["", "morning", "evening", "night"], default: "" },
+    shift: {
+      type: String,
+      enum: ["", "morning", "evening", "night"],
+      default: "",
+    },
     recordedAt: { type: Date, default: Date.now, index: true },
-    recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    recordedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     recordedByName: { type: String, default: "" },
     recordedByRole: { type: String, default: "" },
 
@@ -169,7 +200,10 @@ const MedicationAdministrationSchema = new mongoose.Schema(
       index: true,
     },
     /** The specific line on that prescription. */
-    prescriptionItemId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    prescriptionItemId: {
+      type: mongoose.Schema.Types.ObjectId,
+      required: true,
+    },
 
     // Denormalised so the MAR still reads correctly if a drug is later renamed.
     drugName: { type: String, required: true },
@@ -188,11 +222,19 @@ const MedicationAdministrationSchema = new mongoose.Schema(
     reason: { type: String, default: "" },
 
     administeredAt: { type: Date, default: null },
-    administeredBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    administeredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     administeredByName: { type: String, default: "" },
 
     /** Second checker for high-risk drugs. */
-    witnessedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    witnessedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     witnessedByName: { type: String, default: "" },
 
     note: { type: String, default: "" },
@@ -207,7 +249,11 @@ MedicationAdministrationSchema.index(
   { hospitalId: 1, prescriptionItemId: 1, dueAt: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
-MedicationAdministrationSchema.index({ hospitalId: 1, admissionId: 1, dueAt: -1 });
+MedicationAdministrationSchema.index({
+  hospitalId: 1,
+  admissionId: 1,
+  dueAt: -1,
+});
 
 /** SBAR shift handover; each part is a separate required field. */
 const HandoverSchema = new mongoose.Schema(
@@ -226,8 +272,16 @@ const HandoverSchema = new mongoose.Schema(
       index: true,
     },
 
-    fromShift: { type: String, enum: ["morning", "evening", "night"], required: true },
-    toShift: { type: String, enum: ["morning", "evening", "night"], required: true },
+    fromShift: {
+      type: String,
+      enum: ["morning", "evening", "night"],
+      required: true,
+    },
+    toShift: {
+      type: String,
+      enum: ["morning", "evening", "night"],
+      required: true,
+    },
 
     situation: { type: String, required: true },
     background: { type: String, required: true },
@@ -242,11 +296,19 @@ const HandoverSchema = new mongoose.Schema(
     news2AtHandover: { type: Number, default: null },
     news2BandAtHandover: { type: String, default: "" },
 
-    givenBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    givenBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     givenByName: { type: String, default: "" },
     givenAt: { type: Date, default: Date.now, index: true },
 
-    receivedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    receivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     receivedByName: { type: String, default: "" },
     receivedAt: { type: Date, default: null },
 
@@ -258,7 +320,11 @@ const HandoverSchema = new mongoose.Schema(
 HandoverSchema.index({ hospitalId: 1, admissionId: 1, givenAt: -1 });
 HandoverSchema.index({ hospitalId: 1, receivedAt: 1, givenAt: -1 });
 
-for (const schema of [ObservationSchema, NursingNoteSchema, MedicationAdministrationSchema]) {
+for (const schema of [
+  ObservationSchema,
+  NursingNoteSchema,
+  MedicationAdministrationSchema,
+]) {
   schema.pre("deleteOne", function refuse(next) {
     next(new Error("Clinical history is append-only and cannot be deleted."));
   });

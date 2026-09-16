@@ -5,7 +5,6 @@ import {
   labelFor,
 } from "./allergyGroups.js";
 
-
 /**
  * Prescribing safety checks (allergy, duplicate therapy), run at prescribing as well as dispensing.
  * Tiers: critical = blocking, needs override reason; urgent = acknowledge; caution = inline only.
@@ -64,7 +63,9 @@ function namesLookAlike(allergyTerm, medicineTerm) {
   if (allergyTerm === medicineTerm) return true;
   // Short tokens produce nonsense containment matches ("ana" in "panadol").
   if (allergyTerm.length < 5 || medicineTerm.length < 5) return false;
-  return medicineTerm.includes(allergyTerm) || allergyTerm.includes(medicineTerm);
+  return (
+    medicineTerm.includes(allergyTerm) || allergyTerm.includes(medicineTerm)
+  );
 }
 
 /** Check a medicine against recorded allergies. At most one alert (the strongest) per allergy. */
@@ -177,7 +178,9 @@ export function checkDuplicateTherapy(medicine, activeMedicines = []) {
         ? `${medicine.name} is already on this patient's active list.`
         : `${medicine.name} and ${active.name} both contain ${shared.join(", ")}.`,
       details: [
-        active.prescribedOn ? `Active since ${active.prescribedOn}` : "Currently active",
+        active.prescribedOn
+          ? `Active since ${active.prescribedOn}`
+          : "Currently active",
         active.prescribedBy ? `Prescribed by ${active.prescribedBy}` : "",
         "Two sources of the same drug means double the dose.",
       ].filter(Boolean),
@@ -191,13 +194,20 @@ export function checkDuplicateTherapy(medicine, activeMedicines = []) {
 }
 
 /** All alerts for one prescription line, strongest first, with the highest tier. */
-export function checkPrescriptionLine({ medicine, allergies = [], activeMedicines = [] }) {
+export function checkPrescriptionLine({
+  medicine,
+  allergies = [],
+  activeMedicines = [],
+}) {
   const alerts = [
     ...checkDrugAllergy(medicine, allergies),
     ...checkDuplicateTherapy(medicine, activeMedicines),
   ].sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier]);
 
-  const highestTier = alerts.reduce((acc, a) => higherTier(acc, a.tier), "normal");
+  const highestTier = alerts.reduce(
+    (acc, a) => higherTier(acc, a.tier),
+    "normal",
+  );
 
   return {
     alerts,
@@ -209,7 +219,11 @@ export function checkPrescriptionLine({ medicine, allergies = [], activeMedicine
 }
 
 /** Check a whole prescription; each line is also compared with earlier lines for duplicates. */
-export function checkPrescription({ lines = [], allergies = [], activeMedicines = [] }) {
+export function checkPrescription({
+  lines = [],
+  allergies = [],
+  activeMedicines = [],
+}) {
   const results = [];
   const seenSoFar = [];
 
@@ -219,11 +233,18 @@ export function checkPrescription({ lines = [], allergies = [], activeMedicines 
       allergies,
       activeMedicines: [...activeMedicines, ...seenSoFar],
     });
-    results.push({ lineId: line.id ?? null, medicine: line.medicine.name, ...result });
+    results.push({
+      lineId: line.id ?? null,
+      medicine: line.medicine.name,
+      ...result,
+    });
     seenSoFar.push(line.medicine);
   }
 
-  const highestTier = results.reduce((acc, r) => higherTier(acc, r.highestTier), "normal");
+  const highestTier = results.reduce(
+    (acc, r) => higherTier(acc, r.highestTier),
+    "normal",
+  );
 
   return {
     lines: results,
@@ -243,7 +264,9 @@ export function checkAllergyStatus({ allergiesRecorded }) {
     title: "Allergies not recorded",
     message:
       "Nobody has asked this patient about allergies. That is not the same as them having none.",
-    details: ["Ask before prescribing, and record the answer — including if it is none."],
+    details: [
+      "Ask before prescribing, and record the answer — including if it is none.",
+    ],
   };
 }
 

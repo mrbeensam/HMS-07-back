@@ -2,7 +2,6 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-
 /**
  * Phase 1 gate: Flow 4 (admin creates a user, forced password change, role-built dashboard,
  * all audited) and the surrounding access model.
@@ -12,7 +11,12 @@ let admin; // { token, refreshToken, user }
 const DEVICE = "test-device-0000001";
 
 /** Signs in and returns the tokens plus the user payload. */
-async function login(email, password, deviceId = DEVICE, deviceName = "Test runner") {
+async function login(
+  email,
+  password,
+  deviceId = DEVICE,
+  deviceName = "Test runner",
+) {
   const res = await h.api("POST", "/api/v1/auth/login", {
     body: { email, password, deviceId, deviceName },
   });
@@ -23,9 +27,12 @@ before(async () => {
   h = await startHarness();
 
   // Seed hospital and admin directly: there is no public signup route.
-  const { HospitalModel } = await import("../../src/modules/hospital/hospital.model.js");
-  const { UserModel, hashPassword } = await import("../../src/modules/user/user.model.js");
-  const { defaultPermissionsFor, ROLES } = await import("../../src/config/roles.js");
+  const { HospitalModel } =
+    await import("../../src/modules/hospital/hospital.model.js");
+  const { UserModel, hashPassword } =
+    await import("../../src/modules/user/user.model.js");
+  const { defaultPermissionsFor, ROLES } =
+    await import("../../src/config/roles.js");
 
   const hospital = await HospitalModel.create({
     name: "Test General Hospital",
@@ -57,7 +64,6 @@ after(async () => {
   await h?.stop();
 });
 
-
 // ---- Authentication ----
 test("a wrong password and an unknown email are refused identically", async () => {
   const wrongPassword = await login("admin@test.hospital", "NotThePassword");
@@ -68,7 +74,10 @@ test("a wrong password and an unknown email are refused identically", async () =
   // Identical code and wording, so staff addresses cannot be enumerated.
   assert.equal(wrongPassword.body.error.code, "INVALID_CREDENTIALS");
   assert.equal(unknownEmail.body.error.code, "INVALID_CREDENTIALS");
-  assert.equal(wrongPassword.body.error.message, unknownEmail.body.error.message);
+  assert.equal(
+    wrongPassword.body.error.message,
+    unknownEmail.body.error.message,
+  );
 });
 
 test("an authenticated request without a token is refused", async () => {
@@ -77,7 +86,11 @@ test("an authenticated request without a token is refused", async () => {
 });
 
 test("a valid token reaches the dashboard", async () => {
-  const body = ok(await h.api("GET", "/api/v1/dashboard/summary", { token: admin.accessToken }));
+  const body = ok(
+    await h.api("GET", "/api/v1/dashboard/summary", {
+      token: admin.accessToken,
+    }),
+  );
   assert.equal(body.data.role, "admin");
 });
 
@@ -102,9 +115,12 @@ test("refreshing rotates the token, and the old one stops working", async () => 
 });
 
 test("an account locks after repeated failures and says for how long", async () => {
-  const { UserModel, hashPassword } = await import("../../src/modules/user/user.model.js");
-  const { HospitalModel } = await import("../../src/modules/hospital/hospital.model.js");
-  const { defaultPermissionsFor, ROLES } = await import("../../src/config/roles.js");
+  const { UserModel, hashPassword } =
+    await import("../../src/modules/user/user.model.js");
+  const { HospitalModel } =
+    await import("../../src/modules/hospital/hospital.model.js");
+  const { defaultPermissionsFor, ROLES } =
+    await import("../../src/config/roles.js");
   const hospital = await HospitalModel.findOne({ code: "TGH" });
 
   await UserModel.create({
@@ -125,12 +141,15 @@ test("an account locks after repeated failures and says for how long", async () 
   }
 
   // Even the correct password is refused: the lock is checked before comparison.
-  const res = await login("lock@test.hospital", "CorrectPassword1", "lock-device-000001");
+  const res = await login(
+    "lock@test.hospital",
+    "CorrectPassword1",
+    "lock-device-000001",
+  );
   assert.equal(res.status, 423);
   assert.equal(res.body.error.code, "ACCOUNT_LOCKED");
   assert.match(res.body.error.message, /minute/);
 });
-
 
 // ---- Flow 4 — the gate ----
 test("FLOW 4: admin creates a user, who must change their password before working", async () => {
@@ -156,7 +175,9 @@ test("FLOW 4: admin creates a user, who must change their password before workin
   assert.equal(created.data.user.mustChangePassword, true);
 
   // Step 5–6: the employee signs in with the temporary credential.
-  const signIn = ok(await login("deepak@test.hospital", tempPassword, "rec-device-000001"));
+  const signIn = ok(
+    await login("deepak@test.hospital", tempPassword, "rec-device-000001"),
+  );
   assert.equal(signIn.data.user.mustChangePassword, true);
 
   // Blocked server-side from everything else until the password is changed.
@@ -179,11 +200,19 @@ test("FLOW 4: admin creates a user, who must change their password before workin
   );
 
   // Step 7: signs in again and now reaches a dashboard built from their role.
-  const after = ok(await login("deepak@test.hospital", "TheirOwnPassword123", "rec-device-000001"));
+  const after = ok(
+    await login(
+      "deepak@test.hospital",
+      "TheirOwnPassword123",
+      "rec-device-000001",
+    ),
+  );
   assert.equal(after.data.user.mustChangePassword, false);
 
   const dash = ok(
-    await h.api("GET", "/api/v1/dashboard/summary", { token: after.data.accessToken }),
+    await h.api("GET", "/api/v1/dashboard/summary", {
+      token: after.data.accessToken,
+    }),
   );
   assert.equal(dash.data.role, "receptionist");
   // No bed or staff figures: not computed, not merely hidden.
@@ -193,7 +222,9 @@ test("FLOW 4: admin creates a user, who must change their password before workin
   // Step 8: creation and both sign-ins are all in the audit trail.
   const actions = await eventually(async () => {
     const audit = ok(
-      await h.api("GET", "/api/v1/audit?limit=100", { token: admin.accessToken }),
+      await h.api("GET", "/api/v1/audit?limit=100", {
+        token: admin.accessToken,
+      }),
     );
     const found = audit.data.map((a) => a.action);
     return found.includes("user.create") &&
@@ -204,14 +235,18 @@ test("FLOW 4: admin creates a user, who must change their password before workin
   });
   assert.ok(actions.includes("user.create"), "user creation not audited");
   assert.ok(actions.includes("auth.login"), "sign-in not audited");
-  assert.ok(actions.includes("auth.password.changed"), "password change not audited");
+  assert.ok(
+    actions.includes("auth.password.changed"),
+    "password change not audited",
+  );
 });
-
 
 // ---- The access model ----
 test("the administrator cannot read clinical records", async () => {
   // Admins hold governance permissions only, no clinical ones.
-  const me = ok(await h.api("GET", "/api/v1/auth/me", { token: admin.accessToken }));
+  const me = ok(
+    await h.api("GET", "/api/v1/auth/me", { token: admin.accessToken }),
+  );
   assert.ok(!me.data.user.permissions.includes("record.view"));
   assert.ok(!me.data.user.permissions.includes("prescription.create"));
   assert.ok(me.data.user.permissions.includes("users.manage"));
@@ -252,7 +287,13 @@ test("admin-only permissions cannot be granted to an individual", async () => {
 });
 
 test("a receptionist cannot reach user management or the audit trail", async () => {
-  const rec = ok(await login("deepak@test.hospital", "TheirOwnPassword123", "rec-device-000001"));
+  const rec = ok(
+    await login(
+      "deepak@test.hospital",
+      "TheirOwnPassword123",
+      "rec-device-000001",
+    ),
+  );
   const token = rec.data.accessToken;
 
   const users = await h.api("GET", "/api/v1/users", { token });
@@ -285,7 +326,13 @@ test("a permission revoked mid-session is refused on the very next request", asy
     201,
   );
 
-  const signIn = ok(await login("revoke@test.hospital", created.data.temporaryPassword, "rev-device-000001"));
+  const signIn = ok(
+    await login(
+      "revoke@test.hospital",
+      created.data.temporaryPassword,
+      "rev-device-000001",
+    ),
+  );
   ok(
     await h.api("POST", "/api/v1/auth/change-password", {
       token: signIn.data.accessToken,
@@ -296,7 +343,13 @@ test("a permission revoked mid-session is refused on the very next request", asy
       },
     }),
   );
-  const live = ok(await login("revoke@test.hospital", "BillingPassword123", "rev-device-000001"));
+  const live = ok(
+    await login(
+      "revoke@test.hospital",
+      "BillingPassword123",
+      "rev-device-000001",
+    ),
+  );
   const token = live.data.accessToken;
 
   // Works now.
@@ -331,7 +384,13 @@ test("deactivating a user ends their session immediately", async () => {
     201,
   );
 
-  const signIn = ok(await login("deactivate@test.hospital", created.data.temporaryPassword, "dea-device-000001"));
+  const signIn = ok(
+    await login(
+      "deactivate@test.hospital",
+      created.data.temporaryPassword,
+      "dea-device-000001",
+    ),
+  );
   ok(
     await h.api("POST", "/api/v1/auth/change-password", {
       token: signIn.data.accessToken,
@@ -342,9 +401,19 @@ test("deactivating a user ends their session immediately", async () => {
       },
     }),
   );
-  const live = ok(await login("deactivate@test.hospital", "LabPassword12345", "dea-device-000001"));
+  const live = ok(
+    await login(
+      "deactivate@test.hospital",
+      "LabPassword12345",
+      "dea-device-000001",
+    ),
+  );
 
-  ok(await h.api("GET", "/api/v1/dashboard/summary", { token: live.data.accessToken }));
+  ok(
+    await h.api("GET", "/api/v1/dashboard/summary", {
+      token: live.data.accessToken,
+    }),
+  );
 
   ok(
     await h.api("DELETE", `/api/v1/users/${created.data.user.id}`, {
@@ -362,11 +431,16 @@ test("deactivating a user ends their session immediately", async () => {
   const refresh = await h.api("POST", "/api/v1/auth/refresh", {
     body: { refreshToken: live.data.refreshToken },
   });
-  assert.ok(refresh.status === 401 || refresh.status === 403, `got ${refresh.status}`);
+  assert.ok(
+    refresh.status === 401 || refresh.status === 403,
+    `got ${refresh.status}`,
+  );
 });
 
 test("the last active administrator cannot be deactivated", async () => {
-  const me = ok(await h.api("GET", "/api/v1/auth/me", { token: admin.accessToken }));
+  const me = ok(
+    await h.api("GET", "/api/v1/auth/me", { token: admin.accessToken }),
+  );
   const res = await h.api("DELETE", `/api/v1/users/${me.data.user.id}`, {
     token: admin.accessToken,
   });
@@ -401,7 +475,6 @@ test("changing a role re-seeds that user's permissions", async () => {
   assert.ok(updated.data.permissions.includes("lab.results.manage"));
   assert.ok(!updated.data.permissions.includes("appointments.manage"));
 });
-
 
 // ---- Hospital configuration ----
 test("AD-01: departments, wards, rooms and beds can be built", async () => {
@@ -473,7 +546,9 @@ test("a duplicate department code is refused", async () => {
 
 test("a department with staff attached cannot be deactivated", async () => {
   const token = admin.accessToken;
-  const depts = ok(await h.api("GET", "/api/v1/departments?search=MED", { token }));
+  const depts = ok(
+    await h.api("GET", "/api/v1/departments?search=MED", { token }),
+  );
   const medId = depts.data.find((d) => d.code === "MED").id;
 
   ok(
@@ -548,7 +623,9 @@ test("IP-01: an unavailable bed is shown with its reason, not hidden", async () 
     }),
   );
 
-  const selectable = ok(await h.api("GET", "/api/v1/beds/selectable", { token }));
+  const selectable = ok(
+    await h.api("GET", "/api/v1/beds/selectable", { token }),
+  );
   const target = selectable.data.find((b) => b.id === bedId);
 
   assert.ok(target, "the unavailable bed was hidden instead of shown");
@@ -558,7 +635,6 @@ test("IP-01: an unavailable bed is shown with its reason, not hidden", async () 
   // Others remain selectable.
   assert.ok(selectable.data.some((b) => b.selectable));
 });
-
 
 // ---- Audit ----
 test("the audit trail records failed sign-ins, not only successful ones", async () => {
@@ -582,13 +658,21 @@ test("audit entries cannot be modified or deleted through any route", async () =
   const id = audit.data[0].id;
 
   for (const method of ["PATCH", "PUT", "DELETE"]) {
-    const res = await h.api(method, `/api/v1/audit/${id}`, { token, body: { action: "tampered" } });
-    assert.equal(res.status, 404, `${method} on an audit entry should not route anywhere`);
+    const res = await h.api(method, `/api/v1/audit/${id}`, {
+      token,
+      body: { action: "tampered" },
+    });
+    assert.equal(
+      res.status,
+      404,
+      `${method} on an audit entry should not route anywhere`,
+    );
   }
 });
 
 test("the model itself refuses to update an audit entry", async () => {
-  const { AuditLogModel } = await import("../../src/modules/audit/audit.model.js");
+  const { AuditLogModel } =
+    await import("../../src/modules/audit/audit.model.js");
   const entry = await AuditLogModel.findOne();
   assert.ok(entry, "no audit entries exist to test against");
 
@@ -596,7 +680,10 @@ test("the model itself refuses to update an audit entry", async () => {
     () => AuditLogModel.updateOne({ _id: entry._id }, { action: "tampered" }),
     /immutable/,
   );
-  await assert.rejects(() => AuditLogModel.deleteOne({ _id: entry._id }), /immutable/);
+  await assert.rejects(
+    () => AuditLogModel.deleteOne({ _id: entry._id }),
+    /immutable/,
+  );
 });
 
 test("an audit entry names who did it, from where, and under which request", async () => {
@@ -616,7 +703,9 @@ test("an audit entry names who did it, from where, and under which request", asy
 
 test("an authenticated caller gets a real 404 for a route that does not exist", async () => {
   // Counterpart to the anonymous 401 in foundation.int.test.js.
-  const res = await h.api("GET", "/api/v1/no-such-module", { token: admin.accessToken });
+  const res = await h.api("GET", "/api/v1/no-such-module", {
+    token: admin.accessToken,
+  });
   assert.equal(res.status, 404);
   assert.equal(res.body.error.code, "NOT_FOUND");
 });

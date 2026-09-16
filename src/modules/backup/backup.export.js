@@ -13,7 +13,12 @@ import { EXCLUDED_COLLECTIONS, deriveKey, newHeader } from "./backup.format.js";
  *
  * @returns {{ collections: { name: string, count: number }[], exportedAt: string }}
  */
-export async function writeBackup({ db, filePath, passphrase, now = new Date() }) {
+export async function writeBackup({
+  db,
+  filePath,
+  passphrase,
+  now = new Date(),
+}) {
   const header = newHeader();
   const key = deriveKey(passphrase, header.salt);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, header.iv);
@@ -30,7 +35,9 @@ export async function writeBackup({ db, filePath, passphrase, now = new Date() }
     yield `${JSON.stringify({ type: "header", app: "hms", format: 1, exportedAt })}\n`;
     for (const name of names) {
       let count = 0;
-      for await (const doc of db.collection(name).find({}, { batchSize: 1000 })) {
+      for await (const doc of db
+        .collection(name)
+        .find({}, { batchSize: 1000 })) {
         yield `${EJSON.stringify({ c: name, d: doc }, { relaxed: false })}\n`;
         count += 1;
       }

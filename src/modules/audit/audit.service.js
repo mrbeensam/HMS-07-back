@@ -37,7 +37,10 @@ class AuditService {
     };
 
     if (!doc.hospitalId || !doc.action) {
-      logger.warn({ entry }, "Audit entry dropped — missing hospitalId or action");
+      logger.warn(
+        { entry },
+        "Audit entry dropped — missing hospitalId or action",
+      );
       return;
     }
 

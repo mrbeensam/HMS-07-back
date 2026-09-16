@@ -14,12 +14,16 @@ import { hospitalTimezone } from "../roster/roster.service.js";
 import { toInstant, todayIn, toWallTime } from "../../utils/hospitalTime.js";
 import { AppError } from "../../utils/AppError.js";
 import { isDuplicateClientOp } from "../common/clientOp.js";
-import { resolveTakenAt, lateMinutes, lateSyncNote, LATE_SYNC_MINUTES } from "./offlineWrites.js";
+import {
+  resolveTakenAt,
+  lateMinutes,
+  lateSyncNote,
+  LATE_SYNC_MINUTES,
+} from "./offlineWrites.js";
 import {
   runPagedQuery,
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
-
 
 /** Nursing: observations, notes, the drug round and shift handover. */
 
@@ -43,7 +47,11 @@ class NursingService {
 
     // Offline replay: answer from the stored record before it can be scored or escalated twice.
     if (data.clientOpId) {
-      const existing = await this.#existingOp(ObservationModel, actor, data.clientOpId);
+      const existing = await this.#existingOp(
+        ObservationModel,
+        actor,
+        data.clientOpId,
+      );
       if (existing) return this.#replayedObservation(existing);
     }
 
@@ -55,16 +63,26 @@ class NursingService {
         })
       : null;
 
-    if (data.admissionId && !admission) throw new AppError("Admission not found", 404);
+    if (data.admissionId && !admission)
+      throw new AppError("Admission not found", 404);
     if (admission && admission.status !== "admitted") {
-      throw new AppError("This patient has been discharged", 409, { code: "NOT_ADMITTED" });
+      throw new AppError("This patient has been discharged", 409, {
+        code: "NOT_ADMITTED",
+      });
     }
 
     const patientId = admission ? admission.patientId : data.patientId;
     if (!patientId) throw new AppError("A patient is required", 400);
     // Without an admission the id is client-supplied; check the tenant or another
     // hospital's patient could appear on this escalation board.
-    if (!admission && !(await PatientModel.exists({ _id: patientId, hospitalId, isDeleted: false }))) {
+    if (
+      !admission &&
+      !(await PatientModel.exists({
+        _id: patientId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Patient not found", 404);
     }
 
@@ -103,7 +121,11 @@ class NursingService {
       ? compareToPrevious(score, { complete: true, total: previous.news2Total })
       : null;
 
-    const decided = decideEscalation({ score, trend, nurseConcern: data.clinicalConcern });
+    const decided = decideEscalation({
+      score,
+      trend,
+      nurseConcern: data.clinicalConcern,
+    });
     const late = lateMinutes(takenAt, now);
     const escalation =
       decided.required && late >= LATE_SYNC_MINUTES
@@ -117,7 +139,10 @@ class NursingService {
 
       respiratoryRate: numberOrNull(data.respiratoryRate),
       spo2: numberOrNull(data.spo2),
-      onOxygen: data.onOxygen === undefined || data.onOxygen === null ? null : Boolean(data.onOxygen),
+      onOxygen:
+        data.onOxygen === undefined || data.onOxygen === null
+          ? null
+          : Boolean(data.onOxygen),
       oxygenLitresPerMin: numberOrNull(data.oxygenLitresPerMin),
       oxygenDevice: data.oxygenDevice || "",
       systolic: numberOrNull(data.systolic),
@@ -152,11 +177,14 @@ class NursingService {
       clientOpId: data.clientOpId || null,
     });
     // Two copies of a queued set raced past the check above; the unique index kept this one.
-    if (observation.$locals.replayed) return this.#replayedObservation(observation);
+    if (observation.$locals.replayed)
+      return this.#replayedObservation(observation);
 
     // Denormalise onto the admission for the ward board: only a complete score (a partial
     // total looks falsely reassuring), and only if this set is the newest.
-    const newest = !admission?.latestObservationAt || takenAt >= admission.latestObservationAt;
+    const newest =
+      !admission?.latestObservationAt ||
+      takenAt >= admission.latestObservationAt;
     if (admission && newest && score.complete) {
       admission.latestNews2Score = score.total;
       admission.latestNews2Band = score.band.key;
@@ -172,9 +200,16 @@ class NursingService {
 
   /** Existing write for this clientOpId. The same id from another user is refused, not replayed. */
   async #existingOp(model, actor, clientOpId) {
-    const existing = await model.findOne({ hospitalId: actor.hospitalId, clientOpId });
+    const existing = await model.findOne({
+      hospitalId: actor.hospitalId,
+      clientOpId,
+    });
     if (existing && String(existing.recordedBy) !== String(actor.id)) {
-      throw new AppError("This operation id belongs to another user's entry.", 409, { code: "CLIENT_OP_CONFLICT" });
+      throw new AppError(
+        "This operation id belongs to another user's entry.",
+        409,
+        { code: "CLIENT_OP_CONFLICT" },
+      );
     }
     return existing;
   }
@@ -185,7 +220,10 @@ class NursingService {
       return await model.create(doc);
     } catch (err) {
       if (doc.clientOpId && isDuplicateClientOp(err)) {
-        const existing = await model.findOne({ hospitalId: doc.hospitalId, clientOpId: doc.clientOpId });
+        const existing = await model.findOne({
+          hospitalId: doc.hospitalId,
+          clientOpId: doc.clientOpId,
+        });
         if (existing) {
           existing.$locals.replayed = true;
           return existing;
@@ -198,7 +236,10 @@ class NursingService {
   #replayedObservation(observation) {
     return {
       observation,
-      escalation: { required: observation.escalationRequired, reason: observation.escalationReason },
+      escalation: {
+        required: observation.escalationRequired,
+        reason: observation.escalationReason,
+      },
       replayed: true,
     };
   }
@@ -227,11 +268,18 @@ class NursingService {
     return await ObservationModel.find(query)
       .sort({ news2Total: -1, escalatedAt: 1 })
       .limit(100)
-      .populate("patientId", "patientId firstName lastName gender dateOfBirth status")
-      .populate({ path: "admissionId", select: "admissionNumber wardId bedId", populate: [
-        { path: "wardId", select: "name" },
-        { path: "bedId", select: "number" },
-      ] });
+      .populate(
+        "patientId",
+        "patientId firstName lastName gender dateOfBirth status",
+      )
+      .populate({
+        path: "admissionId",
+        select: "admissionNumber wardId bedId",
+        populate: [
+          { path: "wardId", select: "name" },
+          { path: "bedId", select: "number" },
+        ],
+      });
   }
 
   /** Acknowledge an escalation. A note is required. */
@@ -240,13 +288,23 @@ class NursingService {
     requireHospital(hospitalId, "nursingService.acknowledgeEscalation");
 
     if (!String(note || "").trim()) {
-      throw new AppError("Say what you found and what you are doing about it", 400, {
-        code: "ACKNOWLEDGEMENT_EMPTY",
-      });
+      throw new AppError(
+        "Say what you found and what you are doing about it",
+        400,
+        {
+          code: "ACKNOWLEDGEMENT_EMPTY",
+        },
+      );
     }
 
     const observation = await ObservationModel.findOneAndUpdate(
-      { _id: observationId, hospitalId, escalationRequired: true, acknowledgedAt: null, isDeleted: false },
+      {
+        _id: observationId,
+        hospitalId,
+        escalationRequired: true,
+        acknowledgedAt: null,
+        isDeleted: false,
+      },
       {
         acknowledgedBy: actor.id,
         acknowledgedByName: actor.name,
@@ -257,7 +315,10 @@ class NursingService {
     );
 
     if (!observation) {
-      throw new AppError("That escalation is not open, or has already been acknowledged", 404);
+      throw new AppError(
+        "That escalation is not open, or has already been acknowledged",
+        404,
+      );
     }
     return observation;
   }
@@ -285,7 +346,11 @@ class NursingService {
     requireHospital(hospitalId, "nursingService.addNote");
 
     if (data.clientOpId) {
-      const existing = await this.#existingOp(NursingNoteModel, actor, data.clientOpId);
+      const existing = await this.#existingOp(
+        NursingNoteModel,
+        actor,
+        data.clientOpId,
+      );
       if (existing) return { note: existing, replayed: true };
     }
 
@@ -295,12 +360,23 @@ class NursingService {
       isDeleted: false,
     });
     if (!admission) throw new AppError("Admission not found", 404);
-    if (data.correctsNoteId && !(await NursingNoteModel.exists({ _id: data.correctsNoteId, hospitalId, isDeleted: false }))) {
+    if (
+      data.correctsNoteId &&
+      !(await NursingNoteModel.exists({
+        _id: data.correctsNoteId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("The note being corrected was not found", 404);
     }
 
     const tz = await hospitalTimezone(hospitalId);
-    const takenAt = resolveTakenAt(data.takenAt, new Date(), admission.admittedAt);
+    const takenAt = resolveTakenAt(
+      data.takenAt,
+      new Date(),
+      admission.admittedAt,
+    );
 
     const note = await this.#createOnce(NursingNoteModel, {
       hospitalId,
@@ -335,7 +411,11 @@ class NursingService {
   /** Patient, ward and bed header for bedside views. */
   async admissionHeader({ hospitalId, admissionId }) {
     requireHospital(hospitalId, "nursingService.admissionHeader");
-    return await AdmissionModel.findOne({ _id: admissionId, hospitalId, isDeleted: false })
+    return await AdmissionModel.findOne({
+      _id: admissionId,
+      hospitalId,
+      isDeleted: false,
+    })
       .populate(
         "patientId",
         "patientId firstName lastName allergies allergiesRecorded gender dateOfBirth approximateAgeYears approximateAgeMonths bloodGroup status isMlc",
@@ -402,7 +482,9 @@ class NursingService {
     const now = Date.now();
     const rows = slots.map((slot) => {
       const dueAt = slot.time ? toInstant(slot.date, slot.time, tz) : null;
-      const existing = dueAt ? byKey.get(`${slot.prescriptionItemId}|${dueAt.toISOString()}`) : null;
+      const existing = dueAt
+        ? byKey.get(`${slot.prescriptionItemId}|${dueAt.toISOString()}`)
+        : null;
 
       return {
         ...slot,
@@ -419,8 +501,13 @@ class NursingService {
             }
           : null,
         // 30-minute grace period before a dose counts as overdue.
-        overdue: Boolean(dueAt && !existing && now - dueAt.getTime() > 30 * 60000),
-        minutesLate: dueAt && !existing ? Math.max(0, Math.round((now - dueAt.getTime()) / 60000)) : 0,
+        overdue: Boolean(
+          dueAt && !existing && now - dueAt.getTime() > 30 * 60000,
+        ),
+        minutesLate:
+          dueAt && !existing
+            ? Math.max(0, Math.round((now - dueAt.getTime()) / 60000))
+            : 0,
       };
     });
 
@@ -441,7 +528,11 @@ class NursingService {
       status: "admitted",
       isDeleted: false,
     });
-    if (!admission) throw new AppError("Admission not found, or the patient is discharged", 404);
+    if (!admission)
+      throw new AppError(
+        "Admission not found, or the patient is discharged",
+        404,
+      );
 
     const prescription = await PrescriptionModel.findOne({
       _id: data.prescriptionId,
@@ -451,11 +542,21 @@ class NursingService {
     if (!prescription) throw new AppError("Prescription not found", 404);
 
     const item = prescription.lines.id(data.prescriptionItemId);
-    if (!item) throw new AppError("That medicine is not on this prescription", 404);
+    if (!item)
+      throw new AppError("That medicine is not on this prescription", 404);
     if (item.status === "cancelled") {
-      throw new AppError("That medicine has been cancelled", 409, { code: "ITEM_CANCELLED" });
+      throw new AppError("That medicine has been cancelled", 409, {
+        code: "ITEM_CANCELLED",
+      });
     }
-    if (data.witnessedBy && !(await UserModel.exists({ _id: data.witnessedBy, hospitalId, isDeleted: false }))) {
+    if (
+      data.witnessedBy &&
+      !(await UserModel.exists({
+        _id: data.witnessedBy,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Witness not found", 404);
     }
 
@@ -505,7 +606,9 @@ class NursingService {
         });
         throw new AppError(
           `${item.medicineName} for this round is already signed as ${existing?.status || "given"}${
-            existing?.administeredByName ? ` by ${existing.administeredByName}` : ""
+            existing?.administeredByName
+              ? ` by ${existing.administeredByName}`
+              : ""
           }. Do not give it again.`,
           409,
           {
@@ -533,7 +636,11 @@ class NursingService {
       status: "admitted",
       isDeleted: false,
     });
-    if (!admission) throw new AppError("Admission not found, or the patient is discharged", 404);
+    if (!admission)
+      throw new AppError(
+        "Admission not found, or the patient is discharged",
+        404,
+      );
 
     return await HandoverModel.create({
       hospitalId,
@@ -545,7 +652,9 @@ class NursingService {
       background: data.background.trim(),
       assessment: data.assessment.trim(),
       recommendation: data.recommendation.trim(),
-      outstandingTasks: (data.outstandingTasks || []).map((t) => String(t).trim()).filter(Boolean),
+      outstandingTasks: (data.outstandingTasks || [])
+        .map((t) => String(t).trim())
+        .filter(Boolean),
       alerts: (data.alerts || []).map((a) => String(a).trim()).filter(Boolean),
       news2AtHandover: admission.latestNews2Score,
       news2BandAtHandover: admission.latestNews2Band || "",
@@ -557,17 +666,31 @@ class NursingService {
 
   async acknowledgeHandover(actor, handoverId) {
     const handover = await HandoverModel.findOneAndUpdate(
-      { _id: handoverId, hospitalId: actor.hospitalId, receivedAt: null, isDeleted: false },
-      { receivedBy: actor.id, receivedByName: actor.name, receivedAt: new Date() },
+      {
+        _id: handoverId,
+        hospitalId: actor.hospitalId,
+        receivedAt: null,
+        isDeleted: false,
+      },
+      {
+        receivedBy: actor.id,
+        receivedByName: actor.name,
+        receivedAt: new Date(),
+      },
       { new: true },
     );
-    if (!handover) throw new AppError("That handover has already been received", 404);
+    if (!handover)
+      throw new AppError("That handover has already been received", 404);
     return handover;
   }
 
   async handoversFor({ hospitalId, admissionId, limit = 20 }) {
     requireHospital(hospitalId, "nursingService.handoversFor");
-    return await HandoverModel.find({ hospitalId, admissionId, isDeleted: false })
+    return await HandoverModel.find({
+      hospitalId,
+      admissionId,
+      isDeleted: false,
+    })
       .sort({ givenAt: -1 })
       .limit(Math.min(100, limit));
   }
@@ -589,7 +712,9 @@ class NursingService {
 
     const latest = observations.find((o) => o.news2Complete) || null;
     // drugRound already populated it; fall back only when the round threw.
-    const admission = round?.admission || (await this.admissionHeader({ hospitalId, admissionId }));
+    const admission =
+      round?.admission ||
+      (await this.admissionHeader({ hospitalId, admissionId }));
     // Without this, an unknown admission would return 200 with an empty chart.
     if (!admission) throw new AppError("Admission not found", 404);
 
@@ -625,7 +750,9 @@ export function decideEscalation({ score, trend, nurseConcern }) {
   if (score.complete) {
     const band = score.band.key;
     if (band === "high" || band === "medium" || band === "lowMedium") {
-      reasons.push(`NEWS2 ${score.total} — ${score.band.label}. ${score.band.response}`);
+      reasons.push(
+        `NEWS2 ${score.total} — ${score.band.label}. ${score.band.response}`,
+      );
     }
     if (trend?.significantRise) {
       reasons.push(

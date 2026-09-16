@@ -38,20 +38,29 @@ export function nextStage(status) {
 /** May an order move from `from` to `to`? */
 export function canAdvance(from, to) {
   if (from === CANCELLED) {
-    return { ok: false, code: "ORDER_CANCELLED", message: "This test was cancelled." };
+    return {
+      ok: false,
+      code: "ORDER_CANCELLED",
+      message: "This test was cancelled.",
+    };
   }
   if (from === "reported") {
     return {
       ok: false,
       code: "REPORTED_IS_FINAL",
-      message: "A reported result is final. It cannot be returned to an earlier state or changed.",
+      message:
+        "A reported result is final. It cannot be returned to an earlier state or changed.",
     };
   }
 
   const fi = STAGES.indexOf(from);
   const ti = STAGES.indexOf(to);
   if (fi < 0 || ti < 0) {
-    return { ok: false, code: "INVALID_STAGE", message: `"${to}" is not a stage.` };
+    return {
+      ok: false,
+      code: "INVALID_STAGE",
+      message: `"${to}" is not a stage.`,
+    };
   }
   if (ti === fi) {
     return {
@@ -64,7 +73,8 @@ export function canAdvance(from, to) {
     return {
       ok: false,
       code: "FORWARD_ONLY",
-      message: "A test only moves forward. To take the sample again, reject it instead.",
+      message:
+        "A test only moves forward. To take the sample again, reject it instead.",
     };
   }
   if (ti > fi + 1) {
@@ -80,7 +90,11 @@ export function canAdvance(from, to) {
 
 /** A test can be cancelled until it has a result. */
 export function canCancel(status) {
-  return status === "requested" || status === "sample_collected" || status === "in_progress";
+  return (
+    status === "requested" ||
+    status === "sample_collected" ||
+    status === "in_progress"
+  );
 }
 
 /** The one step back — before any result exists. */
@@ -93,12 +107,15 @@ export function resultsEditable(status) {
   return status === "in_progress";
 }
 
-
 // ---- The queue -------------------------------------------------------------
 export const URGENCY_RANK = Object.freeze({ stat: 0, urgent: 1, routine: 2 });
 
 /** Default turnaround targets in minutes from request to report. */
-export const DEFAULT_TARGET_MINUTES = Object.freeze({ stat: 60, urgent: 240, routine: 1440 });
+export const DEFAULT_TARGET_MINUTES = Object.freeze({
+  stat: 60,
+  urgent: 240,
+  routine: 1440,
+});
 
 /** LB-02 queue order: by urgency, then oldest first. */
 export function compareQueue(a, b) {
@@ -110,9 +127,13 @@ export function compareQueue(a, b) {
 
 export function turnaround(order, now = new Date()) {
   const requestedAt = new Date(order.requestedAt).getTime();
-  const end = order.reportedAt ? new Date(order.reportedAt).getTime() : now.getTime();
+  const end = order.reportedAt
+    ? new Date(order.reportedAt).getTime()
+    : now.getTime();
   const target =
-    order.targetMinutes ?? DEFAULT_TARGET_MINUTES[order.urgency] ?? DEFAULT_TARGET_MINUTES.routine;
+    order.targetMinutes ??
+    DEFAULT_TARGET_MINUTES[order.urgency] ??
+    DEFAULT_TARGET_MINUTES.routine;
   const ageMinutes = Math.max(0, Math.round((end - requestedAt) / 60000));
   return {
     ageMinutes,

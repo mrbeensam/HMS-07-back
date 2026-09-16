@@ -25,11 +25,17 @@ const wardController = {
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
     });
-    sendSuccess(res, { data: toWardListDto(result.items), meta: paged(result) });
+    sendSuccess(res, {
+      data: toWardListDto(result.items),
+      meta: paged(result),
+    });
   }),
 
   createWard: asyncHandler(async (req, res) => {
-    const ward = await wardService.createWard(req.user.hospitalId, req.validated.body);
+    const ward = await wardService.createWard(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.WARD_CREATE,
       entityType: "Ward",
@@ -60,11 +66,17 @@ const wardController = {
       hospitalId: req.user.hospitalId,
       ...req.validated.query,
     });
-    sendSuccess(res, { data: toRoomListDto(result.items), meta: paged(result) });
+    sendSuccess(res, {
+      data: toRoomListDto(result.items),
+      meta: paged(result),
+    });
   }),
 
   createRoom: asyncHandler(async (req, res) => {
-    const room = await wardService.createRoom(req.user.hospitalId, req.validated.body);
+    const room = await wardService.createRoom(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.ROOM_CREATE,
       entityType: "Room",
@@ -97,7 +109,10 @@ const wardController = {
   }),
 
   createBed: asyncHandler(async (req, res) => {
-    const bed = await wardService.createBed(req.user.hospitalId, req.validated.body);
+    const bed = await wardService.createBed(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BED_CREATE,
       entityType: "Bed",
@@ -108,7 +123,10 @@ const wardController = {
   }),
 
   createBedsBulk: asyncHandler(async (req, res) => {
-    const result = await wardService.createBedsBulk(req.user.hospitalId, req.validated.body);
+    const result = await wardService.createBedsBulk(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.BED_CREATE,
       entityType: "Bed",

@@ -11,7 +11,10 @@ const hospitalController = {
   }),
 
   update: asyncHandler(async (req, res) => {
-    const hospital = await hospitalService.update(req.user.hospitalId, req.validated.body);
+    const hospital = await hospitalService.update(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.HOSPITAL_UPDATE,
       entityType: "Hospital",

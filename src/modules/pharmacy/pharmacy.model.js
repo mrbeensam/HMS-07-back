@@ -33,9 +33,19 @@ const DispensedLineSchema = new mongoose.Schema(
 /** One handover at the pharmacy counter; a partial dispense produces several per prescription. */
 const DispensingSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     dispenseNumber: { type: String, required: true },
-    prescriptionId: { type: ObjectId, ref: "Prescription", required: true, index: true },
+    prescriptionId: {
+      type: ObjectId,
+      ref: "Prescription",
+      required: true,
+      index: true,
+    },
     prescriptionNumber: { type: String, required: true },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
 
@@ -83,9 +93,22 @@ DispensingSchema.index({ hospitalId: 1, patientId: 1, dispensedAt: -1 });
 DispensingSchema.index({ hospitalId: 1, dispensedAt: 1 });
 
 /** Append-only; only billing fields may change after creation. */
-DispensingSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete", "replaceOne", "findOneAndReplace"], function refuse(next) {
-  next(new Error("A dispensing record cannot be deleted or replaced. The medicine has left the pharmacy."));
-});
+DispensingSchema.pre(
+  [
+    "deleteOne",
+    "deleteMany",
+    "findOneAndDelete",
+    "replaceOne",
+    "findOneAndReplace",
+  ],
+  function refuse(next) {
+    next(
+      new Error(
+        "A dispensing record cannot be deleted or replaced. The medicine has left the pharmacy.",
+      ),
+    );
+  },
+);
 
 DispensingSchema.post("init", function remember() {
   this.$locals.loaded = true;
@@ -95,7 +118,9 @@ DispensingSchema.pre("save", function guard(next) {
   const allowed = new Set(["billed", "billId", "updatedAt"]);
   const changed = this.modifiedPaths().filter((p) => !allowed.has(p));
   if (changed.length) {
-    return next(new Error(`A dispensing record is final (${changed.join(", ")}).`));
+    return next(
+      new Error(`A dispensing record is final (${changed.join(", ")}).`),
+    );
   }
   return next();
 });

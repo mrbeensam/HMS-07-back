@@ -1,6 +1,11 @@
 import mongoose from "mongoose";
 
-import { BillModel, PaymentModel, ServiceTariffModel, BillingSettingsModel } from "./billing.model.js";
+import {
+  BillModel,
+  PaymentModel,
+  ServiceTariffModel,
+  BillingSettingsModel,
+} from "./billing.model.js";
 import { toPaise, lineTotals, computeTotals, amountInWords } from "./money.js";
 import { bedDays } from "./bedDays.js";
 import {
@@ -26,10 +31,17 @@ import { departmentForBill } from "./billDepartment.js";
 import { HospitalModel } from "../hospital/hospital.model.js";
 import { hospitalTimezone } from "../roster/roster.service.js";
 import { nextFormattedId } from "../common/counter.model.js";
-import { toCalendarDate, todayIn, toInstant } from "../../utils/hospitalTime.js";
+import {
+  toCalendarDate,
+  todayIn,
+  toInstant,
+} from "../../utils/hospitalTime.js";
 import { AppError } from "../../utils/AppError.js";
-import { requireHospital, runPagedQuery, escapeRegex } from "../common/shared-crud/resourceRepositoryHelpers.js";
-
+import {
+  requireHospital,
+  runPagedQuery,
+  escapeRegex,
+} from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 /**
  * Billing (BL-01 to BL-05). Charges compile from source records, each with a `sourceKey`;
@@ -37,12 +49,13 @@ import { requireHospital, runPagedQuery, escapeRegex } from "../common/shared-cr
  */
 const OPD_CONSULTATION_TYPES = ["opd", "follow_up", "emergency", "teleconsult"];
 const OUTSTANDING_ROWS = 1000;
-export const BILL_PATIENT_FIELDS = "patientId firstName lastName gender dateOfBirth approximateAgeYears approximateAgeMonths mobile";
+export const BILL_PATIENT_FIELDS =
+  "patientId firstName lastName gender dateOfBirth approximateAgeYears approximateAgeMonths mobile";
 
-const fullName = (u) => (u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "");
+const fullName = (u) =>
+  u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "";
 
 class BillingService {
-
   // =========================================================================
   // Settings and tariff
   // =========================================================================
@@ -57,8 +70,10 @@ class BillingService {
 
   async updateSettings(hospitalId, data) {
     const settings = await this.settings(hospitalId);
-    if (data.taxRates) settings.taxRates = { ...settings.taxRates.toObject(), ...data.taxRates };
-    if (data.receiptFooter !== undefined) settings.receiptFooter = data.receiptFooter;
+    if (data.taxRates)
+      settings.taxRates = { ...settings.taxRates.toObject(), ...data.taxRates };
+    if (data.receiptFooter !== undefined)
+      settings.receiptFooter = data.receiptFooter;
     await settings.save();
     return settings;
   }
@@ -82,7 +97,10 @@ class BillingService {
         taxRate: data.taxRate ?? 0,
       });
     } catch (err) {
-      if (err?.code === 11000) throw new AppError(`Tariff code ${data.code} is already used`, 409, { code: "TARIFF_EXISTS" });
+      if (err?.code === 11000)
+        throw new AppError(`Tariff code ${data.code} is already used`, 409, {
+          code: "TARIFF_EXISTS",
+        });
       throw err;
     }
   }
@@ -98,7 +116,6 @@ class BillingService {
     return tariff;
   }
 
-
   // =========================================================================
   // BL-01: compiling charges
   // =========================================================================
@@ -113,14 +130,25 @@ class BillingService {
 
     const add = (line) => {
       const { amountPaise, taxPaise } = lineTotals(line);
-      candidates.push({ ...line, amountPaise, taxPaise, unpriced: line.unitPricePaise === null });
+      candidates.push({
+        ...line,
+        amountPaise,
+        taxPaise,
+        unpriced: line.unitPricePaise === null,
+      });
     };
 
     // ---- Scope ------------------------------------------------------------
     let admission = null;
     if (billType === "ipd") {
-      admission = await AdmissionModel.findOne({ _id: admissionId, hospitalId, patientId, isDeleted: false });
-      if (!admission) throw new AppError("Admission not found for this patient", 404);
+      admission = await AdmissionModel.findOne({
+        _id: admissionId,
+        hospitalId,
+        patientId,
+        isDeleted: false,
+      });
+      if (!admission)
+        throw new AppError("Admission not found for this patient", 404);
     }
 
     const prescriptionIds = (
@@ -141,18 +169,25 @@ class BillingService {
         admissionId: null,
         type: { $in: OPD_CONSULTATION_TYPES },
       })
-        .select("consultationNumber departmentId doctorId signedAt createdAt type")
+        .select(
+          "consultationNumber departmentId doctorId signedAt createdAt type",
+        )
         .populate("departmentId", "name consultationFee")
         .populate("doctorId", "firstName lastName");
 
       for (const c of consultations) {
         const date = toCalendarDate(c.signedAt || c.createdAt, timeZone);
         if (!c.signedAt) {
-          warnings.push(`The consultation on ${date} is not signed yet, so it is not billed.`);
+          warnings.push(
+            `The consultation on ${date} is not signed yet, so it is not billed.`,
+          );
           continue;
         }
         const fee = c.departmentId?.consultationFee ?? 0;
-        if (!fee) warnings.push(`${c.departmentId?.name ?? "The department"} has no consultation fee set; the consultation on ${date} is charged at zero.`);
+        if (!fee)
+          warnings.push(
+            `${c.departmentId?.name ?? "The department"} has no consultation fee set; the consultation on ${date} is charged at zero.`,
+          );
         add({
           sourceKey: `consultation:${c._id}`,
           category: "consultation",
@@ -176,7 +211,10 @@ class BillingService {
         timeZone,
         endedAt: admission.dischargedAt,
       });
-      const beds = await BedModel.find({ _id: { $in: rows.map((r) => r.bedId).filter(Boolean) }, hospitalId })
+      const beds = await BedModel.find({
+        _id: { $in: rows.map((r) => r.bedId).filter(Boolean) },
+        hospitalId,
+      })
         .populate("roomId", "dailyCharge number")
         .populate("wardId", "dailyCharge name");
       const bedById = new Map(beds.map((b) => [String(b._id), b]));
@@ -185,8 +223,15 @@ class BillingService {
         if (r.days === 0) continue;
         const bed = bedById.get(r.bedId);
         // The most specific price wins: the bed, then its room, then its ward.
-        const daily = bed?.dailyCharge || bed?.roomId?.dailyCharge || bed?.wardId?.dailyCharge || 0;
-        if (!daily) warnings.push(`No daily charge is set for bed ${r.bedNumber} (${r.wardName}); it is charged at zero.`);
+        const daily =
+          bed?.dailyCharge ||
+          bed?.roomId?.dailyCharge ||
+          bed?.wardId?.dailyCharge ||
+          0;
+        if (!daily)
+          warnings.push(
+            `No daily charge is set for bed ${r.bedNumber} (${r.wardName}); it is charged at zero.`,
+          );
         add({
           sourceKey: `bed:${admission._id}:${r.movementId}`,
           category: "room",
@@ -229,15 +274,27 @@ class BillingService {
     }
 
     // ---- Pharmacy ----------------------------------------------------------
-    const dispensings = await DispensingModel.find({ hospitalId, patientId, prescriptionId: { $in: prescriptionIds } });
-    const unpricedItemIds = dispensings.flatMap((d) => d.lines.filter((l) => l.unitPrice == null).map((l) => l.itemId));
+    const dispensings = await DispensingModel.find({
+      hospitalId,
+      patientId,
+      prescriptionId: { $in: prescriptionIds },
+    });
+    const unpricedItemIds = dispensings.flatMap((d) =>
+      d.lines.filter((l) => l.unitPrice == null).map((l) => l.itemId),
+    );
     const currentPrices = new Map(
-      (await InventoryItemModel.find({ _id: { $in: unpricedItemIds }, hospitalId }).select("unitPrice unit")).map((i) => [String(i._id), i]),
+      (
+        await InventoryItemModel.find({
+          _id: { $in: unpricedItemIds },
+          hospitalId,
+        }).select("unitPrice unit")
+      ).map((i) => [String(i._id), i]),
     );
     for (const d of dispensings) {
       for (const l of d.lines) {
         // Price frozen at dispensing, else today's price, else unpriced (blocks finalising).
-        const price = l.unitPrice ?? currentPrices.get(String(l.itemId))?.unitPrice ?? null;
+        const price =
+          l.unitPrice ?? currentPrices.get(String(l.itemId))?.unitPrice ?? null;
         add({
           sourceKey: `dispense:${d._id}:${l._id}`,
           category: "pharmacy",
@@ -257,9 +314,15 @@ class BillingService {
     // ---- Exclude what is already on a live bill ---------------------------
     const keys = candidates.map((c) => c.sourceKey);
     const onBills = keys.length
-      ? await BillModel.find({ hospitalId, isVoid: false, "lines.sourceKey": { $in: keys } }).select("lines.sourceKey")
+      ? await BillModel.find({
+          hospitalId,
+          isVoid: false,
+          "lines.sourceKey": { $in: keys },
+        }).select("lines.sourceKey")
       : [];
-    const billed = new Set(onBills.flatMap((b) => b.lines.map((l) => l.sourceKey)));
+    const billed = new Set(
+      onBills.flatMap((b) => b.lines.map((l) => l.sourceKey)),
+    );
 
     return {
       admission,
@@ -270,23 +333,39 @@ class BillingService {
 
   /** Generate-bill preview: unbilled OPD charges and each admission's charges. */
   async preview(hospitalId, patientId) {
-    const patient = await PatientModel.findOne({ _id: patientId, hospitalId, isDeleted: false }).select(BILL_PATIENT_FIELDS);
+    const patient = await PatientModel.findOne({
+      _id: patientId,
+      hospitalId,
+      isDeleted: false,
+    }).select(BILL_PATIENT_FIELDS);
     if (!patient) throw new AppError("Patient not found", 404);
 
     const opd = await this.compile(hospitalId, { patientId, billType: "opd" });
-    const admissions = await AdmissionModel.find({ hospitalId, patientId, isDeleted: false })
+    const admissions = await AdmissionModel.find({
+      hospitalId,
+      patientId,
+      isDeleted: false,
+    })
       .select("admissionNumber status admittedAt dischargedAt")
       .sort({ admittedAt: -1 })
       .limit(10);
     const ipd = [];
     for (const a of admissions) {
-      const c = await this.compile(hospitalId, { patientId, billType: "ipd", admissionId: a._id });
-      if (c.lines.length || a.status === "admitted") ipd.push({ admission: a, ...c });
+      const c = await this.compile(hospitalId, {
+        patientId,
+        billType: "ipd",
+        admissionId: a._id,
+      });
+      if (c.lines.length || a.status === "admitted")
+        ipd.push({ admission: a, ...c });
     }
-    const drafts = await BillModel.find({ hospitalId, patientId, status: "draft" }).select("billNumber billType admissionId totalPaise");
+    const drafts = await BillModel.find({
+      hospitalId,
+      patientId,
+      status: "draft",
+    }).select("billNumber billType admissionId totalPaise");
     return { patient, opd, ipd, drafts };
   }
-
 
   // =========================================================================
   // BL-02: the bill
@@ -295,28 +374,59 @@ class BillingService {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "billingService.generate");
 
-    const patient = await PatientModel.findOne({ _id: patientId, hospitalId, isDeleted: false });
+    const patient = await PatientModel.findOne({
+      _id: patientId,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!patient) throw new AppError("Patient not found", 404);
 
-    const scope = { hospitalId, patientId, billType, admissionId: billType === "ipd" ? admissionId : null };
-    const existingDraft = await BillModel.findOne({ ...scope, status: "draft" });
+    const scope = {
+      hospitalId,
+      patientId,
+      billType,
+      admissionId: billType === "ipd" ? admissionId : null,
+    };
+    const existingDraft = await BillModel.findOne({
+      ...scope,
+      status: "draft",
+    });
     if (existingDraft) {
-      throw new AppError(`Draft ${existingDraft.billNumber} is already open for these charges. Refresh it instead.`, 409, {
-        code: "DRAFT_EXISTS",
-        details: { billId: String(existingDraft._id), billNumber: existingDraft.billNumber },
-      });
+      throw new AppError(
+        `Draft ${existingDraft.billNumber} is already open for these charges. Refresh it instead.`,
+        409,
+        {
+          code: "DRAFT_EXISTS",
+          details: {
+            billId: String(existingDraft._id),
+            billNumber: existingDraft.billNumber,
+          },
+        },
+      );
     }
 
-    const { admission, lines, warnings } = await this.compile(hospitalId, { patientId, billType, admissionId });
+    const { admission, lines, warnings } = await this.compile(hospitalId, {
+      patientId,
+      billType,
+      admissionId,
+    });
 
     // BL-02: IPD bills only after discharge; bed charges still accrue until then.
     if (billType === "ipd" && admission.status === "admitted") {
-      throw new AppError("The patient is still admitted and charges are still accruing. Generate the final bill after discharge.", 409, {
-        code: "ADMISSION_NOT_COMPLETE",
-      });
+      throw new AppError(
+        "The patient is still admitted and charges are still accruing. Generate the final bill after discharge.",
+        409,
+        {
+          code: "ADMISSION_NOT_COMPLETE",
+        },
+      );
     }
     if (lines.length === 0) {
-      throw new AppError("There are no unbilled charges for this patient.", 409, { code: "NOTHING_TO_BILL" });
+      throw new AppError(
+        "There are no unbilled charges for this patient.",
+        409,
+        { code: "NOTHING_TO_BILL" },
+      );
     }
 
     const billNumber = await nextFormattedId(hospitalId, "bill", "BIL");
@@ -324,7 +434,11 @@ class BillingService {
     try {
       const bill = await BillModel.create({
         ...scope,
-        departmentId: await departmentForBill(hospitalId, { billType, admissionId: scope.admissionId, lines }),
+        departmentId: await departmentForBill(hospitalId, {
+          billType,
+          admissionId: scope.admissionId,
+          lines,
+        }),
         billNumber,
         status: "draft",
         lines,
@@ -337,9 +451,13 @@ class BillingService {
       return { bill, warnings };
     } catch (err) {
       if (err?.code === 11000) {
-        throw new AppError("Some of these charges were added to another bill a moment ago. Reload and try again.", 409, {
-          code: "CHARGES_ALREADY_BILLED",
-        });
+        throw new AppError(
+          "Some of these charges were added to another bill a moment ago. Reload and try again.",
+          409,
+          {
+            code: "CHARGES_ALREADY_BILLED",
+          },
+        );
       }
       throw err;
     }
@@ -347,9 +465,15 @@ class BillingService {
 
   async getById(hospitalId, id) {
     requireHospital(hospitalId, "billingService.getById");
-    const bill = await BillModel.findOne({ _id: id, hospitalId }).populate("patientId", BILL_PATIENT_FIELDS);
+    const bill = await BillModel.findOne({ _id: id, hospitalId }).populate(
+      "patientId",
+      BILL_PATIENT_FIELDS,
+    );
     if (!bill) throw new AppError("Bill not found", 404);
-    const payments = await PaymentModel.find({ hospitalId, billId: bill._id }).sort({ receivedAt: 1 });
+    const payments = await PaymentModel.find({
+      hospitalId,
+      billId: bill._id,
+    }).sort({ receivedAt: 1 });
     return { bill, payments };
   }
 
@@ -375,7 +499,8 @@ class BillingService {
       sortBy: "createdAt",
       sortDir: "desc",
       // A row needs the line count, not the lines: `lines._id` keeps the array's length.
-      select: "billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id",
+      select:
+        "billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id",
       populate: [{ path: "patientId", select: BILL_PATIENT_FIELDS }],
       lean: true,
     });
@@ -385,9 +510,11 @@ class BillingService {
   #recompute(bill, { chargesChanged = false } = {}) {
     if (chargesChanged && bill.discount?.status === "approved") {
       bill.discount.status = "pending";
-      bill.discount.decisionNote = "Charges changed after approval — needs a fresh decision.";
+      bill.discount.decisionNote =
+        "Charges changed after approval — needs a fresh decision.";
     }
-    const discount = bill.discount?.status === "approved" ? bill.discount.amountPaise : 0;
+    const discount =
+      bill.discount?.status === "approved" ? bill.discount.amountPaise : 0;
     const totals = computeTotals(bill.lines, discount);
     Object.assign(bill, totals);
     bill.balanceDuePaise = totals.totalPaise;
@@ -415,9 +542,13 @@ class BillingService {
       return bill;
     } catch (err) {
       if (err?.code === 11000) {
-        throw new AppError("Some of these charges were added to another bill a moment ago. Reload and try again.", 409, {
-          code: "CHARGES_ALREADY_BILLED",
-        });
+        throw new AppError(
+          "Some of these charges were added to another bill a moment ago. Reload and try again.",
+          409,
+          {
+            code: "CHARGES_ALREADY_BILLED",
+          },
+        );
       }
       throw err;
     }
@@ -452,23 +583,47 @@ class BillingService {
   }
 
   async #repriceUnpriced(hospitalId, bill) {
-    const unpriced = bill.lines.filter((l) => l.unpriced && l.sourceType === "dispensing");
+    const unpriced = bill.lines.filter(
+      (l) => l.unpriced && l.sourceType === "dispensing",
+    );
     if (!unpriced.length) return 0;
 
-    const dispensings = await DispensingModel.find({ _id: { $in: unpriced.map((l) => l.sourceId) }, hospitalId });
+    const dispensings = await DispensingModel.find({
+      _id: { $in: unpriced.map((l) => l.sourceId) },
+      hospitalId,
+    });
     const itemIds = dispensings.flatMap((d) => d.lines.map((l) => l.itemId));
-    const items = new Map((await InventoryItemModel.find({ _id: { $in: itemIds }, hospitalId }).select("unitPrice")).map((i) => [String(i._id), i]));
+    const items = new Map(
+      (
+        await InventoryItemModel.find({
+          _id: { $in: itemIds },
+          hospitalId,
+        }).select("unitPrice")
+      ).map((i) => [String(i._id), i]),
+    );
     const { taxRates } = await this.settings(hospitalId);
 
     let count = 0;
     for (const line of unpriced) {
       const [, dispensingId, dispensedLineId] = line.sourceKey.split(":");
-      const source = dispensings.find((d) => String(d._id) === dispensingId)?.lines.id(dispensedLineId);
+      const source = dispensings
+        .find((d) => String(d._id) === dispensingId)
+        ?.lines.id(dispensedLineId);
       const price = source ? items.get(String(source.itemId))?.unitPrice : null;
       if (price === null || price === undefined) continue;
       const unitPricePaise = toPaise(price);
-      const { amountPaise, taxPaise } = lineTotals({ quantity: line.quantity, unitPricePaise, taxRate: taxRates.pharmacy });
-      Object.assign(line, { unitPricePaise, amountPaise, taxPaise, taxRate: taxRates.pharmacy, unpriced: false });
+      const { amountPaise, taxPaise } = lineTotals({
+        quantity: line.quantity,
+        unitPricePaise,
+        taxRate: taxRates.pharmacy,
+      });
+      Object.assign(line, {
+        unitPricePaise,
+        amountPaise,
+        taxPaise,
+        taxRate: taxRates.pharmacy,
+        unpriced: false,
+      });
       count += 1;
     }
     return count;
@@ -476,10 +631,18 @@ class BillingService {
 
   async addService(actor, id, { tariffId, quantity = 1, serviceDate }) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
-    const tariff = await ServiceTariffModel.findOne({ _id: tariffId, hospitalId: actor.hospitalId, isActive: true });
+    const tariff = await ServiceTariffModel.findOne({
+      _id: tariffId,
+      hospitalId: actor.hospitalId,
+      isActive: true,
+    });
     if (!tariff) throw new AppError("That service is not in the tariff", 404);
 
-    const { amountPaise, taxPaise } = lineTotals({ quantity, unitPricePaise: tariff.pricePaise, taxRate: tariff.taxRate });
+    const { amountPaise, taxPaise } = lineTotals({
+      quantity,
+      unitPricePaise: tariff.pricePaise,
+      taxRate: tariff.taxRate,
+    });
     bill.lines.push({
       sourceKey: `service:${new mongoose.Types.ObjectId()}`,
       category: "procedure",
@@ -487,7 +650,8 @@ class BillingService {
       sourceId: tariff._id,
       description: tariff.name,
       detail: tariff.code,
-      serviceDate: serviceDate || todayIn(await hospitalTimezone(actor.hospitalId)),
+      serviceDate:
+        serviceDate || todayIn(await hospitalTimezone(actor.hospitalId)),
       quantity,
       unit: "each",
       unitPricePaise: tariff.pricePaise,
@@ -521,9 +685,16 @@ class BillingService {
   async requestDiscount(actor, id, { amount, reason }) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
     const amountPaise = toPaise(amount);
-    const problems = validateDiscountRequest({ amountPaise, subtotalPaise: bill.subtotalPaise, reason });
+    const problems = validateDiscountRequest({
+      amountPaise,
+      subtotalPaise: bill.subtotalPaise,
+      reason,
+    });
     if (problems.length) {
-      throw new AppError(problems.map((p) => p.message).join(" "), 400, { code: problems[0].code, details: { problems } });
+      throw new AppError(problems.map((p) => p.message).join(" "), 400, {
+        code: problems[0].code,
+        details: { problems },
+      });
     }
     bill.discount = {
       status: "pending",
@@ -545,10 +716,18 @@ class BillingService {
   async decideDiscount(actor, id, { approve, note }) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
     if (bill.discount.status !== "pending") {
-      throw new AppError("There is no discount waiting for a decision on this bill.", 409, { code: "NO_PENDING_DISCOUNT" });
+      throw new AppError(
+        "There is no discount waiting for a decision on this bill.",
+        409,
+        { code: "NO_PENDING_DISCOUNT" },
+      );
     }
     if (String(bill.discount.requestedBy) === String(actor.id)) {
-      throw new AppError("A discount cannot be approved by the person who requested it.", 403, { code: "SELF_APPROVAL" });
+      throw new AppError(
+        "A discount cannot be approved by the person who requested it.",
+        403,
+        { code: "SELF_APPROVAL" },
+      );
     }
     bill.discount.status = approve ? "approved" : "rejected";
     bill.discount.decidedBy = actor.id;
@@ -564,7 +743,10 @@ class BillingService {
     const bill = await this.#loadDraft(actor.hospitalId, id);
     const problems = finaliseProblems(bill);
     if (problems.length) {
-      throw new AppError(problems.map((p) => p.message).join(" "), 409, { code: problems[0].code, details: { problems } });
+      throw new AppError(problems.map((p) => p.message).join(" "), 409, {
+        code: problems[0].code,
+        details: { problems },
+      });
     }
 
     this.#recompute(bill);
@@ -589,17 +771,32 @@ class BillingService {
       },
       { new: true },
     );
-    if (!updated) throw new AppError("This bill changed a moment ago. Reload it.", 409, { code: "BILL_CONFLICT" });
+    if (!updated)
+      throw new AppError("This bill changed a moment ago. Reload it.", 409, {
+        code: "BILL_CONFLICT",
+      });
 
     // Convenience flags on the sources; the unique sourceKey index is the real control.
-    const labIds = updated.lines.filter((l) => l.sourceType === "lab").map((l) => l.sourceId);
-    const dispensingIds = updated.lines.filter((l) => l.sourceType === "dispensing").map((l) => l.sourceId);
+    const labIds = updated.lines
+      .filter((l) => l.sourceType === "lab")
+      .map((l) => l.sourceId);
+    const dispensingIds = updated.lines
+      .filter((l) => l.sourceType === "dispensing")
+      .map((l) => l.sourceId);
     // Tenant-scoped even though the ids come from this bill's own lines.
     const hospitalId = actor.hospitalId;
     await Promise.all([
-      labIds.length ? LabOrderModel.updateMany({ _id: { $in: labIds }, hospitalId }, { $set: { billed: true } }) : null,
+      labIds.length
+        ? LabOrderModel.updateMany(
+            { _id: { $in: labIds }, hospitalId },
+            { $set: { billed: true } },
+          )
+        : null,
       dispensingIds.length
-        ? DispensingModel.updateMany({ _id: { $in: dispensingIds }, hospitalId }, { $set: { billed: true, billId: updated._id } })
+        ? DispensingModel.updateMany(
+            { _id: { $in: dispensingIds }, hospitalId },
+            { $set: { billed: true, billId: updated._id } },
+          )
         : null,
     ]);
     return updated;
@@ -620,10 +817,12 @@ class BillingService {
       },
       { new: true },
     );
-    if (!updated) throw new AppError("This bill changed a moment ago. Reload it.", 409, { code: "BILL_CONFLICT" });
+    if (!updated)
+      throw new AppError("This bill changed a moment ago. Reload it.", 409, {
+        code: "BILL_CONFLICT",
+      });
     return updated;
   }
-
 
   // =========================================================================
   // BL-03 / BL-04: payments and receipts
@@ -659,10 +858,14 @@ class BillingService {
     });
     if (problems.length) {
       const overpayment = problems.some((p) => p.code === "OVERPAYMENT");
-      throw new AppError(problems.map((p) => p.message).join(" "), overpayment ? 409 : 400, {
-        code: problems[0].code,
-        details: { problems },
-      });
+      throw new AppError(
+        problems.map((p) => p.message).join(" "),
+        overpayment ? 409 : 400,
+        {
+          code: problems[0].code,
+          details: { problems },
+        },
+      );
     }
 
     const receiptNumber = await nextFormattedId(hospitalId, "receipt", "RCP");
@@ -670,26 +873,53 @@ class BillingService {
 
     return await runAtomically(async (session, onRollback) => {
       const updated = await BillModel.findOneAndUpdate(
-        { _id: bill._id, hospitalId, status: { $in: PAYABLE_STATUSES }, balanceDuePaise: { $gte: amountPaise } },
-        { $inc: { amountPaidPaise: amountPaise, balanceDuePaise: -amountPaise } },
+        {
+          _id: bill._id,
+          hospitalId,
+          status: { $in: PAYABLE_STATUSES },
+          balanceDuePaise: { $gte: amountPaise },
+        },
+        {
+          $inc: { amountPaidPaise: amountPaise, balanceDuePaise: -amountPaise },
+        },
         { new: true, ...(session ? { session } : {}) },
       );
       if (!updated) {
-        throw new AppError("The balance changed a moment ago — another payment was recorded. Reload the bill.", 409, {
-          code: "BALANCE_CHANGED",
-        });
+        throw new AppError(
+          "The balance changed a moment ago — another payment was recorded. Reload the bill.",
+          409,
+          {
+            code: "BALANCE_CHANGED",
+          },
+        );
       }
       onRollback(() =>
-        BillModel.updateOne({ _id: bill._id }, { $inc: { amountPaidPaise: -amountPaise, balanceDuePaise: amountPaise } }),
+        BillModel.updateOne(
+          { _id: bill._id },
+          {
+            $inc: {
+              amountPaidPaise: -amountPaise,
+              balanceDuePaise: amountPaise,
+            },
+          },
+        ),
       );
 
-      const status = statusAfterPayments({ totalPaise: updated.totalPaise, paidPaise: updated.amountPaidPaise });
+      const status = statusAfterPayments({
+        totalPaise: updated.totalPaise,
+        paidPaise: updated.amountPaidPaise,
+      });
       const final = await BillModel.findOneAndUpdate(
         { _id: bill._id },
         { $set: { status, paidAt: status === "paid" ? now : null } },
         { new: true, ...(session ? { session } : {}) },
       );
-      onRollback(() => BillModel.updateOne({ _id: bill._id }, { $set: { status: bill.status, paidAt: bill.paidAt } }));
+      onRollback(() =>
+        BillModel.updateOne(
+          { _id: bill._id },
+          { $set: { status: bill.status, paidAt: bill.paidAt } },
+        ),
+      );
 
       const [payment] = await PaymentModel.create(
         [
@@ -721,7 +951,10 @@ class BillingService {
     const hospitalId = actor.hospitalId;
     const payment = await PaymentModel.findOne({ _id: paymentId, hospitalId });
     if (!payment) throw new AppError("Payment not found", 404);
-    if (payment.isVoid) throw new AppError("This payment is already void.", 409, { code: "ALREADY_VOID" });
+    if (payment.isVoid)
+      throw new AppError("This payment is already void.", 409, {
+        code: "ALREADY_VOID",
+      });
 
     return await runAtomically(async (session) => {
       payment.isVoid = true;
@@ -732,13 +965,23 @@ class BillingService {
 
       const restored = await BillModel.findOneAndUpdate(
         { _id: payment.billId, hospitalId },
-        { $inc: { amountPaidPaise: -payment.amountPaise, balanceDuePaise: payment.amountPaise } },
+        {
+          $inc: {
+            amountPaidPaise: -payment.amountPaise,
+            balanceDuePaise: payment.amountPaise,
+          },
+        },
         { new: true, ...(session ? { session } : {}) },
       );
-      const status = statusAfterPayments({ totalPaise: restored.totalPaise, paidPaise: restored.amountPaidPaise });
+      const status = statusAfterPayments({
+        totalPaise: restored.totalPaise,
+        paidPaise: restored.amountPaidPaise,
+      });
       const bill = await BillModel.findOneAndUpdate(
         { _id: payment.billId },
-        { $set: { status, paidAt: status === "paid" ? restored.paidAt : null } },
+        {
+          $set: { status, paidAt: status === "paid" ? restored.paidAt : null },
+        },
         { new: true, ...(session ? { session } : {}) },
       );
       return { payment, bill };
@@ -751,14 +994,26 @@ class BillingService {
     const payment = await PaymentModel.findOne({ _id: paymentId, hospitalId });
     if (!payment) throw new AppError("Receipt not found", 404);
     const [bill, patient, hospital, settings] = await Promise.all([
-      BillModel.findOne({ _id: payment.billId, hospitalId }).select("billNumber billType totalPaise amountPaidPaise balanceDuePaise status finalisedAt"),
-      PatientModel.findOne({ _id: payment.patientId, hospitalId }).select(BILL_PATIENT_FIELDS),
-      HospitalModel.findById(hospitalId).select("name address phone email gstin registrationNumber"),
+      BillModel.findOne({ _id: payment.billId, hospitalId }).select(
+        "billNumber billType totalPaise amountPaidPaise balanceDuePaise status finalisedAt",
+      ),
+      PatientModel.findOne({ _id: payment.patientId, hospitalId }).select(
+        BILL_PATIENT_FIELDS,
+      ),
+      HospitalModel.findById(hospitalId).select(
+        "name address phone email gstin registrationNumber",
+      ),
       this.settings(hospitalId),
     ]);
-    return { payment, bill, patient, hospital, footer: settings.receiptFooter, amountInWords: amountInWords(payment.amountPaise) };
+    return {
+      payment,
+      bill,
+      patient,
+      hospital,
+      footer: settings.receiptFooter,
+      amountInWords: amountInWords(payment.amountPaise),
+    };
   }
-
 
   // =========================================================================
   // BL-05: outstanding
@@ -775,12 +1030,23 @@ class BillingService {
       status: { $in: PAYABLE_STATUSES },
       balanceDuePaise: { $gt: 0 },
     };
-    const days = { $max: [0, { $floor: { $divide: [{ $subtract: [now, "$finalisedAt"] }, 86_400_000] } }] };
+    const days = {
+      $max: [
+        0,
+        {
+          $floor: {
+            $divide: [{ $subtract: [now, "$finalisedAt"] }, 86_400_000],
+          },
+        },
+      ],
+    };
 
     const [bills, groups] = await Promise.all([
       BillModel.find(match)
         // A row needs the line count, not the lines: `lines._id` keeps the array's length.
-        .select("billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id")
+        .select(
+          "billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id",
+        )
         .populate("patientId", BILL_PATIENT_FIELDS)
         .sort({ finalisedAt: 1 })
         .limit(OUTSTANDING_ROWS)
@@ -829,11 +1095,28 @@ class BillingService {
     const [drafts, outstandingAgg, collectedAgg] = await Promise.all([
       BillModel.countDocuments({ hospitalId, status: "draft" }),
       BillModel.aggregate([
-        { $match: { hospitalId: new mongoose.Types.ObjectId(String(hospitalId)), status: { $in: PAYABLE_STATUSES } } },
-        { $group: { _id: null, count: { $sum: 1 }, balance: { $sum: "$balanceDuePaise" } } },
+        {
+          $match: {
+            hospitalId: new mongoose.Types.ObjectId(String(hospitalId)),
+            status: { $in: PAYABLE_STATUSES },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            balance: { $sum: "$balanceDuePaise" },
+          },
+        },
       ]),
       PaymentModel.aggregate([
-        { $match: { hospitalId: new mongoose.Types.ObjectId(String(hospitalId)), isVoid: false, receivedAt: { $gte: startOfToday } } },
+        {
+          $match: {
+            hospitalId: new mongoose.Types.ObjectId(String(hospitalId)),
+            isVoid: false,
+            receivedAt: { $gte: startOfToday },
+          },
+        },
         { $group: { _id: null, total: { $sum: "$amountPaise" } } },
       ]),
     ]);

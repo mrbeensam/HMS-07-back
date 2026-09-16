@@ -2,7 +2,6 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-
 /**
  * Phase 4 gate: inpatient ward (IP-01, IP-03..05) and nursing (NU-01..05).
  * Bed status only follows admit/transfer/discharge; NEWS2 escalation; drug round; SBAR handover.
@@ -34,7 +33,14 @@ async function provision({ employeeId, firstName, email, role, departmentId }) {
   const created = ok(
     await h.api("POST", "/api/v1/users", {
       token: admin.accessToken,
-      body: { employeeId, firstName, lastName: "Test", email, role, departmentId },
+      body: {
+        employeeId,
+        firstName,
+        lastName: "Test",
+        email,
+        role,
+        departmentId,
+      },
     }),
     201,
   );
@@ -82,9 +88,12 @@ async function bedsIn(wardIdValue) {
 before(async () => {
   h = await startHarness();
 
-  const { HospitalModel } = await import("../../src/modules/hospital/hospital.model.js");
-  const { UserModel, hashPassword } = await import("../../src/modules/user/user.model.js");
-  const { defaultPermissionsFor, ROLES } = await import("../../src/config/roles.js");
+  const { HospitalModel } =
+    await import("../../src/modules/hospital/hospital.model.js");
+  const { UserModel, hashPassword } =
+    await import("../../src/modules/user/user.model.js");
+  const { defaultPermissionsFor, ROLES } =
+    await import("../../src/config/roles.js");
 
   const hospital = await HospitalModel.create({
     name: "City General Hospital",
@@ -108,7 +117,9 @@ before(async () => {
     mustChangePassword: false,
   });
 
-  admin = ok(await login("admin@cgh.test", "AdminPassword123", "admin-device-1")).data;
+  admin = ok(
+    await login("admin@cgh.test", "AdminPassword123", "admin-device-1"),
+  ).data;
 
   deptId = ok(
     await h.api("POST", "/api/v1/departments", {
@@ -148,7 +159,12 @@ before(async () => {
   wardId = ok(
     await h.api("POST", "/api/v1/beds/wards", {
       token: admin.accessToken,
-      body: { name: "Medical Ward A", code: "MWA", type: "general", departmentId: deptId },
+      body: {
+        name: "Medical Ward A",
+        code: "MWA",
+        type: "general",
+        departmentId: deptId,
+      },
     }),
     201,
   ).data.id;
@@ -156,7 +172,12 @@ before(async () => {
   icuWardId = ok(
     await h.api("POST", "/api/v1/beds/wards", {
       token: admin.accessToken,
-      body: { name: "Intensive Care", code: "ICU", type: "icu", departmentId: deptId },
+      body: {
+        name: "Intensive Care",
+        code: "ICU",
+        type: "icu",
+        departmentId: deptId,
+      },
     }),
     201,
   ).data.id;
@@ -195,12 +216,23 @@ before(async () => {
   beds = await bedsIn(wardId);
   icuBeds = await bedsIn(icuWardId);
 
-  patientA = await registerPatient({ firstName: "Sanjay", gender: "male", mobile: "9876543210" });
-  patientB = await registerPatient({ firstName: "Rekha", gender: "female", mobile: "9876543211" });
+  patientA = await registerPatient({
+    firstName: "Sanjay",
+    gender: "male",
+    mobile: "9876543210",
+  });
+  patientB = await registerPatient({
+    firstName: "Rekha",
+    gender: "female",
+    mobile: "9876543211",
+  });
 
   const mk = async (body) =>
     ok(
-      await h.api("POST", "/api/v1/prescriptions/medicines", { token: admin.accessToken, body }),
+      await h.api("POST", "/api/v1/prescriptions/medicines", {
+        token: admin.accessToken,
+        body,
+      }),
       201,
     ).data.id;
 
@@ -223,7 +255,6 @@ before(async () => {
 after(async () => {
   await h?.stop();
 });
-
 
 // ---- IP-01 / IP-03: admission occupies a bed ----
 let admissionA;
@@ -256,7 +287,9 @@ test("IP-01: admitting a patient occupies the bed, without anyone typing that", 
 
 test("IP-01: the patient's own status follows the admission", async () => {
   const patient = ok(
-    await h.api("GET", `/api/v1/patients/${patientA.id}`, { token: reception.accessToken }),
+    await h.api("GET", `/api/v1/patients/${patientA.id}`, {
+      token: reception.accessToken,
+    }),
   ).data;
   assert.equal(patient.status, "admitted");
 });
@@ -313,7 +346,6 @@ test("IP-03: nor can an administrator free an occupied bed by hand", async () =>
   assert.equal(bed.status, "occupied");
 });
 
-
 // ---- NU-02 / NU-03: observations, scoring and escalation ----
 test("NU-02: a normal set of observations scores zero and does not escalate", async () => {
   const body = ok(
@@ -368,10 +400,14 @@ test("NU-03: six survivable-looking values add up to an emergency", async () => 
 
 test("NU-03: the escalation reaches the ward's escalation list", async () => {
   const rows = ok(
-    await h.api("GET", "/api/v1/nursing/escalations", { token: nurse.accessToken }),
+    await h.api("GET", "/api/v1/nursing/escalations", {
+      token: nurse.accessToken,
+    }),
   ).data;
 
-  const row = rows.find((r) => r.admissionNumber === admissionA.admissionNumber);
+  const row = rows.find(
+    (r) => r.admissionNumber === admissionA.admissionNumber,
+  );
   assert.ok(row, "the deteriorating patient is on the escalation list");
   assert.equal(row.escalation.acknowledged, false);
   assert.equal(row.ward, "Medical Ward A");
@@ -379,27 +415,43 @@ test("NU-03: the escalation reaches the ward's escalation list", async () => {
 
 test("NU-03: the nurse who raised the escalation cannot close it", async () => {
   const rows = ok(
-    await h.api("GET", "/api/v1/nursing/escalations", { token: nurse.accessToken }),
+    await h.api("GET", "/api/v1/nursing/escalations", {
+      token: nurse.accessToken,
+    }),
   ).data;
-  const row = rows.find((r) => r.admissionNumber === admissionA.admissionNumber);
+  const row = rows.find(
+    (r) => r.admissionNumber === admissionA.admissionNumber,
+  );
 
-  const res = await h.api(`POST`, `/api/v1/nursing/escalations/${row.id}/acknowledge`, {
-    token: nurse.accessToken,
-    body: { note: "Reviewed, patient looks the same as earlier" },
-  });
+  const res = await h.api(
+    `POST`,
+    `/api/v1/nursing/escalations/${row.id}/acknowledge`,
+    {
+      token: nurse.accessToken,
+      body: { note: "Reviewed, patient looks the same as earlier" },
+    },
+  );
   assert.equal(res.status, 403);
 });
 
 test("NU-03: a doctor acknowledges it, and must say what they are doing", async () => {
   const rows = ok(
-    await h.api("GET", "/api/v1/nursing/escalations", { token: doctor.accessToken }),
+    await h.api("GET", "/api/v1/nursing/escalations", {
+      token: doctor.accessToken,
+    }),
   ).data;
-  const row = rows.find((r) => r.admissionNumber === admissionA.admissionNumber);
+  const row = rows.find(
+    (r) => r.admissionNumber === admissionA.admissionNumber,
+  );
 
-  const empty = await h.api("POST", `/api/v1/nursing/escalations/${row.id}/acknowledge`, {
-    token: doctor.accessToken,
-    body: { note: "ok" },
-  });
+  const empty = await h.api(
+    "POST",
+    `/api/v1/nursing/escalations/${row.id}/acknowledge`,
+    {
+      token: doctor.accessToken,
+      body: { note: "ok" },
+    },
+  );
   assert.equal(empty.status, 400);
 
   const body = ok(
@@ -417,7 +469,9 @@ test("NU-03: a doctor acknowledges it, and must say what they are doing", async 
 
 test("NU-03: an acknowledged escalation leaves the open list", async () => {
   const rows = ok(
-    await h.api("GET", "/api/v1/nursing/escalations", { token: doctor.accessToken }),
+    await h.api("GET", "/api/v1/nursing/escalations", {
+      token: doctor.accessToken,
+    }),
   ).data;
   assert.equal(
     rows.some((r) => r.admissionNumber === admissionA.admissionNumber),
@@ -436,7 +490,7 @@ test("NU-02: an incomplete set reports no total, and still escalates on a red fl
         onOxygen: false,
         pulse: 80,
         consciousness: "alert",
-      // systolic and temperature not taken
+        // systolic and temperature not taken
       },
     }),
     201,
@@ -455,7 +509,9 @@ test("NU-02: the incomplete score is not written onto the ward board", async () 
       token: nurse.accessToken,
     }),
   ).data;
-  const row = list.find((a) => a.admissionNumber === admissionA.admissionNumber);
+  const row = list.find(
+    (a) => a.admissionNumber === admissionA.admissionNumber,
+  );
   // Still the last COMPLETE score, not a partial one.
   assert.equal(row.earlyWarning.score, 7);
 });
@@ -486,10 +542,14 @@ test("NU-02: a nurse's stated concern escalates on its own", async () => {
 
 // Scale 2 is prescribed on the admission; misapplied, it scores a falling SpO2 as normal.
 test("NU-02: a nurse cannot switch the patient to NEWS2 Scale 2", async () => {
-  const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/news2-scale`, {
-    token: nurse.accessToken,
-    body: { useScale2: true },
-  });
+  const res = await h.api(
+    "POST",
+    `/api/v1/admissions/${admissionA.id}/news2-scale`,
+    {
+      token: nurse.accessToken,
+      body: { useScale2: true },
+    },
+  );
   assert.equal(res.status, 403);
 });
 
@@ -517,19 +577,24 @@ test("NU-02: sending useScale2 in the observation body does not change the scale
   assert.equal(body.news2.parameters.spo2.score, 0);
 });
 
-
 // ---- NU-01: a nurse's own patients ----
 test("NU-01: a nurse sees the patients assigned to them, not the whole hospital", async () => {
   const before = ok(
-    await h.api("GET", "/api/v1/admissions/my-patients", { token: nurse.accessToken }),
+    await h.api("GET", "/api/v1/admissions/my-patients", {
+      token: nurse.accessToken,
+    }),
   );
   assert.equal(before.data.length, 0);
 
   // Nurse allocation is clinical, and the admin role holds no clinical permissions.
-  const byAdmin = await h.api("POST", `/api/v1/admissions/${admissionA.id}/nurse`, {
-    token: admin.accessToken,
-    body: { nurseId: nurse.id },
-  });
+  const byAdmin = await h.api(
+    "POST",
+    `/api/v1/admissions/${admissionA.id}/nurse`,
+    {
+      token: admin.accessToken,
+      body: { nurseId: nurse.id },
+    },
+  );
   assert.equal(byAdmin.status, 403);
 
   // The charge nurse allocates the shift.
@@ -541,25 +606,31 @@ test("NU-01: a nurse sees the patients assigned to them, not the whole hospital"
   );
 
   const mine = ok(
-    await h.api("GET", "/api/v1/admissions/my-patients", { token: nurse.accessToken }),
+    await h.api("GET", "/api/v1/admissions/my-patients", {
+      token: nurse.accessToken,
+    }),
   ).data;
   assert.equal(mine.length, 1);
   assert.equal(mine[0].admissionNumber, admissionA.admissionNumber);
 
   const theirs = ok(
-    await h.api("GET", "/api/v1/admissions/my-patients", { token: otherNurse.accessToken }),
+    await h.api("GET", "/api/v1/admissions/my-patients", {
+      token: otherNurse.accessToken,
+    }),
   ).data;
   assert.equal(theirs.length, 0);
 });
-
-
 
 // ---- NU-04: the drug round ----
 test("NU-04: prescribed drugs appear on the round at the right times", async () => {
   const consultation = ok(
     await h.api("POST", "/api/v1/consultations", {
       token: doctor.accessToken,
-      body: { patientId: patientA.id, admissionId: admissionA.id, type: "ward_round" },
+      body: {
+        patientId: patientA.id,
+        admissionId: admissionA.id,
+        type: "ward_round",
+      },
     }),
     201,
   ).data;
@@ -571,8 +642,18 @@ test("NU-04: prescribed drugs appear on the round at the right times", async () 
         patientId: patientA.id,
         consultationId: consultation.id,
         lines: [
-          { medicineId: enalaprilId, dose: "1 tab", frequency: "bd", durationDays: 5 },
-          { medicineId: paracetamolId, dose: "2 tab", frequency: "prn", durationDays: 5 },
+          {
+            medicineId: enalaprilId,
+            dose: "1 tab",
+            frequency: "bd",
+            durationDays: 5,
+          },
+          {
+            medicineId: paracetamolId,
+            dose: "2 tab",
+            frequency: "prn",
+            durationDays: 5,
+          },
         ],
       },
     }),
@@ -580,9 +661,13 @@ test("NU-04: prescribed drugs appear on the round at the right times", async () 
   ).data;
 
   const round = ok(
-    await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
-      token: nurse.accessToken,
-    }),
+    await h.api(
+      "GET",
+      `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`,
+      {
+        token: nurse.accessToken,
+      },
+    ),
   ).data;
 
   const enalapril = round.slots.filter((s) => s.drugName === "Envas 5");
@@ -600,9 +685,13 @@ test("NU-04: prescribed drugs appear on the round at the right times", async () 
 
 test("NU-04: signing for a dose records who gave it", async () => {
   const round = ok(
-    await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
-      token: nurse.accessToken,
-    }),
+    await h.api(
+      "GET",
+      `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`,
+      {
+        token: nurse.accessToken,
+      },
+    ),
   ).data;
   const slot = round.slots.find((s) => s.time === "08:00");
 
@@ -629,9 +718,13 @@ test("NU-04: signing for a dose records who gave it", async () => {
 // signing, and the error names who gave the first.
 test("NU-04: the same dose cannot be signed twice, even by a different nurse", async () => {
   const round = ok(
-    await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
-      token: otherNurse.accessToken,
-    }),
+    await h.api(
+      "GET",
+      `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`,
+      {
+        token: otherNurse.accessToken,
+      },
+    ),
   ).data;
   const slot = round.slots.find((s) => s.time === "08:00");
 
@@ -655,9 +748,13 @@ test("NU-04: the same dose cannot be signed twice, even by a different nurse", a
 
 test("NU-04: the round shows the dose as already given", async () => {
   const round = ok(
-    await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
-      token: nurse.accessToken,
-    }),
+    await h.api(
+      "GET",
+      `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`,
+      {
+        token: nurse.accessToken,
+      },
+    ),
   ).data;
   const slot = round.slots.find((s) => s.time === "08:00");
   assert.equal(slot.administration.status, "given");
@@ -667,9 +764,13 @@ test("NU-04: the round shows the dose as already given", async () => {
 // Unrecorded omissions look the same as "nothing written" on the chart.
 test("NU-04: an omission needs a reason and is recorded as carefully as a dose", async () => {
   const round = ok(
-    await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
-      token: nurse.accessToken,
-    }),
+    await h.api(
+      "GET",
+      `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`,
+      {
+        token: nurse.accessToken,
+      },
+    ),
   ).data;
   const slot = round.slots.find((s) => s.time === "20:00");
 
@@ -707,7 +808,6 @@ test("NU-04: an omission needs a reason and is recorded as carefully as a dose",
   assert.match(body.reason, /dizzy/);
 });
 
-
 // ---- Nursing notes ----
 test("nursing notes are recorded with the shift and the author's role", async () => {
   const body = ok(
@@ -727,7 +827,6 @@ test("nursing notes are recorded with the shift and the author's role", async ()
   assert.ok(["morning", "evening", "night"].includes(body.shift));
 });
 
-
 // ---- NU-05: SBAR handover ----
 let handoverId;
 
@@ -741,7 +840,7 @@ test("NU-05: SBAR refuses a handover with a part missing", async () => {
       situation: "Day 2 of admission for pneumonia",
       background: "Admitted with CAP, on IV co-amoxiclav",
       assessment: "Improving, still spiking temperatures",
-    // recommendation deliberately absent — the part people leave out
+      // recommendation deliberately absent — the part people leave out
     },
   });
   assert.equal(res.status, 400);
@@ -756,9 +855,11 @@ test("NU-05: a complete SBAR handover carries the score at the time", async () =
         fromShift: "morning",
         toShift: "evening",
         situation: "Day 2 of admission for community acquired pneumonia",
-        background: "Previously well. Admitted yesterday, IV antibiotics started.",
+        background:
+          "Previously well. Admitted yesterday, IV antibiotics started.",
         assessment: "NEWS came down after fluids but she is still febrile.",
-        recommendation: "Repeat observations hourly. Chase the blood cultures at 6pm.",
+        recommendation:
+          "Repeat observations hourly. Chase the blood cultures at 6pm.",
         outstandingTasks: ["Chase blood cultures", "Repeat CRP in the morning"],
         alerts: ["Poor IV access — single cannula in left ACF"],
       },
@@ -767,7 +868,11 @@ test("NU-05: a complete SBAR handover carries the score at the time", async () =
   ).data;
 
   handoverId = body.id;
-  assert.equal(body.outstanding, true, "a handover nobody received has not happened");
+  assert.equal(
+    body.outstanding,
+    true,
+    "a handover nobody received has not happened",
+  );
   assert.equal(body.outstandingTasks.length, 2);
   assert.equal(typeof body.news2AtHandover, "number");
 });
@@ -782,7 +887,6 @@ test("NU-05: the incoming nurse receives it", async () => {
   assert.equal(body.outstanding, false);
   assert.match(body.receivedBy, /Latha/);
 });
-
 
 // ---- IP-03: transfer moves the bed ----
 test("IP-03: a transfer frees the old bed and takes the new one, together", async () => {
@@ -806,7 +910,9 @@ test("IP-03: a transfer frees the old bed and takes the new one, together", asyn
 
 test("IP-03: the movement history keeps both beds with their times", async () => {
   const body = ok(
-    await h.api("GET", `/api/v1/admissions/${admissionA.id}`, { token: doctor.accessToken }),
+    await h.api("GET", `/api/v1/admissions/${admissionA.id}`, {
+      token: doctor.accessToken,
+    }),
   ).data;
 
   assert.equal(body.bedMovements.length, 2);
@@ -817,14 +923,17 @@ test("IP-03: the movement history keeps both beds with their times", async () =>
 });
 
 test("IP-03: transferring to the bed the patient is already in is refused", async () => {
-  const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/transfer`, {
-    token: doctor.accessToken,
-    body: { bedId: icuBeds[0].id, reason: "No move" },
-  });
+  const res = await h.api(
+    "POST",
+    `/api/v1/admissions/${admissionA.id}/transfer`,
+    {
+      token: doctor.accessToken,
+      body: { bedId: icuBeds[0].id, reason: "No move" },
+    },
+  );
   assert.equal(res.status, 409);
   assert.equal(res.body.error?.code, "SAME_BED");
 });
-
 
 // ---- IP-04: the ICU workspace ----
 test("IP-04: the critical-care board shows ICU and HDU patients only", async () => {
@@ -851,34 +960,44 @@ test("IP-04: the bedside chart is one request, not five", async () => {
   assert.ok(body.notes.length >= 1);
   assert.ok(body.handovers.length >= 1);
   assert.ok(body.round);
-  assert.ok(body.current, "the current score and its response band travel together");
+  assert.ok(
+    body.current,
+    "the current score and its response band travel together",
+  );
   assert.ok(body.current.band.response.length > 0);
 });
 
-
 // ---- IP-05: discharge ----
 test("IP-05: a discharge without a summary is refused", async () => {
-  const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/discharge`, {
-    token: doctor.accessToken,
-    body: {
-      dischargeSummary: "",
-      dischargeMedication: "Amoxicillin 500mg tds for 3 more days",
-      followUpInstructions: "GP in one week",
+  const res = await h.api(
+    "POST",
+    `/api/v1/admissions/${admissionA.id}/discharge`,
+    {
+      token: doctor.accessToken,
+      body: {
+        dischargeSummary: "",
+        dischargeMedication: "Amoxicillin 500mg tds for 3 more days",
+        followUpInstructions: "GP in one week",
+      },
     },
-  });
+  );
   assert.equal(res.status, 400);
 });
 
 test("IP-05: a discharge without follow-up instructions is refused", async () => {
-  const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/discharge`, {
-    token: doctor.accessToken,
-    body: {
-      dischargeSummary:
-        "Admitted with community acquired pneumonia. Treated with IV co-amoxiclav, switched to oral. Afebrile 48 hours.",
-      dischargeMedication: "Amoxicillin 500mg tds for 3 more days",
-      followUpInstructions: "",
+  const res = await h.api(
+    "POST",
+    `/api/v1/admissions/${admissionA.id}/discharge`,
+    {
+      token: doctor.accessToken,
+      body: {
+        dischargeSummary:
+          "Admitted with community acquired pneumonia. Treated with IV co-amoxiclav, switched to oral. Afebrile 48 hours.",
+        dischargeMedication: "Amoxicillin 500mg tds for 3 more days",
+        followUpInstructions: "",
+      },
     },
-  });
+  );
   assert.equal(res.status, 400);
 });
 
@@ -894,7 +1013,8 @@ test("IP-05: a complete discharge frees the bed and releases the patient", async
       body: {
         dischargeSummary:
           "Admitted with community acquired pneumonia. Treated with IV co-amoxiclav, switched to oral on day 3. Afebrile 48 hours, CRP falling, chest clear.",
-        dischargeMedication: "Amoxicillin 500mg tds for 3 more days. Continue usual enalapril 5mg bd.",
+        dischargeMedication:
+          "Amoxicillin 500mg tds for 3 more days. Continue usual enalapril 5mg bd.",
         followUpInstructions:
           "GP review in one week. Return immediately if breathless, confused, or fever returns.",
         dischargeDiagnosis: "Community acquired pneumonia, resolved",
@@ -907,23 +1027,34 @@ test("IP-05: a complete discharge frees the bed and releases the patient", async
   assert.ok(body.dischargedAt);
 
   const bed = (await bedsIn(icuWardId)).find((b) => b.id === icuBeds[0].id);
-  assert.equal(bed.status, "available", "IP-03: discharge frees the bed, nobody types it");
+  assert.equal(
+    bed.status,
+    "available",
+    "IP-03: discharge frees the bed, nobody types it",
+  );
 
   const patient = ok(
-    await h.api("GET", `/api/v1/patients/${patientA.id}`, { token: reception.accessToken }),
+    await h.api("GET", `/api/v1/patients/${patientA.id}`, {
+      token: reception.accessToken,
+    }),
   ).data;
   assert.equal(patient.status, "discharged");
 });
 
 test("IP-05: a discharged patient cannot be discharged again", async () => {
-  const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/discharge`, {
-    token: doctor.accessToken,
-    body: {
-      dischargeSummary: "A second attempt at the same discharge, long enough to pass validation",
-      dischargeMedication: "None",
-      followUpInstructions: "None",
+  const res = await h.api(
+    "POST",
+    `/api/v1/admissions/${admissionA.id}/discharge`,
+    {
+      token: doctor.accessToken,
+      body: {
+        dischargeSummary:
+          "A second attempt at the same discharge, long enough to pass validation",
+        dischargeMedication: "None",
+        followUpInstructions: "None",
+      },
     },
-  });
+  );
   assert.equal(res.status, 409);
   assert.equal(res.body.error?.code, "NOT_ADMITTED");
 });
@@ -963,7 +1094,6 @@ test("the freed bed can be admitted into again", async () => {
   assert.equal(body.bed.id, icuBeds[0].id);
 });
 
-
 // ---- The audit trail ----
 test("every inpatient event is in the audit log", async () => {
   const wanted = [
@@ -979,7 +1109,9 @@ test("every inpatient event is in the audit log", async () => {
 
   await eventually(async () => {
     const body = ok(
-      await h.api("GET", "/api/v1/audit?limit=200", { token: admin.accessToken }),
+      await h.api("GET", "/api/v1/audit?limit=200", {
+        token: admin.accessToken,
+      }),
     );
     const actions = new Set(body.data.map((e) => e.action));
     return wanted.every((a) => actions.has(a));
@@ -987,15 +1119,23 @@ test("every inpatient event is in the audit log", async () => {
 });
 
 test("MR-05: an admission cannot be deleted", async () => {
-  const { AdmissionModel } = await import("../../src/modules/admission/admission.model.js");
+  const { AdmissionModel } =
+    await import("../../src/modules/admission/admission.model.js");
   await assert.rejects(
-    () => AdmissionModel.findOneAndDelete({ admissionNumber: admissionA.admissionNumber }),
+    () =>
+      AdmissionModel.findOneAndDelete({
+        admissionNumber: admissionA.admissionNumber,
+      }),
     /append-only/,
   );
 });
 
 test("MR-05: an observation cannot be deleted", async () => {
-  const { ObservationModel } = await import("../../src/modules/nursing/nursing.model.js");
+  const { ObservationModel } =
+    await import("../../src/modules/nursing/nursing.model.js");
   const one = await ObservationModel.findOne({});
-  await assert.rejects(() => ObservationModel.findOneAndDelete({ _id: one._id }), /append-only/);
+  await assert.rejects(
+    () => ObservationModel.findOneAndDelete({ _id: one._id }),
+    /append-only/,
+  );
 });

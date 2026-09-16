@@ -6,14 +6,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const PERF_DB_DIR = process.env.PERF_DB_DIR || path.join(os.tmpdir(), "hms-perf-db");
+export const PERF_DB_DIR =
+  process.env.PERF_DB_DIR || path.join(os.tmpdir(), "hms-perf-db");
 export const MANIFEST_PATH = `${PERF_DB_DIR}.manifest.json`;
 const PORT = Number(process.env.PERF_DB_PORT) || 28417;
 
 /** Refuses any non-local URI. */
 export function assertLocalUri(uri) {
   if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(String(uri))) {
-    throw new Error(`Refusing to use a non-local database for performance work: ${uri}`);
+    throw new Error(
+      `Refusing to use a non-local database for performance work: ${uri}`,
+    );
   }
   return uri;
 }
@@ -47,7 +50,10 @@ export function pinEnv(uri, { nodeEnv = "test" } = {}) {
  * Starts the replica set on the shared data directory; `fresh` wipes it first.
  * WiredTiger cache is capped since the half-of-RAM default assumes a dedicated server.
  */
-export async function startPerfReplSet({ fresh = false, cacheSizeGB = Number(process.env.PERF_WT_CACHE_GB) || 1.5 } = {}) {
+export async function startPerfReplSet({
+  fresh = false,
+  cacheSizeGB = Number(process.env.PERF_WT_CACHE_GB) || 1.5,
+} = {}) {
   const { MongoMemoryReplSet } = await import("mongodb-memory-server");
   if (fresh) {
     fs.rmSync(PERF_DB_DIR, { recursive: true, force: true });

@@ -22,7 +22,10 @@ import { assertActiveHospital } from "../../middlewares/auth.js";
  * Compared on unknown emails so response timing does not reveal real accounts.
  * Must use the same cost as real password hashes.
  */
-const DUMMY_HASH = bcrypt.hashSync("no-such-account-placeholder", env.BCRYPT_ROUNDS);
+const DUMMY_HASH = bcrypt.hashSync(
+  "no-such-account-placeholder",
+  env.BCRYPT_ROUNDS,
+);
 
 const RESET_CODE_TTL_MINUTES = 15;
 const RESET_MAX_ATTEMPTS = 5;
@@ -31,10 +34,14 @@ const RESET_MAX_ATTEMPTS = 5;
 const REFRESH_REUSE_GRACE_MS = 30_000;
 
 const invalidCredentials = () =>
-  new AppError("Email or password is incorrect", 401, { code: "INVALID_CREDENTIALS" });
+  new AppError("Email or password is incorrect", 401, {
+    code: "INVALID_CREDENTIALS",
+  });
 
 const refreshInvalid = () =>
-  new AppError("Session expired. Sign in again.", 401, { code: "REFRESH_INVALID" });
+  new AppError("Session expired. Sign in again.", 401, {
+    code: "REFRESH_INVALID",
+  });
 
 function signAccessToken(user, sessionId) {
   return jwt.sign(
@@ -74,11 +81,17 @@ function expiryFromNow(spec) {
 function accountsFor(identifier, extra = {}) {
   const value = String(identifier).trim();
   if (value.includes("@")) {
-    return UserModel.find({ email: value.toLowerCase(), isDeleted: false, ...extra });
+    return UserModel.find({
+      email: value.toLowerCase(),
+      isDeleted: false,
+      ...extra,
+    });
   }
-  return UserModel.find({ employeeId: value, isDeleted: false, ...extra }).collation(
-    EMPLOYEE_ID_COLLATION,
-  );
+  return UserModel.find({
+    employeeId: value,
+    isDeleted: false,
+    ...extra,
+  }).collation(EMPLOYEE_ID_COLLATION);
 }
 
 const IDLE_GRACE_MS = 5 * 60_000;
@@ -89,7 +102,8 @@ const IDLE_GRACE_MS = 5 * 60_000;
  */
 export function idleWindowMs(minutes) {
   const configured = (Number(minutes) || 30) * 60_000;
-  const accessTtl = expiryFromNow(env.JWT_ACCESS_EXPIRES_IN).getTime() - Date.now();
+  const accessTtl =
+    expiryFromNow(env.JWT_ACCESS_EXPIRES_IN).getTime() - Date.now();
   return Math.max(configured, accessTtl) + IDLE_GRACE_MS;
 }
 
@@ -160,7 +174,8 @@ class AuthService {
 
     const matched = [];
     for (const candidate of unlocked) {
-      if (await verifyPassword(password, candidate.passwordHash)) matched.push(candidate);
+      if (await verifyPassword(password, candidate.passwordHash))
+        matched.push(candidate);
     }
     if (!matched.length) {
       await Promise.all(unlocked.map((c) => this.#registerFailedAttempt(c)));
@@ -181,10 +196,19 @@ class AuthService {
     return await this.#hospitalChoices(matched);
   }
 
-  async login({ identifier, password, hospitalId, deviceId, deviceName, ip, userAgent }) {
-    const candidates = await accountsFor(identifier, hospitalId ? { hospitalId } : {}).select(
-      "+passwordHash",
-    );
+  async login({
+    identifier,
+    password,
+    hospitalId,
+    deviceId,
+    deviceName,
+    ip,
+    userAgent,
+  }) {
+    const candidates = await accountsFor(
+      identifier,
+      hospitalId ? { hospitalId } : {},
+    ).select("+passwordHash");
 
     // Several matches and no hospital named: ask rather than guess the wrong hospital.
     if (!hospitalId && candidates.length > 1) {
@@ -227,7 +251,12 @@ class AuthService {
     user.lastLoginAt = new Date();
     await user.save();
 
-    const tokens = await this.#issueSession(user, { deviceId, deviceName, ip, userAgent });
+    const tokens = await this.#issueSession(user, {
+      deviceId,
+      deviceName,
+      ip,
+      userAgent,
+    });
 
     return { user, hospital, ...tokens };
   }
@@ -237,7 +266,10 @@ class AuthService {
     if (user.failedLoginAttempts >= env.LOGIN_MAX_ATTEMPTS) {
       user.lockedUntil = new Date(Date.now() + env.LOGIN_LOCK_MINUTES * 60_000);
       user.failedLoginAttempts = 0;
-      logger.warn({ userId: String(user._id) }, "Account locked after failed attempts");
+      logger.warn(
+        { userId: String(user._id) },
+        "Account locked after failed attempts",
+      );
     }
     await user.save();
   }
@@ -305,7 +337,9 @@ class AuthService {
   async refresh({ refreshToken, ip, userAgent }) {
     let payload;
     try {
-      payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, { algorithms: [JWT_ALGORITHM] });
+      payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, {
+        algorithms: [JWT_ALGORITHM],
+      });
     } catch {
       throw refreshInvalid();
     }
@@ -317,9 +351,10 @@ class AuthService {
       throw refreshInvalid();
     }
 
-    const session = await (payload.sid
-      ? SessionModel.findOne({ _id: payload.sid, userId: payload.sub })
-      : SessionModel.findOne({ userId: payload.sub, tokenId: payload.jti })
+    const session = await (
+      payload.sid
+        ? SessionModel.findOne({ _id: payload.sid, userId: payload.sub })
+        : SessionModel.findOne({ userId: payload.sub, tokenId: payload.jti })
     ).catch(() => null);
     if (!session || !session.isLive()) throw refreshInvalid();
 
@@ -331,7 +366,10 @@ class AuthService {
       if (!justRotated) {
         await SessionModel.updateOne(
           { _id: session._id, revokedAt: null },
-          { revokedAt: new Date(), revokedReason: "refresh token reuse detected" },
+          {
+            revokedAt: new Date(),
+            revokedReason: "refresh token reuse detected",
+          },
         );
         logger.warn(
           { userId: String(session.userId), sessionId: String(session._id) },
@@ -357,8 +395,13 @@ class AuthService {
     const hospital = await assertActiveHospital(user.hospitalId);
 
     // US-01 idle timeout, enforced server-side for sessions nobody signed out.
-    const lastUsed = session.lastUsedAt ? new Date(session.lastUsedAt).getTime() : 0;
-    if (lastUsed && Date.now() - lastUsed > idleWindowMs(hospital.sessionIdleMinutes)) {
+    const lastUsed = session.lastUsedAt
+      ? new Date(session.lastUsedAt).getTime()
+      : 0;
+    if (
+      lastUsed &&
+      Date.now() - lastUsed > idleWindowMs(hospital.sessionIdleMinutes)
+    ) {
       await SessionModel.updateOne(
         { _id: session._id, revokedAt: null },
         { revokedAt: new Date(), revokedReason: "idle timeout" },
@@ -412,7 +455,8 @@ class AuthService {
       const payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, {
         algorithms: [JWT_ALGORITHM],
       });
-      if (payload.use !== TOKEN_USE.REFRESH) return { message: "Signed out", session: null };
+      if (payload.use !== TOKEN_USE.REFRESH)
+        return { message: "Signed out", session: null };
       const filter = payload.sid
         ? {
             _id: payload.sid,
@@ -452,7 +496,10 @@ class AuthService {
   async signOutOthers({ userId, keepDeviceId }) {
     const result = await SessionModel.updateMany(
       { userId, deviceId: { $ne: keepDeviceId }, revokedAt: null },
-      { revokedAt: new Date(), revokedReason: "signed out from another device" },
+      {
+        revokedAt: new Date(),
+        revokedReason: "signed out from another device",
+      },
     );
     return { message: "Other devices signed out", count: result.modifiedCount };
   }
@@ -479,9 +526,13 @@ class AuthService {
       });
     }
     if (await verifyPassword(newPassword, user.passwordHash)) {
-      throw new AppError("Choose a password you have not used here before", 400, {
-        code: "PASSWORD_REUSED",
-      });
+      throw new AppError(
+        "Choose a password you have not used here before",
+        400,
+        {
+          code: "PASSWORD_REUSED",
+        },
+      );
     }
 
     user.passwordHash = await hashPassword(newPassword);
@@ -521,7 +572,9 @@ class AuthService {
     if (user) {
       const code = String(crypto.randomInt(100000, 1000000));
       user.resetCodeHash = hashResetCode(user._id, code);
-      user.resetCodeExpiresAt = new Date(Date.now() + RESET_CODE_TTL_MINUTES * 60_000);
+      user.resetCodeExpiresAt = new Date(
+        Date.now() + RESET_CODE_TTL_MINUTES * 60_000,
+      );
       user.resetAttempts = 0;
       await user.save();
 
@@ -531,7 +584,9 @@ class AuthService {
         name: user.firstName,
         code,
         expiresInMinutes: RESET_CODE_TTL_MINUTES,
-      }).catch((err) => logger.error({ err }, "Reset email could not be queued"));
+      }).catch((err) =>
+        logger.error({ err }, "Reset email could not be queued"),
+      );
     }
 
     return {

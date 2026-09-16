@@ -47,17 +47,27 @@ export async function ensureIndexes() {
   const results = await Promise.allSettled(models.map((m) => m.init()));
 
   const failed = results
-    .map((r, i) => (r.status === "rejected" ? { model: models[i].modelName, reason: r.reason } : null))
+    .map((r, i) =>
+      r.status === "rejected"
+        ? { model: models[i].modelName, reason: r.reason }
+        : null,
+    )
     .filter(Boolean);
 
   if (failed.length) {
     // log loudly but keep booting: one bad index should not take the API offline
     for (const f of failed) {
-      logger.error({ err: f.reason, model: f.model }, "Index build FAILED — uniqueness not enforced");
+      logger.error(
+        { err: f.reason, model: f.model },
+        "Index build FAILED — uniqueness not enforced",
+      );
     }
   }
 
-  logger.debug({ models: models.length, failed: failed.length }, "Indexes ready");
+  logger.debug(
+    { models: models.length, failed: failed.length },
+    "Indexes ready",
+  );
   return { total: models.length, failed: failed.length };
 }
 

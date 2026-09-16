@@ -59,7 +59,12 @@ router.post(
   prescriptionController.check,
 );
 
-router.get("/", READ, validateRequest(listPrescriptionsSchema), prescriptionController.list);
+router.get(
+  "/",
+  READ,
+  validateRequest(listPrescriptionsSchema),
+  prescriptionController.list,
+);
 router.post(
   "/",
   PRESCRIBE,

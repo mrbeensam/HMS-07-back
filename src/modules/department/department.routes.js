@@ -24,11 +24,31 @@ const READ = requirePermission(
 );
 const WRITE = requirePermission(PERMISSIONS.HOSPITAL_CONFIG);
 
-router.get("/", READ, validateRequest(listDepartmentsSchema), departmentController.list);
-router.post("/", WRITE, validateRequest(createDepartmentSchema), departmentController.create);
+router.get(
+  "/",
+  READ,
+  validateRequest(listDepartmentsSchema),
+  departmentController.list,
+);
+router.post(
+  "/",
+  WRITE,
+  validateRequest(createDepartmentSchema),
+  departmentController.create,
+);
 
-router.get("/:id", READ, validateRequest(departmentIdParamSchema), departmentController.getById);
-router.patch("/:id", WRITE, validateRequest(updateDepartmentSchema), departmentController.update);
+router.get(
+  "/:id",
+  READ,
+  validateRequest(departmentIdParamSchema),
+  departmentController.getById,
+);
+router.patch(
+  "/:id",
+  WRITE,
+  validateRequest(updateDepartmentSchema),
+  departmentController.update,
+);
 router.delete(
   "/:id",
   WRITE,

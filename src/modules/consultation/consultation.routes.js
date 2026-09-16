@@ -21,7 +21,10 @@ const WRITE = requirePermission(PERMISSIONS.CONSULTATION_MANAGE);
 // Reading a consultation is reading the clinical record, which nursing, lab and
 // pharmacy hold in scoped forms — the record service decides how much of it
 // each of them actually receives.
-const READ = requirePermission(PERMISSIONS.RECORD_VIEW, PERMISSIONS.CONSULTATION_MANAGE);
+const READ = requirePermission(
+  PERMISSIONS.RECORD_VIEW,
+  PERMISSIONS.CONSULTATION_MANAGE,
+);
 
 // Literal segments first.
 router.get("/my-drafts", WRITE, consultationController.myDrafts);
@@ -32,8 +35,18 @@ router.get(
   consultationController.clinicalContext,
 );
 
-router.get("/", READ, validateRequest(listConsultationsSchema), consultationController.list);
-router.post("/", WRITE, validateRequest(openConsultationSchema), consultationController.open);
+router.get(
+  "/",
+  READ,
+  validateRequest(listConsultationsSchema),
+  consultationController.list,
+);
+router.post(
+  "/",
+  WRITE,
+  validateRequest(openConsultationSchema),
+  consultationController.open,
+);
 
 router.get(
   "/:id",

@@ -49,7 +49,11 @@ class DashboardService {
           const { fromInstant } = await today();
           const [total, registeredToday] = await Promise.all([
             PatientModel.countDocuments({ hospitalId, isDeleted: false }),
-            PatientModel.countDocuments({ hospitalId, isDeleted: false, createdAt: { $gte: fromInstant } }),
+            PatientModel.countDocuments({
+              hospitalId,
+              isDeleted: false,
+              createdAt: { $gte: fromInstant },
+            }),
           ]);
           tiles.patients = { total, registeredToday };
         })(),
@@ -57,7 +61,9 @@ class DashboardService {
     }
 
     // Today's appointments: a doctor sees only their own (AP-04); others see the hospital's.
-    const ownDay = has(PERMISSIONS.CONSULTATION_MANAGE) && !has(PERMISSIONS.APPOINTMENTS_VIEW);
+    const ownDay =
+      has(PERMISSIONS.CONSULTATION_MANAGE) &&
+      !has(PERMISSIONS.APPOINTMENTS_VIEW);
     if (
       has(PERMISSIONS.APPOINTMENTS_VIEW) ||
       has(PERMISSIONS.OPD_QUEUE_MANAGE) ||
@@ -67,13 +73,18 @@ class DashboardService {
       jobs.push(
         (async () => {
           const { date } = await today();
-          const match = { hospitalId: toObjectId(hospitalId), isDeleted: false, scheduledDate: date };
+          const match = {
+            hospitalId: toObjectId(hospitalId),
+            isDeleted: false,
+            scheduledDate: date,
+          };
           if (ownDay) match.doctorId = toObjectId(user.id);
           const groups = await AppointmentModel.aggregate([
             { $match: match },
             { $group: { _id: "$status", count: { $sum: 1 } } },
           ]);
-          const n = (status) => groups.find((g) => g._id === status)?.count ?? 0;
+          const n = (status) =>
+            groups.find((g) => g._id === status)?.count ?? 0;
           tiles.appointments = {
             mine: ownDay,
             date,
@@ -100,8 +111,14 @@ class DashboardService {
           const base = { hospitalId, isDeleted: false };
           const [admitted, admittedToday, dischargedToday] = await Promise.all([
             AdmissionModel.countDocuments({ ...base, status: "admitted" }),
-            AdmissionModel.countDocuments({ ...base, admittedAt: { $gte: fromInstant } }),
-            AdmissionModel.countDocuments({ ...base, dischargedAt: { $gte: fromInstant } }),
+            AdmissionModel.countDocuments({
+              ...base,
+              admittedAt: { $gte: fromInstant },
+            }),
+            AdmissionModel.countDocuments({
+              ...base,
+              dischargedAt: { $gte: fromInstant },
+            }),
           ]);
           tiles.inpatients = { admitted, admittedToday, dischargedToday };
         })(),
@@ -111,7 +128,9 @@ class DashboardService {
     if (has(PERMISSIONS.NURSING_PATIENTS_VIEW)) {
       jobs.push(
         (async () => {
-          tiles.myPatients = { count: await admissionService.myPatientsCount(user) };
+          tiles.myPatients = {
+            count: await admissionService.myPatientsCount(user),
+          };
         })(),
       );
     }
@@ -120,7 +139,9 @@ class DashboardService {
     if (has(PERMISSIONS.ADMISSION_MANAGE)) {
       jobs.push(
         (async () => {
-          tiles.admissionRequests = { pending: await admissionService.pendingRequestCount(hospitalId) };
+          tiles.admissionRequests = {
+            pending: await admissionService.pendingRequestCount(hospitalId),
+          };
         })(),
       );
     }
@@ -129,9 +150,23 @@ class DashboardService {
       jobs.push(
         (async () => {
           const [available, occupied, total] = await Promise.all([
-            BedModel.countDocuments({ hospitalId, isDeleted: false, isActive: true, status: "available" }),
-            BedModel.countDocuments({ hospitalId, isDeleted: false, isActive: true, status: "occupied" }),
-            BedModel.countDocuments({ hospitalId, isDeleted: false, isActive: true }),
+            BedModel.countDocuments({
+              hospitalId,
+              isDeleted: false,
+              isActive: true,
+              status: "available",
+            }),
+            BedModel.countDocuments({
+              hospitalId,
+              isDeleted: false,
+              isActive: true,
+              status: "occupied",
+            }),
+            BedModel.countDocuments({
+              hospitalId,
+              isDeleted: false,
+              isActive: true,
+            }),
           ]);
           tiles.beds = {
             available,
@@ -147,8 +182,16 @@ class DashboardService {
       jobs.push(
         (async () => {
           const [active, inactive] = await Promise.all([
-            UserModel.countDocuments({ hospitalId, isDeleted: false, isActive: true }),
-            UserModel.countDocuments({ hospitalId, isDeleted: false, isActive: false }),
+            UserModel.countDocuments({
+              hospitalId,
+              isDeleted: false,
+              isActive: true,
+            }),
+            UserModel.countDocuments({
+              hospitalId,
+              isDeleted: false,
+              isActive: false,
+            }),
           ]);
           tiles.staff = { active, inactive, total: active + inactive };
         })(),
@@ -156,7 +199,10 @@ class DashboardService {
     }
 
     // Pending lab tests, plus unacknowledged critical results.
-    if (has(PERMISSIONS.LAB_QUEUE_VIEW) || has(PERMISSIONS.LAB_REQUEST_CREATE)) {
+    if (
+      has(PERMISSIONS.LAB_QUEUE_VIEW) ||
+      has(PERMISSIONS.LAB_REQUEST_CREATE)
+    ) {
       jobs.push(
         (async () => {
           tiles.lab = await laboratoryService.pendingCount(hospitalId);
@@ -167,13 +213,19 @@ class DashboardService {
     if (has(PERMISSIONS.PHARMACY_QUEUE_VIEW)) {
       jobs.push(
         (async () => {
-          tiles.pharmacy = { pendingPrescriptions: await pharmacyService.pendingCount(hospitalId) };
+          tiles.pharmacy = {
+            pendingPrescriptions:
+              await pharmacyService.pendingCount(hospitalId),
+          };
         })(),
       );
     }
 
     // Stock alerts; expired-on-shelf is counted separately from low stock.
-    if (has(PERMISSIONS.INVENTORY_VIEW) || has(PERMISSIONS.PHARMACY_STOCK_VIEW)) {
+    if (
+      has(PERMISSIONS.INVENTORY_VIEW) ||
+      has(PERMISSIONS.PHARMACY_STOCK_VIEW)
+    ) {
       jobs.push(
         (async () => {
           tiles.inventory = await inventoryService.pendingCounts(hospitalId);

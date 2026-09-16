@@ -2,7 +2,13 @@ import mongoose from "mongoose";
 
 const ObjectId = mongoose.Schema.Types.ObjectId;
 
-export const ARRIVAL_MODES = Object.freeze(["walk_in", "ambulance", "police", "referral", "other"]);
+export const ARRIVAL_MODES = Object.freeze([
+  "walk_in",
+  "ambulance",
+  "police",
+  "referral",
+  "other",
+]);
 export const ED_STATUSES = Object.freeze([
   "expected",
   "waiting_triage",
@@ -56,7 +62,12 @@ const TriageSchema = new mongoose.Schema(
 /** One ED attendance, separate from the OPD appointment flow, with its clock starting at the door. */
 const EmergencyVisitSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     visitNumber: { type: String, required: true },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
     /** Registered under a placeholder name, to be corrected later. */
@@ -79,13 +90,23 @@ const EmergencyVisitSchema = new mongoose.Schema(
     chiefComplaint: { type: String, required: true },
     isMlc: { type: Boolean, default: false },
 
-    status: { type: String, enum: ED_STATUSES, default: "waiting_triage", index: true },
+    status: {
+      type: String,
+      enum: ED_STATUSES,
+      default: "waiting_triage",
+      index: true,
+    },
 
     triage: { type: TriageSchema, default: null },
     /** All triages; the first is used for time-to-triage. */
     triageHistory: { type: [TriageSchema], default: [] },
 
-    assignedDoctorId: { type: ObjectId, ref: "User", default: null, index: true },
+    assignedDoctorId: {
+      type: ObjectId,
+      ref: "User",
+      default: null,
+      index: true,
+    },
     assignedDoctorName: { type: String, default: "" },
     seenByDoctorAt: { type: Date, default: null },
     consultationId: { type: ObjectId, ref: "Consultation", default: null },
@@ -105,14 +126,29 @@ const EmergencyVisitSchema = new mongoose.Schema(
 );
 
 EmergencyVisitSchema.index({ hospitalId: 1, visitNumber: 1 }, { unique: true });
-EmergencyVisitSchema.index({ hospitalId: 1, status: 1, "triage.esiLevel": 1, arrivedAt: 1 });
+EmergencyVisitSchema.index({
+  hospitalId: 1,
+  status: 1,
+  "triage.esiLevel": 1,
+  arrivedAt: 1,
+});
 // Arrivals in a date range: the emergency report.
 EmergencyVisitSchema.index({ hospitalId: 1, arrivedAt: 1 });
 
-EmergencyVisitSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], function refuse(next) {
-  next(new Error("Clinical history is append-only. An emergency attendance cannot be deleted."));
-});
+EmergencyVisitSchema.pre(
+  ["deleteOne", "deleteMany", "findOneAndDelete"],
+  function refuse(next) {
+    next(
+      new Error(
+        "Clinical history is append-only. An emergency attendance cannot be deleted.",
+      ),
+    );
+  },
+);
 
-const EmergencyVisitModel = mongoose.model("EmergencyVisit", EmergencyVisitSchema);
+const EmergencyVisitModel = mongoose.model(
+  "EmergencyVisit",
+  EmergencyVisitSchema,
+);
 
 export { EmergencyVisitModel };

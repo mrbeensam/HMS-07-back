@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { emailSchema, optionalPhoneSchema, empty } from "../../utils/validationPrimitives.js";
+import {
+  emailSchema,
+  optionalPhoneSchema,
+  empty,
+} from "../../utils/validationPrimitives.js";
 
 export const updateHospitalSchema = z.object({
   body: z
@@ -27,7 +31,10 @@ export const updateHospitalSchema = z.object({
             .string()
             .trim()
             .toUpperCase()
-            .regex(/^\d{2}[A-Z]{5}\d{4}[A-Z]{1}[A-Z\d]{1}Z[A-Z\d]{1}$/, "Not a valid GSTIN"),
+            .regex(
+              /^\d{2}[A-Z]{5}\d{4}[A-Z]{1}[A-Z\d]{1}Z[A-Z\d]{1}$/,
+              "Not a valid GSTIN",
+            ),
           z.literal(""),
         ])
         .optional(),

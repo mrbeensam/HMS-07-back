@@ -52,7 +52,8 @@ const allowlist = parseAllowlist(env.CORS_ORIGIN);
 app.use(
   cors({
     origin(origin, cb) {
-      if (isOriginAllowed(origin, { allowlist, isProd: env.isProd })) return cb(null, true);
+      if (isOriginAllowed(origin, { allowlist, isProd: env.isProd }))
+        return cb(null, true);
       // a 403 in the error envelope, not a 500
       return cb(
         new AppError("This origin is not allowed to call the API", 403, {
@@ -103,7 +104,6 @@ app.use(
   }),
 );
 
-
 // no public `/uploads` mount: uploaded documents are patient data and must be
 // read through an authenticated, tenant-scoped route
 app.get("/health", (_req, res) => {
@@ -113,7 +113,9 @@ app.get("/health", (_req, res) => {
     success: healthy,
     data: {
       status: healthy ? "ok" : "degraded",
-      db: ["disconnected", "connected", "connecting", "disconnecting"][dbState] ?? "unknown",
+      db:
+        ["disconnected", "connected", "connecting", "disconnecting"][dbState] ??
+        "unknown",
       uptimeSeconds: Math.round(process.uptime()),
       version: "1.0.0",
     },

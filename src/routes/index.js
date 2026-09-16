@@ -1,6 +1,10 @@
 import express from "express";
 
-import { authenticate, requirePasswordChanged, requireActiveHospital } from "../middlewares/auth.js";
+import {
+  authenticate,
+  requirePasswordChanged,
+  requireActiveHospital,
+} from "../middlewares/auth.js";
 import { scanLimiter, exportLimiter } from "../middlewares/rateLimiters.js";
 
 import authRoutes from "../modules/auth/auth.routes.js";

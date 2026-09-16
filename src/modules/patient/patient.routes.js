@@ -57,10 +57,25 @@ router.get(
   patientController.scan,
 );
 
-router.get("/", VIEW, validateRequest(listPatientsSchema), patientController.list);
-router.post("/", MANAGE, validateRequest(registerPatientSchema), patientController.register);
+router.get(
+  "/",
+  VIEW,
+  validateRequest(listPatientsSchema),
+  patientController.list,
+);
+router.post(
+  "/",
+  MANAGE,
+  validateRequest(registerPatientSchema),
+  patientController.register,
+);
 
-router.get("/:id", VIEW, validateRequest(patientIdParamSchema), patientController.getById);
+router.get(
+  "/:id",
+  VIEW,
+  validateRequest(patientIdParamSchema),
+  patientController.getById,
+);
 // Banner includes allergies, so it uses the scan grant, not patients.view (excludes billing
 // and admin; spec 6.6/6.8, CLINICAL_SAFETY §20).
 router.get(
@@ -76,7 +91,12 @@ router.get(
   validateRequest(patientIdParamSchema),
   patientController.banner,
 );
-router.patch("/:id", MANAGE, validateRequest(updatePatientSchema), patientController.update);
+router.patch(
+  "/:id",
+  MANAGE,
+  validateRequest(updatePatientSchema),
+  patientController.update,
+);
 router.put(
   "/:id/allergies",
   CLINICAL,

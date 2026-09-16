@@ -3,8 +3,6 @@ import { BILL_STATUSES, PAYMENT_METHODS } from "./billRules.js";
 
 const ObjectId = mongoose.Schema.Types.ObjectId;
 
-
-
 /** All money in this module is integer paise. See money.js. */
 
 // ---- Configuration ----
@@ -12,10 +10,19 @@ const ObjectId = mongoose.Schema.Types.ObjectId;
 /** Admin-priced procedures and services; billing picks from this list, never types amounts (section 7). */
 const ServiceTariffSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
-    category: { type: String, enum: ["procedure", "service", "registration", "other"], default: "procedure" },
+    category: {
+      type: String,
+      enum: ["procedure", "service", "registration", "other"],
+      default: "procedure",
+    },
     pricePaise: { type: Number, required: true, min: 0 },
     taxRate: { type: Number, default: 0, min: 0, max: 40 },
     isActive: { type: Boolean, default: true },
@@ -27,7 +34,12 @@ ServiceTariffSchema.index({ hospitalId: 1, code: 1 }, { unique: true });
 /** Tax by charge category, and what a receipt says at the bottom. */
 const BillingSettingsSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, unique: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      unique: true,
+    },
     taxRates: {
       consultation: { type: Number, default: 0, min: 0, max: 40 },
       room: { type: Number, default: 0, min: 0, max: 40 },
@@ -39,7 +51,6 @@ const BillingSettingsSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
-
 
 // ---- Bill ----
 const BillLineSchema = new mongoose.Schema(
@@ -54,7 +65,11 @@ const BillLineSchema = new mongoose.Schema(
       enum: ["consultation", "room", "laboratory", "pharmacy", "procedure"],
       required: true,
     },
-    sourceType: { type: String, enum: ["consultation", "bed", "lab", "dispensing", "service"], required: true },
+    sourceType: {
+      type: String,
+      enum: ["consultation", "bed", "lab", "dispensing", "service"],
+      required: true,
+    },
     sourceId: { type: ObjectId, default: null },
 
     description: { type: String, required: true },
@@ -76,15 +91,30 @@ const BillLineSchema = new mongoose.Schema(
 
 const BillSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     billNumber: { type: String, required: true },
     billType: { type: String, enum: ["opd", "ipd"], required: true },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
-    admissionId: { type: ObjectId, ref: "Admission", default: null, index: true },
+    admissionId: {
+      type: ObjectId,
+      ref: "Admission",
+      default: null,
+      index: true,
+    },
     /** Admission's or consultation's department, stamped at generation for the billing report filter. */
     departmentId: { type: ObjectId, ref: "Department", default: null },
 
-    status: { type: String, enum: BILL_STATUSES, default: "draft", index: true },
+    status: {
+      type: String,
+      enum: BILL_STATUSES,
+      default: "draft",
+      index: true,
+    },
     /** True only for a cancelled draft. Releases its charges for another bill. */
     isVoid: { type: Boolean, default: false },
 
@@ -106,7 +136,11 @@ const BillSchema = new mongoose.Schema(
 
     /** Section 6.6: discounts need recorded approval by someone other than the requester. */
     discount: {
-      status: { type: String, enum: ["none", "pending", "approved", "rejected"], default: "none" },
+      status: {
+        type: String,
+        enum: ["none", "pending", "approved", "rejected"],
+        default: "none",
+      },
       amountPaise: { type: Number, default: 0 },
       reason: { type: String, default: "" },
       requestedBy: { type: ObjectId, ref: "User", default: null },
@@ -149,33 +183,66 @@ BillSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
 BillSchema.index({ hospitalId: 1, finalisedAt: 1 });
 // The billing report for one department: an index range, not a lookup per bill.
 BillSchema.index({ hospitalId: 1, departmentId: 1, finalisedAt: 1 });
-BillSchema.index({ "lines.sourceKey": 1 }, { unique: true, partialFilterExpression: { isVoid: false } });
+BillSchema.index(
+  { "lines.sourceKey": 1 },
+  { unique: true, partialFilterExpression: { isVoid: false } },
+);
 
 /** Section 7 backstop: finalised bills accept payment, not charge edits. Payment fields may change. */
-const CHARGE_PATHS = ["lines", "discount", "subtotalPaise", "discountPaise", "taxPaise", "totalPaise", "billType", "patientId", "admissionId"];
+const CHARGE_PATHS = [
+  "lines",
+  "discount",
+  "subtotalPaise",
+  "discountPaise",
+  "taxPaise",
+  "totalPaise",
+  "billType",
+  "patientId",
+  "admissionId",
+];
 
 BillSchema.post("init", function remember() {
   this.$locals.loadedStatus = this.status;
 });
 BillSchema.pre("save", function guard(next) {
-  if (this.isNew || this.$locals.loadedStatus === "draft" || this.$locals.loadedStatus === undefined) return next();
+  if (
+    this.isNew ||
+    this.$locals.loadedStatus === "draft" ||
+    this.$locals.loadedStatus === undefined
+  )
+    return next();
   const changed = CHARGE_PATHS.filter((p) => this.isModified(p));
   if (changed.length) {
-    return next(new Error(`A finalised bill accepts payment but not changes to its charges (${changed.join(", ")}).`));
+    return next(
+      new Error(
+        `A finalised bill accepts payment but not changes to its charges (${changed.join(", ")}).`,
+      ),
+    );
   }
   return next();
 });
-BillSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], function refuse(next) {
-  next(new Error("A bill cannot be deleted. A draft can be cancelled; a finalised bill stays."));
-});
-
+BillSchema.pre(
+  ["deleteOne", "deleteMany", "findOneAndDelete"],
+  function refuse(next) {
+    next(
+      new Error(
+        "A bill cannot be deleted. A draft can be cancelled; a finalised bill stays.",
+      ),
+    );
+  },
+);
 
 // ---- Payments ----
 
 /** One payment and its receipt. Never deleted or edited, only voided with a reason. */
 const PaymentSchema = new mongoose.Schema(
   {
-    hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
     receiptNumber: { type: String, required: true },
     billId: { type: ObjectId, ref: "Bill", required: true, index: true },
     billNumber: { type: String, required: true },
@@ -208,17 +275,46 @@ PaymentSchema.post("init", function remember() {
 });
 PaymentSchema.pre("save", function guard(next) {
   if (this.isNew || !this.$locals.loaded) return next();
-  const allowed = new Set(["isVoid", "voidedAt", "voidedByName", "voidReason", "updatedAt"]);
+  const allowed = new Set([
+    "isVoid",
+    "voidedAt",
+    "voidedByName",
+    "voidReason",
+    "updatedAt",
+  ]);
   const changed = this.modifiedPaths().filter((p) => !allowed.has(p));
-  if (changed.length) return next(new Error(`A payment record cannot be changed, only voided (${changed.join(", ")}).`));
+  if (changed.length)
+    return next(
+      new Error(
+        `A payment record cannot be changed, only voided (${changed.join(", ")}).`,
+      ),
+    );
   return next();
 });
-PaymentSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete", "updateOne", "updateMany", "findOneAndUpdate", "replaceOne"], function refuse(next) {
-  next(new Error("A payment record cannot be deleted or rewritten. Void it with a reason."));
-});
+PaymentSchema.pre(
+  [
+    "deleteOne",
+    "deleteMany",
+    "findOneAndDelete",
+    "updateOne",
+    "updateMany",
+    "findOneAndUpdate",
+    "replaceOne",
+  ],
+  function refuse(next) {
+    next(
+      new Error(
+        "A payment record cannot be deleted or rewritten. Void it with a reason.",
+      ),
+    );
+  },
+);
 
 const ServiceTariffModel = mongoose.model("ServiceTariff", ServiceTariffSchema);
-const BillingSettingsModel = mongoose.model("BillingSettings", BillingSettingsSchema);
+const BillingSettingsModel = mongoose.model(
+  "BillingSettings",
+  BillingSettingsSchema,
+);
 const BillModel = mongoose.model("Bill", BillSchema);
 const PaymentModel = mongoose.model("Payment", PaymentSchema);
 

@@ -41,7 +41,12 @@ test("1-1-1 is three positional rounds", () => {
 });
 
 test("the four-position form reaches the night round", () => {
-  assert.deepEqual(roundTimesFor("1-1-1-1"), ["08:00", "14:00", "18:00", "22:00"]);
+  assert.deepEqual(roundTimesFor("1-1-1-1"), [
+    "08:00",
+    "14:00",
+    "18:00",
+    "22:00",
+  ]);
 });
 
 test("half doses still schedule a round", () => {
@@ -84,7 +89,6 @@ test("an out-of-range q-hourly is refused rather than looping", () => {
   assert.deepEqual(roundTimesFor("q48h"), []);
 });
 
-
 // ---- buildDayRound ---------------------------------------------------------
 const prescription = {
   _id: "p1",
@@ -122,14 +126,20 @@ const prescription = {
 };
 
 test("the day round has one slot per scheduled dose", () => {
-  const slots = buildDayRound({ prescriptions: [prescription], date: "2026-09-15" });
+  const slots = buildDayRound({
+    prescriptions: [prescription],
+    date: "2026-09-15",
+  });
   const scheduled = slots.filter((s) => !s.asNeeded);
   // 3 for tds + 2 for bd.
   assert.equal(scheduled.length, 5);
 });
 
 test("as-needed drugs appear once, and last", () => {
-  const slots = buildDayRound({ prescriptions: [prescription], date: "2026-09-15" });
+  const slots = buildDayRound({
+    prescriptions: [prescription],
+    date: "2026-09-15",
+  });
   const prn = slots.filter((s) => s.asNeeded);
   assert.equal(prn.length, 1);
   assert.equal(prn[0].drugName, "Paracetamol");
@@ -137,7 +147,10 @@ test("as-needed drugs appear once, and last", () => {
 });
 
 test("scheduled slots come out in time order", () => {
-  const slots = buildDayRound({ prescriptions: [prescription], date: "2026-09-15" });
+  const slots = buildDayRound({
+    prescriptions: [prescription],
+    date: "2026-09-15",
+  });
   const times = slots.filter((s) => !s.asNeeded).map((s) => s.time);
   assert.deepEqual(times, [...times].sort());
 });
@@ -146,9 +159,15 @@ test("scheduled slots come out in time order", () => {
 test("a cancelled line is not on the round", () => {
   const withCancelled = {
     ...prescription,
-    lines: [{ ...prescription.lines[0], status: "cancelled" }, prescription.lines[2]],
+    lines: [
+      { ...prescription.lines[0], status: "cancelled" },
+      prescription.lines[2],
+    ],
   };
-  const slots = buildDayRound({ prescriptions: [withCancelled], date: "2026-09-15" });
+  const slots = buildDayRound({
+    prescriptions: [withCancelled],
+    date: "2026-09-15",
+  });
   assert.equal(
     slots.some((s) => s.drugName === "Amoxicillin"),
     false,
@@ -157,7 +176,10 @@ test("a cancelled line is not on the round", () => {
 });
 
 test("every slot carries the identity needed to sign for it", () => {
-  const slots = buildDayRound({ prescriptions: [prescription], date: "2026-09-15" });
+  const slots = buildDayRound({
+    prescriptions: [prescription],
+    date: "2026-09-15",
+  });
   for (const slot of slots) {
     assert.ok(slot.prescriptionId);
     assert.ok(slot.prescriptionItemId);
@@ -167,6 +189,9 @@ test("every slot carries the identity needed to sign for it", () => {
 });
 
 test("no prescriptions is an empty round, not an error", () => {
-  assert.deepEqual(buildDayRound({ prescriptions: [], date: "2026-09-15" }), []);
+  assert.deepEqual(
+    buildDayRound({ prescriptions: [], date: "2026-09-15" }),
+    [],
+  );
   assert.deepEqual(buildDayRound({ date: "2026-09-15" }), []);
 });

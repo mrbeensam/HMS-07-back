@@ -19,7 +19,13 @@ const addressSchema = z
     city: z.string().trim().max(60).optional(),
     state: z.string().trim().max(60).optional(),
     pincode: z
-      .union([z.string().trim().regex(/^\d{6}$/, "Enter a 6-digit PIN code"), z.literal("")])
+      .union([
+        z
+          .string()
+          .trim()
+          .regex(/^\d{6}$/, "Enter a 6-digit PIN code"),
+        z.literal(""),
+      ])
       .optional(),
     country: z.string().trim().max(60).optional(),
   })
@@ -46,7 +52,9 @@ const patientCore = {
 
   mobile: phoneSchema,
   alternatePhone: optionalPhoneSchema,
-  email: z.union([z.string().trim().email("Enter a valid email"), z.literal("")]).optional(),
+  email: z
+    .union([z.string().trim().email("Enter a valid email"), z.literal("")])
+    .optional(),
 
   address: addressSchema,
 
@@ -60,10 +68,24 @@ const patientCore = {
 
   abhaNumber: optionalAbhaSchema,
   governmentIdType: z
-    .enum(["aadhaar", "pan", "voter", "passport", "driving_licence", "other", ""])
+    .enum([
+      "aadhaar",
+      "pan",
+      "voter",
+      "passport",
+      "driving_licence",
+      "other",
+      "",
+    ])
     .optional(),
   governmentIdLast4: z
-    .union([z.string().trim().regex(/^\d{4}$/, "Last 4 digits only"), z.literal("")])
+    .union([
+      z
+        .string()
+        .trim()
+        .regex(/^\d{4}$/, "Last 4 digits only"),
+      z.literal(""),
+    ])
     .optional(),
 
   chronicConditions: z.array(z.string().trim().max(80)).max(30).optional(),
@@ -133,10 +155,24 @@ export const updatePatientSchema = z.object({
         .optional(),
       abhaNumber: optionalAbhaSchema,
       governmentIdType: z
-        .enum(["aadhaar", "pan", "voter", "passport", "driving_licence", "other", ""])
+        .enum([
+          "aadhaar",
+          "pan",
+          "voter",
+          "passport",
+          "driving_licence",
+          "other",
+          "",
+        ])
         .optional(),
       governmentIdLast4: z
-        .union([z.string().trim().regex(/^\d{4}$/), z.literal("")])
+        .union([
+          z
+            .string()
+            .trim()
+            .regex(/^\d{4}$/),
+          z.literal(""),
+        ])
         .optional(),
       chronicConditions: z.array(z.string().trim().max(80)).max(30).optional(),
       isMlc: z.boolean().optional(),
@@ -162,7 +198,14 @@ export const listPatientsSchema = z.object({
     limit: limitSchema,
     search: z.string().trim().max(80).optional(),
     status: z
-      .enum(["registered", "scheduled", "arrived", "in_consultation", "admitted", "discharged"])
+      .enum([
+        "registered",
+        "scheduled",
+        "arrived",
+        "in_consultation",
+        "admitted",
+        "discharged",
+      ])
       .optional(),
     gender: genderSchema.optional(),
     sortBy: z.enum(["createdAt", "firstName", "lastVisitAt"]).optional(),

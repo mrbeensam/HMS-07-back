@@ -17,5 +17,7 @@ export function escapeHtml(value) {
 
 /** Collapses a header value (e.g. subject) to one line to prevent header injection. */
 export function singleLine(value) {
-  return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+  return String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
 }

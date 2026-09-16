@@ -20,7 +20,11 @@ const roleController = {
   }),
 
   update: asyncHandler(async (req, res) => {
-    const result = await roleService.update(req.user, req.validated.params.role, req.validated.body);
+    const result = await roleService.update(
+      req.user,
+      req.validated.params.role,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.ROLE_PERMISSIONS_UPDATE,
       entityType: "Role",
@@ -37,7 +41,11 @@ const roleController = {
   }),
 
   reset: asyncHandler(async (req, res) => {
-    const result = await roleService.reset(req.user, req.validated.params.role, req.validated.body);
+    const result = await roleService.reset(
+      req.user,
+      req.validated.params.role,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.ROLE_PERMISSIONS_RESET,
       entityType: "Role",

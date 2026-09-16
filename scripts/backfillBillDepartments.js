@@ -18,7 +18,8 @@ if (perf) {
 }
 
 const { connectDb } = await import("../src/config/db.js");
-const { backfillBillDepartments } = await import("../src/modules/billing/billDepartment.js");
+const { backfillBillDepartments } =
+  await import("../src/modules/billing/billDepartment.js");
 
 try {
   await connectDb();

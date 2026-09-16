@@ -30,7 +30,6 @@ import {
   escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-
 /**
  * Stock: batches per location, changed only by recorded ledger movements (no manual set).
  * Deductions are conditional atomic updates, so concurrent takes cannot go negative.
@@ -39,8 +38,10 @@ export const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 
 /** Locations this user may move stock in: store staff both, pharmacy staff pharmacy only. */
 export function allowedLocations(user) {
-  if (userHasPermission(user, PERMISSIONS.INVENTORY_MANAGE)) return [...LOCATIONS];
-  if (userHasPermission(user, PERMISSIONS.PHARMACY_DISPENSE)) return ["pharmacy"];
+  if (userHasPermission(user, PERMISSIONS.INVENTORY_MANAGE))
+    return [...LOCATIONS];
+  if (userHasPermission(user, PERMISSIONS.PHARMACY_DISPENSE))
+    return ["pharmacy"];
   return [];
 }
 
@@ -78,7 +79,6 @@ async function todayFor(hospitalId) {
 }
 
 class InventoryService {
-
   // =========================================================================
   // Suppliers
   // =========================================================================
@@ -95,12 +95,13 @@ class InventoryService {
       return await SupplierModel.create({ ...data, hospitalId });
     } catch (err) {
       if (err?.code === 11000) {
-        throw new AppError(`${data.name} is already a supplier`, 409, { code: "SUPPLIER_EXISTS" });
+        throw new AppError(`${data.name} is already a supplier`, 409, {
+          code: "SUPPLIER_EXISTS",
+        });
       }
       throw err;
     }
   }
-
 
   // =========================================================================
   // Items
@@ -109,11 +110,18 @@ class InventoryService {
     requireHospital(hospitalId, "inventoryService.createItem");
 
     if (data.medicineId) {
-      const medicine = await MedicineModel.findOne({ _id: data.medicineId, hospitalId, isDeleted: false });
-      if (!medicine) throw new AppError("That medicine is not in the formulary", 404);
+      const medicine = await MedicineModel.findOne({
+        _id: data.medicineId,
+        hospitalId,
+        isDeleted: false,
+      });
+      if (!medicine)
+        throw new AppError("That medicine is not in the formulary", 404);
     }
     if (data.unitPrice !== undefined && data.unitPrice !== null && !canPrice) {
-      throw new AppError("Prices are set by administration", 403, { code: "PRICE_NOT_ALLOWED" });
+      throw new AppError("Prices are set by administration", 403, {
+        code: "PRICE_NOT_ALLOWED",
+      });
     }
 
     try {
@@ -124,7 +132,9 @@ class InventoryService {
       });
     } catch (err) {
       if (err?.code === 11000) {
-        const which = err.keyPattern?.medicineId ? "That medicine already has a stock item" : `Item code ${data.code} is already used`;
+        const which = err.keyPattern?.medicineId
+          ? "That medicine already has a stock item"
+          : `Item code ${data.code} is already used`;
         throw new AppError(which, 409, { code: "ITEM_EXISTS" });
       }
       throw err;
@@ -133,14 +143,26 @@ class InventoryService {
 
   async updateItem(hospitalId, id, patch, { canPrice = false } = {}) {
     requireHospital(hospitalId, "inventoryService.updateItem");
-    const item = await InventoryItemModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const item = await InventoryItemModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!item) throw new AppError("Item not found", 404);
 
     if ("unitPrice" in patch && !canPrice) {
       // Sections 6.5 and 6.7: pharmacy and store staff may not set prices.
-      throw new AppError("Prices are set by administration", 403, { code: "PRICE_NOT_ALLOWED" });
+      throw new AppError("Prices are set by administration", 403, {
+        code: "PRICE_NOT_ALLOWED",
+      });
     }
-    for (const key of ["name", "unit", "reorderLevel", "isActive", "unitPrice"]) {
+    for (const key of [
+      "name",
+      "unit",
+      "reorderLevel",
+      "isActive",
+      "unitPrice",
+    ]) {
       if (key in patch) item[key] = patch[key];
     }
     await item.save();
@@ -153,7 +175,10 @@ class InventoryService {
     const day = today || (await todayFor(hospitalId));
     const shortCutoff = addDays(day, SHORT_DATED_DAYS);
 
-    const match = { hospitalId: toObjectId(hospitalId), quantityOnHand: { $gt: 0 } };
+    const match = {
+      hospitalId: toObjectId(hospitalId),
+      quantityOnHand: { $gt: 0 },
+    };
     if (itemIds) match.itemId = { $in: itemIds.map(toObjectId) };
 
     const rows = await StockBatchModel.aggregate([
@@ -161,18 +186,35 @@ class InventoryService {
       {
         $group: {
           _id: { itemId: "$itemId", location: "$location" },
-          usable: { $sum: { $cond: [{ $gte: ["$expiryDate", day] }, "$quantityOnHand", 0] } },
-          expired: { $sum: { $cond: [{ $lt: ["$expiryDate", day] }, "$quantityOnHand", 0] } },
+          usable: {
+            $sum: {
+              $cond: [{ $gte: ["$expiryDate", day] }, "$quantityOnHand", 0],
+            },
+          },
+          expired: {
+            $sum: {
+              $cond: [{ $lt: ["$expiryDate", day] }, "$quantityOnHand", 0],
+            },
+          },
           shortDated: {
             $sum: {
               $cond: [
-                { $and: [{ $gte: ["$expiryDate", day] }, { $lte: ["$expiryDate", shortCutoff] }] },
+                {
+                  $and: [
+                    { $gte: ["$expiryDate", day] },
+                    { $lte: ["$expiryDate", shortCutoff] },
+                  ],
+                },
                 "$quantityOnHand",
                 0,
               ],
             },
           },
-          nextExpiry: { $min: { $cond: [{ $gte: ["$expiryDate", day] }, "$expiryDate", null] } },
+          nextExpiry: {
+            $min: {
+              $cond: [{ $gte: ["$expiryDate", day] }, "$expiryDate", null],
+            },
+          },
         },
       },
     ]);
@@ -181,7 +223,13 @@ class InventoryService {
     for (const r of rows) {
       const key = String(r._id.itemId);
       if (!summary.has(key)) {
-        summary.set(key, { byLocation: {}, totalUsable: 0, totalExpired: 0, totalShortDated: 0, nextExpiry: null });
+        summary.set(key, {
+          byLocation: {},
+          totalUsable: 0,
+          totalExpired: 0,
+          totalShortDated: 0,
+          nextExpiry: null,
+        });
       }
       const s = summary.get(key);
       s.byLocation[r._id.location] = {
@@ -193,7 +241,8 @@ class InventoryService {
       s.totalUsable += r.usable;
       s.totalExpired += r.expired;
       s.totalShortDated += r.shortDated;
-      if (r.nextExpiry && (!s.nextExpiry || r.nextExpiry < s.nextExpiry)) s.nextExpiry = r.nextExpiry;
+      if (r.nextExpiry && (!s.nextExpiry || r.nextExpiry < s.nextExpiry))
+        s.nextExpiry = r.nextExpiry;
     }
     return { summary, today: day };
   }
@@ -216,9 +265,25 @@ class InventoryService {
     });
 
     const rows = items.map((item) => {
-      const s = summary.get(String(item._id)) || { byLocation: {}, totalUsable: 0, totalExpired: 0, totalShortDated: 0, nextExpiry: null };
-      const usable = location ? s.byLocation[location]?.usable ?? 0 : s.totalUsable;
-      return { item, stock: s, usable, low: isLowStock({ usable: s.totalUsable, reorderLevel: item.reorderLevel }) };
+      const s = summary.get(String(item._id)) || {
+        byLocation: {},
+        totalUsable: 0,
+        totalExpired: 0,
+        totalShortDated: 0,
+        nextExpiry: null,
+      };
+      const usable = location
+        ? (s.byLocation[location]?.usable ?? 0)
+        : s.totalUsable;
+      return {
+        item,
+        stock: s,
+        usable,
+        low: isLowStock({
+          usable: s.totalUsable,
+          reorderLevel: item.reorderLevel,
+        }),
+      };
     });
 
     return { rows: lowOnly ? rows.filter((r) => r.low) : rows, today };
@@ -226,20 +291,25 @@ class InventoryService {
 
   async getItem(hospitalId, id) {
     requireHospital(hospitalId, "inventoryService.getItem");
-    const item = await InventoryItemModel.findOne({ _id: id, hospitalId, isDeleted: false }).populate(
-      "medicineId",
-      "name genericName strength form schedule",
-    );
+    const item = await InventoryItemModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    }).populate("medicineId", "name genericName strength form schedule");
     if (!item) throw new AppError("Item not found", 404);
 
     const today = await todayFor(hospitalId);
     const [batches, movements] = await Promise.all([
-      StockBatchModel.find({ hospitalId, itemId: item._id }).sort({ location: 1, expiryDate: 1 }),
-      StockMovementModel.find({ hospitalId, itemId: item._id }).sort({ at: -1 }).limit(50),
+      StockBatchModel.find({ hospitalId, itemId: item._id }).sort({
+        location: 1,
+        expiryDate: 1,
+      }),
+      StockMovementModel.find({ hospitalId, itemId: item._id })
+        .sort({ at: -1 })
+        .limit(50),
     ]);
     return { item, batches, movements, today };
   }
-
 
   // =========================================================================
   // IN-01: receiving stock
@@ -254,17 +324,29 @@ class InventoryService {
     requireHospital(hospitalId, "inventoryService.receive");
 
     if (!locations.includes(data.location)) {
-      throw new AppError(`You cannot receive stock into the ${LOCATION_LABELS[data.location] ?? data.location}`, 403, {
-        code: "LOCATION_NOT_ALLOWED",
-      });
+      throw new AppError(
+        `You cannot receive stock into the ${LOCATION_LABELS[data.location] ?? data.location}`,
+        403,
+        {
+          code: "LOCATION_NOT_ALLOWED",
+        },
+      );
     }
 
-    const supplier = await SupplierModel.findOne({ _id: data.supplierId, hospitalId, isDeleted: false });
+    const supplier = await SupplierModel.findOne({
+      _id: data.supplierId,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!supplier) throw new AppError("Supplier not found", 404);
 
     const today = await todayFor(hospitalId);
     const itemIds = [...new Set(data.lines.map((l) => String(l.itemId)))];
-    const items = await InventoryItemModel.find({ _id: { $in: itemIds }, hospitalId, isDeleted: false });
+    const items = await InventoryItemModel.find({
+      _id: { $in: itemIds },
+      hospitalId,
+      isDeleted: false,
+    });
     const itemById = new Map(items.map((i) => [String(i._id), i]));
 
     const prepared = [];
@@ -274,24 +356,39 @@ class InventoryService {
       const item = itemById.get(String(line.itemId));
       const row = `Line ${i + 1}`;
       if (!item) return problems.push(`${row}: item not found.`);
-      if (!item.isActive) return problems.push(`${row}: ${item.name} is no longer stocked.`);
+      if (!item.isActive)
+        return problems.push(`${row}: ${item.name} is no longer stocked.`);
 
       const expiryDate = normaliseExpiry(line.expiry);
       if (!expiryDate) {
-        return problems.push(`${row}: "${line.expiry}" is not an expiry date. Use MM/YYYY or YYYY-MM-DD with a four-digit year.`);
+        return problems.push(
+          `${row}: "${line.expiry}" is not an expiry date. Use MM/YYYY or YYYY-MM-DD with a four-digit year.`,
+        );
       }
       if (isExpired(expiryDate, today)) {
-        return problems.push(`${row}: ${item.name} batch ${line.batchNumber} expired on ${expiryDate}. Expired stock cannot be received.`);
+        return problems.push(
+          `${row}: ${item.name} batch ${line.batchNumber} expired on ${expiryDate}. Expired stock cannot be received.`,
+        );
       }
       const status = expiryStatus(expiryDate, today);
       if (status.status === "short_dated") {
-        warnings.push(`${item.name} batch ${line.batchNumber} expires in ${status.days} days.`);
+        warnings.push(
+          `${item.name} batch ${line.batchNumber} expires in ${status.days} days.`,
+        );
       }
-      prepared.push({ ...line, item, expiryDate, batchNumber: String(line.batchNumber).trim().toUpperCase() });
+      prepared.push({
+        ...line,
+        item,
+        expiryDate,
+        batchNumber: String(line.batchNumber).trim().toUpperCase(),
+      });
     });
 
     if (problems.length) {
-      throw new AppError(problems.join(" "), 400, { code: "RECEIPT_REFUSED", details: { problems } });
+      throw new AppError(problems.join(" "), 400, {
+        code: "RECEIPT_REFUSED",
+        details: { problems },
+      });
     }
 
     const reference = await nextFormattedId(hospitalId, "grn", "GRN");
@@ -338,7 +435,10 @@ class InventoryService {
           throw err;
         }
         onRollback(() =>
-          StockBatchModel.updateOne({ _id: batch._id }, { $inc: { quantityOnHand: -line.quantity } }),
+          StockBatchModel.updateOne(
+            { _id: batch._id },
+            { $inc: { quantityOnHand: -line.quantity } },
+          ),
         );
 
         movements.push({
@@ -364,13 +464,15 @@ class InventoryService {
           at: now,
         });
       }
-      const written = await StockMovementModel.insertMany(movements, session ? { session } : {});
+      const written = await StockMovementModel.insertMany(
+        movements,
+        session ? { session } : {},
+      );
       return written;
     });
 
     return { reference, movements: result, warnings };
   }
-
 
   // =========================================================================
   // IN-02: issuing stock
@@ -386,14 +488,22 @@ class InventoryService {
 
     const from = data.fromLocation;
     if (!locations.includes(from)) {
-      throw new AppError(`You cannot issue stock from the ${LOCATION_LABELS[from] ?? from}`, 403, {
-        code: "LOCATION_NOT_ALLOWED",
-      });
+      throw new AppError(
+        `You cannot issue stock from the ${LOCATION_LABELS[from] ?? from}`,
+        403,
+        {
+          code: "LOCATION_NOT_ALLOWED",
+        },
+      );
     }
 
     const toPharmacy = data.destination.type === "pharmacy";
     if (toPharmacy && from !== "main_store") {
-      throw new AppError("Transfers to the pharmacy come from the main store", 400, { code: "INVALID_TRANSFER" });
+      throw new AppError(
+        "Transfers to the pharmacy come from the main store",
+        400,
+        { code: "INVALID_TRANSFER" },
+      );
     }
 
     let department = null;
@@ -403,12 +513,16 @@ class InventoryService {
         hospitalId,
         isDeleted: false,
       });
-      if (!department) throw new AppError("Receiving department not found", 404);
+      if (!department)
+        throw new AppError("Receiving department not found", 404);
     }
 
     const today = await todayFor(hospitalId);
     const batchIds = data.lines.map((l) => l.batchId);
-    const batches = await StockBatchModel.find({ _id: { $in: batchIds }, hospitalId });
+    const batches = await StockBatchModel.find({
+      _id: { $in: batchIds },
+      hospitalId,
+    });
     const items = await InventoryItemModel.find({
       _id: { $in: [...new Set(batches.map((b) => String(b.itemId)))] },
       hospitalId,
@@ -417,7 +531,10 @@ class InventoryService {
 
     const errors = checkAllocations({
       batches,
-      allocations: data.lines.map((l) => ({ batchId: l.batchId, quantity: l.quantity })),
+      allocations: data.lines.map((l) => ({
+        batchId: l.batchId,
+        quantity: l.quantity,
+      })),
       today,
       location: from,
     });
@@ -425,7 +542,11 @@ class InventoryService {
       if (!l.itemId) return;
       const b = batches.find((x) => String(x._id) === String(l.batchId));
       if (b && String(b.itemId) !== String(l.itemId)) {
-        errors.push({ code: "WRONG_ITEM", batchNumber: b.batchNumber, message: `Batch ${b.batchNumber} is a different item.` });
+        errors.push({
+          code: "WRONG_ITEM",
+          batchNumber: b.batchNumber,
+          message: `Batch ${b.batchNumber} is a different item.`,
+        });
       }
     });
     if (errors.length) {
@@ -452,11 +573,24 @@ class InventoryService {
     const movements = await runAtomically(async (session, onRollback) => {
       const out = [];
       for (const line of data.lines) {
-        const source = batches.find((b) => String(b._id) === String(line.batchId));
+        const source = batches.find(
+          (b) => String(b._id) === String(line.batchId),
+        );
         const item = itemById.get(String(source.itemId));
 
-        const updated = await this.deduct({ hospitalId, batchId: source._id, quantity: line.quantity, today, session });
-        onRollback(() => StockBatchModel.updateOne({ _id: source._id }, { $inc: { quantityOnHand: line.quantity } }));
+        const updated = await this.deduct({
+          hospitalId,
+          batchId: source._id,
+          quantity: line.quantity,
+          today,
+          session,
+        });
+        onRollback(() =>
+          StockBatchModel.updateOne(
+            { _id: source._id },
+            { $inc: { quantityOnHand: line.quantity } },
+          ),
+        );
 
         const common = {
           ...base,
@@ -489,11 +623,20 @@ class InventoryService {
             {
               $inc: { quantityOnHand: line.quantity },
               $set: { lastMovementAt: now },
-              $setOnInsert: { unitCost: source.unitCost, supplierId: source.supplierId, firstReceivedAt: now },
+              $setOnInsert: {
+                unitCost: source.unitCost,
+                supplierId: source.supplierId,
+                firstReceivedAt: now,
+              },
             },
             { upsert: true, new: true, ...(session ? { session } : {}) },
           );
-          onRollback(() => StockBatchModel.updateOne({ _id: target._id }, { $inc: { quantityOnHand: -line.quantity } }));
+          onRollback(() =>
+            StockBatchModel.updateOne(
+              { _id: target._id },
+              { $inc: { quantityOnHand: -line.quantity } },
+            ),
+          );
           out.push({
             ...common,
             type: "transfer_in",
@@ -504,7 +647,10 @@ class InventoryService {
           });
         }
       }
-      return await StockMovementModel.insertMany(out, session ? { session } : {});
+      return await StockMovementModel.insertMany(
+        out,
+        session ? { session } : {},
+      );
     });
 
     return { reference, movements };
@@ -515,32 +661,56 @@ class InventoryService {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "inventoryService.dispose");
 
-    const batch = await StockBatchModel.findOne({ _id: data.batchId, hospitalId });
+    const batch = await StockBatchModel.findOne({
+      _id: data.batchId,
+      hospitalId,
+    });
     if (!batch) throw new AppError("Batch not found", 404);
     if (!locations.includes(batch.location)) {
-      throw new AppError(`You cannot remove stock from the ${LOCATION_LABELS[batch.location]}`, 403, {
-        code: "LOCATION_NOT_ALLOWED",
-      });
+      throw new AppError(
+        `You cannot remove stock from the ${LOCATION_LABELS[batch.location]}`,
+        403,
+        {
+          code: "LOCATION_NOT_ALLOWED",
+        },
+      );
     }
     if (data.quantity > batch.quantityOnHand) {
-      throw new AppError(`Batch ${batch.batchNumber} has only ${batch.quantityOnHand} on hand.`, 409, {
-        code: "INSUFFICIENT_STOCK",
-      });
+      throw new AppError(
+        `Batch ${batch.batchNumber} has only ${batch.quantityOnHand} on hand.`,
+        409,
+        {
+          code: "INSUFFICIENT_STOCK",
+        },
+      );
     }
-    const item = await InventoryItemModel.findOne({ _id: batch.itemId, hospitalId });
+    const item = await InventoryItemModel.findOne({
+      _id: batch.itemId,
+      hospitalId,
+    });
     const reference = await nextFormattedId(hospitalId, "disposal", "DSL");
     const now = new Date();
 
     return await runAtomically(async (session, onRollback) => {
       const updated = await StockBatchModel.findOneAndUpdate(
         { _id: batch._id, hospitalId, quantityOnHand: { $gte: data.quantity } },
-        { $inc: { quantityOnHand: -data.quantity }, $set: { lastMovementAt: now } },
+        {
+          $inc: { quantityOnHand: -data.quantity },
+          $set: { lastMovementAt: now },
+        },
         { new: true, ...(session ? { session } : {}) },
       );
       if (!updated) {
-        throw new AppError("That batch changed a moment ago. Reload it.", 409, { code: "INSUFFICIENT_STOCK" });
+        throw new AppError("That batch changed a moment ago. Reload it.", 409, {
+          code: "INSUFFICIENT_STOCK",
+        });
       }
-      onRollback(() => StockBatchModel.updateOne({ _id: batch._id }, { $inc: { quantityOnHand: data.quantity } }));
+      onRollback(() =>
+        StockBatchModel.updateOne(
+          { _id: batch._id },
+          { $inc: { quantityOnHand: data.quantity } },
+        ),
+      );
 
       const [movement] = await StockMovementModel.create(
         [
@@ -572,14 +742,29 @@ class InventoryService {
   /** Shared deduction. The filter requires enough on hand and not expired at write time. */
   async deduct({ hospitalId, batchId, quantity, today, session = null }) {
     const updated = await StockBatchModel.findOneAndUpdate(
-      { _id: batchId, hospitalId, quantityOnHand: { $gte: quantity }, expiryDate: { $gte: today } },
-      { $inc: { quantityOnHand: -quantity }, $set: { lastMovementAt: new Date() } },
+      {
+        _id: batchId,
+        hospitalId,
+        quantityOnHand: { $gte: quantity },
+        expiryDate: { $gte: today },
+      },
+      {
+        $inc: { quantityOnHand: -quantity },
+        $set: { lastMovementAt: new Date() },
+      },
       { new: true, ...(session ? { session } : {}) },
     );
     if (!updated) {
-      const batch = await StockBatchModel.findOne({ _id: batchId, hospitalId }).session(session ?? null);
+      const batch = await StockBatchModel.findOne({
+        _id: batchId,
+        hospitalId,
+      }).session(session ?? null);
       if (batch && isExpired(batch.expiryDate, today)) {
-        throw new AppError(`Batch ${batch.batchNumber} expired on ${batch.expiryDate}.`, 409, { code: "BATCH_EXPIRED" });
+        throw new AppError(
+          `Batch ${batch.batchNumber} expired on ${batch.expiryDate}.`,
+          409,
+          { code: "BATCH_EXPIRED" },
+        );
       }
       throw new AppError(
         batch
@@ -592,7 +777,6 @@ class InventoryService {
     return updated;
   }
 
-
   // =========================================================================
   // IN-03 / IN-04
   // =========================================================================
@@ -604,12 +788,20 @@ class InventoryService {
 
     const shortCutoff = addDays(today, SHORT_DATED_DAYS);
     const [expiring, expired] = await Promise.all([
-      StockBatchModel.find({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $gte: today, $lte: shortCutoff } })
+      StockBatchModel.find({
+        hospitalId,
+        quantityOnHand: { $gt: 0 },
+        expiryDate: { $gte: today, $lte: shortCutoff },
+      })
         .populate("itemId", "code name unit")
         .sort({ expiryDate: 1 })
         .limit(200)
         .lean(),
-      StockBatchModel.find({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $lt: today } })
+      StockBatchModel.find({
+        hospitalId,
+        quantityOnHand: { $gt: 0 },
+        expiryDate: { $lt: today },
+      })
         .populate("itemId", "code name unit")
         .sort({ expiryDate: 1 })
         .limit(200)
@@ -626,7 +818,9 @@ class InventoryService {
   async #lowItems(hospitalId) {
     const [items, { summary, today }, stocked] = await Promise.all([
       InventoryItemModel.find({ hospitalId, isDeleted: false, isActive: true })
-        .select("code name category medicineId unit reorderLevel unitPrice isActive")
+        .select(
+          "code name category medicineId unit reorderLevel unitPrice isActive",
+        )
         .sort({ name: 1 })
         .lean(),
       this.stockSummary(hospitalId),
@@ -648,7 +842,15 @@ class InventoryService {
     return { low, today };
   }
 
-  async movements({ hospitalId, itemId, batchId, type, reference, page, limit }) {
+  async movements({
+    hospitalId,
+    itemId,
+    batchId,
+    type,
+    reference,
+    page,
+    limit,
+  }) {
     requireHospital(hospitalId, "inventoryService.movements");
     const query = { hospitalId };
     if (itemId) query.itemId = itemId;
@@ -656,12 +858,25 @@ class InventoryService {
     if (type) query.type = type;
     if (reference) query.reference = reference;
     // Count capped at 10,000; an exact total over the full ledger is too slow per page.
-    return await runPagedQuery({ model: StockMovementModel, query, page, limit: limit || 50, sortBy: "at", sortDir: "desc", countLimit: 10_000, lean: true });
+    return await runPagedQuery({
+      model: StockMovementModel,
+      query,
+      page,
+      limit: limit || 50,
+      sortBy: "at",
+      sortDir: "desc",
+      countLimit: 10_000,
+      lean: true,
+    });
   }
 
   /** Pharmacy batches for a set of items, for the dispensing screen. */
   async pharmacyBatches(hospitalId, itemIds, session = null) {
-    return await StockBatchModel.find({ hospitalId, location: "pharmacy", itemId: { $in: itemIds } })
+    return await StockBatchModel.find({
+      hospitalId,
+      location: "pharmacy",
+      itemId: { $in: itemIds },
+    })
       .sort({ expiryDate: 1, createdAt: 1 })
       .session(session);
   }
@@ -672,8 +887,16 @@ class InventoryService {
     const { low, today } = await this.#lowItems(hospitalId);
     const shortCutoff = addDays(today, SHORT_DATED_DAYS);
     const [expiringSoon, expiredOnShelf] = await Promise.all([
-      StockBatchModel.countDocuments({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $gte: today, $lte: shortCutoff } }),
-      StockBatchModel.countDocuments({ hospitalId, quantityOnHand: { $gt: 0 }, expiryDate: { $lt: today } }),
+      StockBatchModel.countDocuments({
+        hospitalId,
+        quantityOnHand: { $gt: 0 },
+        expiryDate: { $gte: today, $lte: shortCutoff },
+      }),
+      StockBatchModel.countDocuments({
+        hospitalId,
+        quantityOnHand: { $gt: 0 },
+        expiryDate: { $lt: today },
+      }),
     ]);
     return { lowStock: low.length, expiringSoon, expiredOnShelf };
   }

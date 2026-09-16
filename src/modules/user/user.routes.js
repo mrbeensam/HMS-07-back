@@ -38,11 +38,31 @@ router.get(
 router.get("/permissions", MANAGE, userController.permissionCatalogue);
 
 router.get("/", MANAGE, validateRequest(listUsersSchema), userController.list);
-router.post("/", MANAGE, validateRequest(createUserSchema), userController.create);
+router.post(
+  "/",
+  MANAGE,
+  validateRequest(createUserSchema),
+  userController.create,
+);
 
-router.get("/:id", MANAGE, validateRequest(userIdParamSchema), userController.getById);
-router.patch("/:id", MANAGE, validateRequest(updateUserSchema), userController.update);
-router.delete("/:id", MANAGE, validateRequest(userIdParamSchema), userController.deactivate);
+router.get(
+  "/:id",
+  MANAGE,
+  validateRequest(userIdParamSchema),
+  userController.getById,
+);
+router.patch(
+  "/:id",
+  MANAGE,
+  validateRequest(updateUserSchema),
+  userController.update,
+);
+router.delete(
+  "/:id",
+  MANAGE,
+  validateRequest(userIdParamSchema),
+  userController.deactivate,
+);
 router.post(
   "/:id/activate",
   MANAGE,

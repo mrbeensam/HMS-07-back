@@ -11,13 +11,18 @@ import { BILL_STATUSES, PAYMENT_METHODS } from "./billRules.js";
 const rate = z.number().min(0).max(40);
 const rupees = z.number().min(0).max(100_000_000);
 
-
 // ---- Configuration ----------------------------------------------------------
 export const updateSettingsSchema = z.object({
   body: z
     .object({
       taxRates: z
-        .object({ consultation: rate, room: rate, laboratory: rate, pharmacy: rate, procedure: rate })
+        .object({
+          consultation: rate,
+          room: rate,
+          laboratory: rate,
+          pharmacy: rate,
+          procedure: rate,
+        })
         .partial()
         .optional(),
       receiptFooter: z.string().trim().max(500).optional(),
@@ -29,9 +34,16 @@ export const updateSettingsSchema = z.object({
 
 export const createTariffSchema = z.object({
   body: z.object({
-    code: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9_-]+$/),
+    code: z
+      .string()
+      .trim()
+      .min(2)
+      .max(20)
+      .regex(/^[A-Za-z0-9_-]+$/),
     name: z.string().trim().min(2).max(120),
-    category: z.enum(["procedure", "service", "registration", "other"]).default("procedure"),
+    category: z
+      .enum(["procedure", "service", "registration", "other"])
+      .default("procedure"),
     price: rupees,
     taxRate: rate.optional(),
   }),
@@ -42,12 +54,16 @@ export const createTariffSchema = z.object({
 export const updateTariffSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z
-    .object({ name: z.string().trim().min(2).max(120), price: rupees, taxRate: rate, isActive: z.boolean() })
+    .object({
+      name: z.string().trim().min(2).max(120),
+      price: rupees,
+      taxRate: rate,
+      isActive: z.boolean(),
+    })
     .partial()
     .strict(),
   query: empty,
 });
-
 
 // ---- Bills ------------------------------------------------------------------
 export const patientParamSchema = z.object({
@@ -109,7 +125,13 @@ export const addServiceSchema = z.object({
 
 export const removeLineSchema = z.object({
   params: z.object({ id: objectIdSchema, lineId: objectIdSchema }),
-  body: z.object({ reason: z.string().trim().min(5, "Say why this charge is coming off the bill").max(300) }),
+  body: z.object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Say why this charge is coming off the bill")
+      .max(300),
+  }),
   query: empty,
 });
 
@@ -124,16 +146,24 @@ export const discountRequestSchema = z.object({
 
 export const discountDecisionSchema = z.object({
   params: z.object({ id: objectIdSchema }),
-  body: z.object({ approve: z.boolean(), note: z.string().trim().max(300).optional() }),
+  body: z.object({
+    approve: z.boolean(),
+    note: z.string().trim().max(300).optional(),
+  }),
   query: empty,
 });
 
 export const cancelDraftSchema = z.object({
   params: z.object({ id: objectIdSchema }),
-  body: z.object({ reason: z.string().trim().min(5, "Say why the draft is being cancelled").max(300) }),
+  body: z.object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Say why the draft is being cancelled")
+      .max(300),
+  }),
   query: empty,
 });
-
 
 // ---- Payments ---------------------------------------------------------------
 export const paymentSchema = z.object({
@@ -157,6 +187,12 @@ export const paymentIdParamSchema = z.object({
 
 export const voidPaymentSchema = z.object({
   params: z.object({ paymentId: objectIdSchema }),
-  body: z.object({ reason: z.string().trim().min(5, "Say why — a bounced cheque, a mistaken entry").max(300) }),
+  body: z.object({
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Say why — a bounced cheque, a mistaken entry")
+      .max(300),
+  }),
   query: empty,
 });

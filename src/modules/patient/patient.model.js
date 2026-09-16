@@ -18,7 +18,11 @@ const AllergySchema = new mongoose.Schema(
       default: "drug",
     },
     notedAt: { type: Date, default: Date.now },
-    notedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    notedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     notedByName: { type: String, default: "" },
   },
   { _id: true },
@@ -75,12 +79,19 @@ const PatientSchema = new mongoose.Schema(
     abhaNumber: { type: String, default: "", index: true },
     governmentIdType: {
       type: String,
-      enum: ["aadhaar", "pan", "voter", "passport", "driving_licence", "other", ""],
+      enum: [
+        "aadhaar",
+        "pan",
+        "voter",
+        "passport",
+        "driving_licence",
+        "other",
+        "",
+      ],
       default: "",
     },
     /** Last four digits only; never store a full government ID. */
     governmentIdLast4: { type: String, default: "" },
-
 
     // ---- Clinical summary carried on the identity banner -------------------
     allergies: { type: [AllergySchema], default: [] },
@@ -119,7 +130,11 @@ const PatientSchema = new mongoose.Schema(
       index: true,
     },
 
-    registeredBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    registeredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     registeredByName: { type: String, default: "" },
     lastVisitAt: { type: Date, default: null },
     visitCount: { type: Number, default: 0 },
@@ -184,7 +199,10 @@ export function describeAge(patient, asOf = new Date()) {
     return `${years} yr`;
   }
 
-  if (patient.approximateAgeYears !== null && patient.approximateAgeYears !== undefined) {
+  if (
+    patient.approximateAgeYears !== null &&
+    patient.approximateAgeYears !== undefined
+  ) {
     const y = patient.approximateAgeYears;
     const m = patient.approximateAgeMonths || 0;
     if (y < 2 && m) return `~${y * 12 + m} months`;
@@ -203,7 +221,10 @@ export function ageInYears(patient, asOf = new Date()) {
     if (m < 0 || (m === 0 && asOf.getDate() < dob.getDate())) years -= 1;
     return years;
   }
-  if (patient.approximateAgeYears !== null && patient.approximateAgeYears !== undefined) {
+  if (
+    patient.approximateAgeYears !== null &&
+    patient.approximateAgeYears !== undefined
+  ) {
     return patient.approximateAgeYears;
   }
   return null;

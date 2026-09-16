@@ -12,8 +12,14 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 
 const consultationController = {
   open: asyncHandler(async (req, res) => {
-    const consultation = await consultationService.open(req.user, req.validated.body);
-    const full = await consultationService.getById(consultation._id, req.user.hospitalId);
+    const consultation = await consultationService.open(
+      req.user,
+      req.validated.body,
+    );
+    const full = await consultationService.getById(
+      consultation._id,
+      req.user.hospitalId,
+    );
 
     auditService.record(req, {
       action: "consultation.open",
@@ -52,7 +58,10 @@ const consultationController = {
 
   /** OP-06: the record locks here. */
   sign: asyncHandler(async (req, res) => {
-    const consultation = await consultationService.sign(req.user, req.validated.params.id);
+    const consultation = await consultationService.sign(
+      req.user,
+      req.validated.params.id,
+    );
 
     auditService.record(req, {
       action: "consultation.sign",
@@ -66,7 +75,10 @@ const consultationController = {
       },
     });
 
-    const full = await consultationService.getById(consultation._id, req.user.hospitalId);
+    const full = await consultationService.getById(
+      consultation._id,
+      req.user.hospitalId,
+    );
     sendSuccess(res, { data: toConsultationDto(full) });
   }),
 
@@ -86,7 +98,10 @@ const consultationController = {
       description: `Added a ${req.validated.body.reason || "clarification"} to ${consultation.consultationNumber}`,
     });
 
-    const full = await consultationService.getById(consultation._id, req.user.hospitalId);
+    const full = await consultationService.getById(
+      consultation._id,
+      req.user.hospitalId,
+    );
     sendSuccess(res, { data: toConsultationDto(full) });
   }),
 
@@ -97,7 +112,11 @@ const consultationController = {
     });
     sendSuccess(res, {
       data: toConsultationListDto(result.items),
-      meta: { total: result.total, pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 

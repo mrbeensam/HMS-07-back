@@ -33,7 +33,11 @@ export const dispenseSchema = z.object({
             .array(
               z.object({
                 batchId: objectIdSchema,
-                quantity: z.number().int("Quantities are whole units").min(1).max(100_000),
+                quantity: z
+                  .number()
+                  .int("Quantities are whole units")
+                  .min(1)
+                  .max(100_000),
               }),
             )
             .min(1, "Choose a batch"),

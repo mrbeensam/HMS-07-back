@@ -12,7 +12,11 @@ const departmentController = {
     });
     sendSuccess(res, {
       data: toDepartmentListDto(result.items),
-      meta: { total: result.total, pages: result.totalPages, page: result.page },
+      meta: {
+        total: result.total,
+        pages: result.totalPages,
+        page: result.page,
+      },
     });
   }),
 
@@ -25,7 +29,10 @@ const departmentController = {
   }),
 
   create: asyncHandler(async (req, res) => {
-    const dept = await departmentService.create(req.user.hospitalId, req.validated.body);
+    const dept = await departmentService.create(
+      req.user.hospitalId,
+      req.validated.body,
+    );
     auditService.record(req, {
       action: AUDIT.DEPARTMENT_CREATE,
       entityType: "Department",

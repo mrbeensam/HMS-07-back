@@ -42,10 +42,24 @@ class ConsultationService {
     if (!patient) throw new AppError("Patient not found", 404);
 
     // Tenant-check linked ids stored on the note.
-    if (appointmentId && !(await AppointmentModel.exists({ _id: appointmentId, hospitalId, isDeleted: false }))) {
+    if (
+      appointmentId &&
+      !(await AppointmentModel.exists({
+        _id: appointmentId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Appointment not found", 404);
     }
-    if (admissionId && !(await AdmissionModel.exists({ _id: admissionId, hospitalId, isDeleted: false }))) {
+    if (
+      admissionId &&
+      !(await AdmissionModel.exists({
+        _id: admissionId,
+        hospitalId,
+        isDeleted: false,
+      }))
+    ) {
       throw new AppError("Admission not found", 404);
     }
 
@@ -93,7 +107,10 @@ class ConsultationService {
       isDeleted: false,
     })
       .populate("patientId")
-      .populate("doctorId", "firstName lastName designation specialization registrationNumber")
+      .populate(
+        "doctorId",
+        "firstName lastName designation specialization registrationNumber",
+      )
       .populate("departmentId", "name code");
     if (!consultation) throw new AppError("Consultation not found", 404);
     return consultation;
@@ -115,7 +132,10 @@ class ConsultationService {
       throw new AppError(
         "This consultation is signed. Add an addendum to record a correction.",
         409,
-        { code: "CONSULTATION_SIGNED", details: { signedAt: consultation.signedAt } },
+        {
+          code: "CONSULTATION_SIGNED",
+          details: { signedAt: consultation.signedAt },
+        },
       );
     }
 
@@ -182,7 +202,11 @@ class ConsultationService {
         isDeleted: false,
       });
       if (appointment && appointment.status === "in_consultation") {
-        await appointmentService.complete(actor, consultation.appointmentId, consultation._id);
+        await appointmentService.complete(
+          actor,
+          consultation.appointmentId,
+          consultation._id,
+        );
       }
     }
 
@@ -221,7 +245,16 @@ class ConsultationService {
     return consultation;
   }
 
-  async list({ hospitalId, page, limit, patientId, doctorId, from, to, signed }) {
+  async list({
+    hospitalId,
+    page,
+    limit,
+    patientId,
+    doctorId,
+    from,
+    to,
+    signed,
+  }) {
     requireHospital(hospitalId, "consultationService.list");
     const query = { hospitalId, isDeleted: false };
     if (patientId) query.patientId = patientId;
@@ -242,7 +275,10 @@ class ConsultationService {
       sortBy: "createdAt",
       sortDir: "desc",
       populate: [
-        { path: "doctorId", select: "firstName lastName designation specialization" },
+        {
+          path: "doctorId",
+          select: "firstName lastName designation specialization",
+        },
         { path: "departmentId", select: "name code" },
       ],
     });

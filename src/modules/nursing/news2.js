@@ -110,7 +110,8 @@ export const RISK_BANDS = Object.freeze({
     label: "Low",
     tier: "caution",
     monitoringFrequency: "Minimum 4–6 hourly",
-    response: "A registered nurse should assess the patient and decide whether to increase monitoring.",
+    response:
+      "A registered nurse should assess the patient and decide whether to increase monitoring.",
   },
   // A single parameter scoring 3 lands here even when the total is low.
   lowMedium: {
@@ -183,7 +184,13 @@ export function calculateNews2(input) {
 
   const spo2 = numeric(observations.spo2);
   if (spo2 !== null) {
-    add("spo2", spo2, observations.useScale2 ? scoreSpo2Scale2(spo2, onOxygen) : scoreSpo2Scale1(spo2));
+    add(
+      "spo2",
+      spo2,
+      observations.useScale2
+        ? scoreSpo2Scale2(spo2, onOxygen)
+        : scoreSpo2Scale1(spo2),
+    );
   }
   if (observations.onOxygen !== undefined && observations.onOxygen !== null) {
     add("onOxygen", onOxygen, onOxygen ? 2 : 0);
@@ -194,13 +201,20 @@ export function calculateNews2(input) {
   const pulse = numeric(observations.pulse);
   if (pulse !== null) add("pulse", pulse, scorePulse(pulse));
   if (observations.consciousness) {
-    add("consciousness", observations.consciousness, scoreConsciousness(observations.consciousness));
+    add(
+      "consciousness",
+      observations.consciousness,
+      scoreConsciousness(observations.consciousness),
+    );
   }
   const temp = numeric(observations.temperatureC);
   if (temp !== null) add("temperatureC", temp, scoreTemperature(temp));
 
   const total = Object.values(parameters).reduce((sum, p) => sum + p.score, 0);
-  const highestSingle = Object.values(parameters).reduce((m, p) => Math.max(m, p.score), 0);
+  const highestSingle = Object.values(parameters).reduce(
+    (m, p) => Math.max(m, p.score),
+    0,
+  );
   const redFlagParameters = Object.entries(parameters)
     .filter(([, p]) => p.score === 3)
     .map(([key]) => PARAMETER_LABELS[key] || key);

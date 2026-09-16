@@ -41,7 +41,11 @@ const ROSTER_WRITE = requirePermission(PERMISSIONS.HOSPITAL_CONFIG);
 // (spec 6.8, section 5.2 "Appointment List: REC").
 router.get(
   "/roster",
-  requirePermission(PERMISSIONS.APPOINTMENTS_VIEW, PERMISSIONS.APPOINTMENTS_MANAGE, PERMISSIONS.HOSPITAL_CONFIG),
+  requirePermission(
+    PERMISSIONS.APPOINTMENTS_VIEW,
+    PERMISSIONS.APPOINTMENTS_MANAGE,
+    PERMISSIONS.HOSPITAL_CONFIG,
+  ),
   validateRequest(listRosterSchema),
   appointmentController.listRoster,
 );
@@ -81,13 +85,19 @@ router.get(
 );
 router.post(
   "/exceptions",
-  requirePermission(PERMISSIONS.HOSPITAL_CONFIG, PERMISSIONS.CONSULTATION_MANAGE),
+  requirePermission(
+    PERMISSIONS.HOSPITAL_CONFIG,
+    PERMISSIONS.CONSULTATION_MANAGE,
+  ),
   validateRequest(createExceptionSchema),
   appointmentController.createException,
 );
 router.delete(
   "/exceptions/:id",
-  requirePermission(PERMISSIONS.HOSPITAL_CONFIG, PERMISSIONS.CONSULTATION_MANAGE),
+  requirePermission(
+    PERMISSIONS.HOSPITAL_CONFIG,
+    PERMISSIONS.CONSULTATION_MANAGE,
+  ),
   validateRequest(idParamSchema),
   appointmentController.removeException,
 );
@@ -109,7 +119,10 @@ router.get(
 // ---- Queue ------------------------------------------------------------------
 router.get(
   "/queue",
-  requirePermission(PERMISSIONS.OPD_QUEUE_MANAGE, PERMISSIONS.APPOINTMENTS_VIEW),
+  requirePermission(
+    PERMISSIONS.OPD_QUEUE_MANAGE,
+    PERMISSIONS.APPOINTMENTS_VIEW,
+  ),
   validateRequest(queueSchema),
   appointmentController.queue,
 );
@@ -122,9 +135,24 @@ router.get(
 router.get("/stale", VIEW, appointmentController.stale);
 
 // ---- Appointments -----------------------------------------------------------
-router.get("/", VIEW, validateRequest(listAppointmentsSchema), appointmentController.list);
-router.post("/", MANAGE, validateRequest(bookAppointmentSchema), appointmentController.book);
-router.post("/walk-in", MANAGE, validateRequest(walkInSchema), appointmentController.walkIn);
+router.get(
+  "/",
+  VIEW,
+  validateRequest(listAppointmentsSchema),
+  appointmentController.list,
+);
+router.post(
+  "/",
+  MANAGE,
+  validateRequest(bookAppointmentSchema),
+  appointmentController.book,
+);
+router.post(
+  "/walk-in",
+  MANAGE,
+  validateRequest(walkInSchema),
+  appointmentController.walkIn,
+);
 
 router.get(
   "/:id",
@@ -138,7 +166,12 @@ router.post(
   validateRequest(rescheduleSchema),
   appointmentController.reschedule,
 );
-router.post("/:id/cancel", MANAGE, validateRequest(cancelSchema), appointmentController.cancel);
+router.post(
+  "/:id/cancel",
+  MANAGE,
+  validateRequest(cancelSchema),
+  appointmentController.cancel,
+);
 router.post(
   "/:id/arrived",
   QUEUE,

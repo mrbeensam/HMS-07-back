@@ -85,15 +85,27 @@ const RosterExceptionSchema = new mongoose.Schema(
     /** Shown to reception when a slot is unavailable. */
     reason: { type: String, default: "" },
 
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     ...softDeleteFields,
   },
   { timestamps: true },
 );
 
-RosterExceptionSchema.index({ hospitalId: 1, doctorId: 1, date: 1, isDeleted: 1 });
+RosterExceptionSchema.index({
+  hospitalId: 1,
+  doctorId: 1,
+  date: 1,
+  isDeleted: 1,
+});
 
 const RosterModel = mongoose.model("Roster", RosterSchema);
-const RosterExceptionModel = mongoose.model("RosterException", RosterExceptionSchema);
+const RosterExceptionModel = mongoose.model(
+  "RosterException",
+  RosterExceptionSchema,
+);
 
 export { RosterModel, RosterExceptionModel };

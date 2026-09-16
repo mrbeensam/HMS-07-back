@@ -1,9 +1,5 @@
 import { authService } from "./auth.service.js";
-import {
-  toAuthUserDto,
-  toHospitalDto,
-  toSessionListDto,
-} from "./auth.dto.js";
+import { toAuthUserDto, toHospitalDto, toSessionListDto } from "./auth.dto.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
@@ -12,12 +8,15 @@ import { DepartmentModel } from "../department/department.model.js";
 const authController = {
   /** Which hospitals this email and password open, for the login picker. */
   hospitalsForEmail: asyncHandler(async (req, res) => {
-    const hospitals = await authService.hospitalsForCredentials(req.validated.body);
+    const hospitals = await authService.hospitalsForCredentials(
+      req.validated.body,
+    );
     sendSuccess(res, { data: { hospitals } });
   }),
 
   login: asyncHandler(async (req, res) => {
-    const { identifier, password, hospitalId, deviceId, deviceName } = req.validated.body;
+    const { identifier, password, hospitalId, deviceId, deviceName } =
+      req.validated.body;
 
     try {
       const result = await authService.login({
@@ -31,11 +30,19 @@ const authController = {
       });
 
       const department = result.user.departmentId
-        ? await DepartmentModel.findById(result.user.departmentId).select("name")
+        ? await DepartmentModel.findById(result.user.departmentId).select(
+            "name",
+          )
         : null;
 
       auditService.record(
-        { ...req, user: { ...toAuthUserDto(result.user, department), name: `${result.user.firstName} ${result.user.lastName || ""}`.trim() } },
+        {
+          ...req,
+          user: {
+            ...toAuthUserDto(result.user, department),
+            name: `${result.user.firstName} ${result.user.lastName || ""}`.trim(),
+          },
+        },
         {
           hospitalId: String(result.user.hospitalId),
           action: AUDIT.LOGIN,
@@ -58,7 +65,9 @@ const authController = {
       // the identifier when none was sent; unknown identifiers are left to the rate limiter.
       let auditHospitalId = hospitalId;
       if (!auditHospitalId) {
-        const accounts = await authService.resolveAccounts(identifier).catch(() => []);
+        const accounts = await authService
+          .resolveAccounts(identifier)
+          .catch(() => []);
         if (accounts.length === 1) auditHospitalId = accounts[0].hospitalId;
       }
 
@@ -68,7 +77,10 @@ const authController = {
           action: AUDIT.LOGIN_FAILED,
           outcome: err?.code === "ACCOUNT_LOCKED" ? "denied" : "failure",
           description: `Failed sign-in for ${identifier}`,
-          metadata: { code: err?.code || "UNKNOWN", deviceName: deviceName || "" },
+          metadata: {
+            code: err?.code || "UNKNOWN",
+            deviceName: deviceName || "",
+          },
         });
       }
       throw err;
@@ -98,7 +110,10 @@ const authController = {
       throw err;
     }
     sendSuccess(res, {
-      data: { accessToken: result.accessToken, refreshToken: result.refreshToken },
+      data: {
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+      },
     });
   }),
 

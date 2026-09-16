@@ -52,7 +52,11 @@ const UserSchema = new mongoose.Schema(
     icuAuthorized: { type: Boolean, default: false },
 
     /** Nurses only (US-23): adds every patient admitted to these wards to the nurse's care. */
-    wardIds: { type: [mongoose.Schema.Types.ObjectId], ref: "Ward", default: [] },
+    wardIds: {
+      type: [mongoose.Schema.Types.ObjectId],
+      ref: "Ward",
+      default: [],
+    },
 
     // ---- Account state ----
     isActive: { type: Boolean, default: true, index: true },
@@ -88,7 +92,10 @@ UserSchema.index({ hospitalId: 1, role: 1, isActive: 1 });
 // Sign-in looks up email across hospitals, which the per-hospital index cannot serve.
 UserSchema.index({ email: 1 });
 // Sign-in by employee ID (US-01) across hospitals; case-insensitive, like the clash check.
-export const EMPLOYEE_ID_COLLATION = Object.freeze({ locale: "en", strength: 2 });
+export const EMPLOYEE_ID_COLLATION = Object.freeze({
+  locale: "en",
+  strength: 2,
+});
 UserSchema.index({ employeeId: 1 }, { collation: EMPLOYEE_ID_COLLATION });
 
 UserSchema.virtual("fullName").get(function fullName() {

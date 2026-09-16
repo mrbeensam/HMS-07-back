@@ -43,7 +43,12 @@ router.post(
   validateRequest(loginSchema),
   authController.login,
 );
-router.post("/refresh", refreshLimiter, validateRequest(refreshSchema), authController.refresh);
+router.post(
+  "/refresh",
+  refreshLimiter,
+  validateRequest(refreshSchema),
+  authController.refresh,
+);
 router.post("/logout", validateRequest(logoutSchema), authController.logout);
 router.post(
   "/forgot-password",

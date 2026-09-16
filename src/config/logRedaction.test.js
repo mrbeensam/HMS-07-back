@@ -13,13 +13,24 @@ function capture() {
       cb();
     },
   });
-  const log = pino({ redact: { paths: [...REDACT_PATHS], censor: REDACT_CENSOR } }, stream);
+  const log = pino(
+    { redact: { paths: [...REDACT_PATHS], censor: REDACT_CENSOR } },
+    stream,
+  );
   return { log, lines };
 }
 
 test("bearer tokens and cookies in a request log line are redacted", () => {
   const { log, lines } = capture();
-  log.info({ req: { headers: { authorization: "Bearer eyJ.secret", cookie: "sid=1", host: "api" } } });
+  log.info({
+    req: {
+      headers: {
+        authorization: "Bearer eyJ.secret",
+        cookie: "sid=1",
+        host: "api",
+      },
+    },
+  });
   assert.equal(lines[0].req.headers.authorization, REDACT_CENSOR);
   assert.equal(lines[0].req.headers.cookie, REDACT_CENSOR);
   assert.equal(lines[0].req.headers.host, "api");

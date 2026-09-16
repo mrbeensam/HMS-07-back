@@ -1,6 +1,10 @@
 import { LabTestModel, LabOrderModel } from "./laboratory.model.js";
 import { STANDARD_LAB_TESTS } from "./labCatalog.js";
-import { interpretResults, exactAgeYears, checkTestDefinition } from "./labRanges.js";
+import {
+  interpretResults,
+  exactAgeYears,
+  checkTestDefinition,
+} from "./labRanges.js";
 import {
   STAGE_LABELS,
   STAGE_TIMESTAMP,
@@ -41,13 +45,13 @@ const QUEUE_FIELDS =
 
 function agoText(date, now = Date.now()) {
   const minutes = Math.round((now - new Date(date).getTime()) / 60000);
-  if (minutes < 60) return `${Math.max(1, minutes)} minute${minutes === 1 ? "" : "s"} ago`;
+  if (minutes < 60)
+    return `${Math.max(1, minutes)} minute${minutes === 1 ? "" : "s"} ago`;
   const hours = Math.round(minutes / 60);
   return `${hours} hour${hours === 1 ? "" : "s"} ago`;
 }
 
 class LaboratoryService {
-
   // ---- Catalogue ----
   async listTests({ hospitalId, search, category, includeInactive = false }) {
     requireHospital(hospitalId, "laboratoryService.listTests");
@@ -58,7 +62,9 @@ class LaboratoryService {
       const rx = new RegExp(escapeRegex(search), "i");
       query.$or = [{ name: rx }, { code: rx }, { category: rx }];
     }
-    return await LabTestModel.find(query).sort({ category: 1, name: 1 }).limit(300);
+    return await LabTestModel.find(query)
+      .sort({ category: 1, name: 1 })
+      .limit(300);
   }
 
   async createTest(hospitalId, data) {
@@ -74,9 +80,13 @@ class LaboratoryService {
       return await LabTestModel.create({ ...data, hospitalId });
     } catch (err) {
       if (err?.code === 11000) {
-        throw new AppError(`A test with code ${data.code} already exists`, 409, {
-          code: "TEST_CODE_TAKEN",
-        });
+        throw new AppError(
+          `A test with code ${data.code} already exists`,
+          409,
+          {
+            code: "TEST_CODE_TAKEN",
+          },
+        );
       }
       throw err;
     }
@@ -84,7 +94,11 @@ class LaboratoryService {
 
   async updateTest(hospitalId, id, patch) {
     requireHospital(hospitalId, "laboratoryService.updateTest");
-    const test = await LabTestModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const test = await LabTestModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!test) throw new AppError("Test not found", 404);
 
     const merged = { ...test.toObject(), ...patch };
@@ -104,15 +118,20 @@ class LaboratoryService {
   /** Idempotent: adds the standard tests this hospital does not have yet. */
   async loadStandardCatalogue(hospitalId) {
     requireHospital(hospitalId, "laboratoryService.loadStandardCatalogue");
-    const existing = await LabTestModel.find({ hospitalId, isDeleted: false }).select("code");
+    const existing = await LabTestModel.find({
+      hospitalId,
+      isDeleted: false,
+    }).select("code");
     const have = new Set(existing.map((t) => t.code));
     const missing = STANDARD_LAB_TESTS.filter((t) => !have.has(t.code));
     if (missing.length) {
-      await LabTestModel.insertMany(missing.map((t) => ({ ...t, hospitalId })), { ordered: false });
+      await LabTestModel.insertMany(
+        missing.map((t) => ({ ...t, hospitalId })),
+        { ordered: false },
+      );
     }
     return { added: missing.map((t) => t.code), skipped: [...have] };
   }
-
 
   // ---- LB-01: ordering ----
 
@@ -140,9 +159,13 @@ class LaboratoryService {
       });
       if (!consultation) throw new AppError("Consultation not found", 404);
       if (String(consultation.patientId) !== String(data.patientId)) {
-        throw new AppError("That consultation belongs to a different patient", 409, {
-          code: "PATIENT_MISMATCH",
-        });
+        throw new AppError(
+          "That consultation belongs to a different patient",
+          409,
+          {
+            code: "PATIENT_MISMATCH",
+          },
+        );
       }
       departmentId = consultation.departmentId || null;
     }
@@ -155,9 +178,13 @@ class LaboratoryService {
       });
       if (!admission) throw new AppError("Admission not found", 404);
       if (String(admission.patientId) !== String(data.patientId)) {
-        throw new AppError("That admission belongs to a different patient", 409, {
-          code: "PATIENT_MISMATCH",
-        });
+        throw new AppError(
+          "That admission belongs to a different patient",
+          409,
+          {
+            code: "PATIENT_MISMATCH",
+          },
+        );
       }
       departmentId = departmentId || admission.departmentId || null;
     }
@@ -166,9 +193,15 @@ class LaboratoryService {
     departmentId = departmentId || actor.departmentId || null;
 
     const testIds = [...new Set(data.testIds.map(String))];
-    const tests = await LabTestModel.find({ _id: { $in: testIds }, hospitalId, isDeleted: false });
+    const tests = await LabTestModel.find({
+      _id: { $in: testIds },
+      hospitalId,
+      isDeleted: false,
+    });
     if (tests.length !== testIds.length) {
-      throw new AppError("One of those tests is not in the catalogue", 404, { code: "TEST_NOT_FOUND" });
+      throw new AppError("One of those tests is not in the catalogue", 404, {
+        code: "TEST_NOT_FOUND",
+      });
     }
     const inactive = tests.filter((t) => !t.isActive);
     if (inactive.length) {
@@ -181,7 +214,10 @@ class LaboratoryService {
 
     const now = Date.now();
     if (!data.acknowledgeDuplicates) {
-      const widest = Math.max(0, ...tests.map((t) => t.duplicateWindowHours ?? 24));
+      const widest = Math.max(
+        0,
+        ...tests.map((t) => t.duplicateWindowHours ?? 24),
+      );
       const recent = widest
         ? await LabOrderModel.find({
             hospitalId,
@@ -257,13 +293,20 @@ class LaboratoryService {
         parameters: test.toObject().parameters,
         clinicalIndication: data.clinicalIndication.trim(),
         urgency,
-        targetMinutes: test.targetMinutes?.[urgency] ?? DEFAULT_TARGET_MINUTES[urgency],
+        targetMinutes:
+          test.targetMinutes?.[urgency] ?? DEFAULT_TARGET_MINUTES[urgency],
         duplicateAcknowledged: Boolean(data.acknowledgeDuplicates),
         price: test.price || 0,
         status: "requested",
         requestedAt,
         stageHistory: [
-          { from: "", to: "requested", at: requestedAt, by: actor.id, byName: actor.name },
+          {
+            from: "",
+            to: "requested",
+            at: requestedAt,
+            by: actor.id,
+            byName: actor.name,
+          },
         ],
       });
     }
@@ -312,7 +355,6 @@ class LaboratoryService {
     return updated;
   }
 
-
   // ---- LB-02: queue ----
   async queue({ hospitalId, status, urgency, search, now = new Date() }) {
     requireHospital(hospitalId, "laboratoryService.queue");
@@ -346,9 +388,15 @@ class LaboratoryService {
     // Completed-but-unreported critical results go first: only the lab knows about them yet.
     const criticalFirst = !status || status === "completed";
     if (criticalFirst) {
-      rows.push(...(await read({ ...query, status: "completed", hasCritical: true })).sort(compareQueue));
+      rows.push(
+        ...(
+          await read({ ...query, status: "completed", hasCritical: true })
+        ).sort(compareQueue),
+      );
     }
-    const notCritical = criticalFirst ? { $nor: [{ status: "completed", hasCritical: true }] } : {};
+    const notCritical = criticalFirst
+      ? { $nor: [{ status: "completed", hasCritical: true }] }
+      : {};
     for (const level of urgency ? [urgency] : ["stat", "urgent", "routine"]) {
       rows.push(...(await read({ ...query, ...notCritical, urgency: level })));
     }
@@ -358,7 +406,11 @@ class LaboratoryService {
 
   async getById(hospitalId, id) {
     requireHospital(hospitalId, "laboratoryService.getById");
-    const order = await LabOrderModel.findOne({ _id: id, hospitalId, isDeleted: false })
+    const order = await LabOrderModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    })
       .populate("patientId", PATIENT_BANNER_FIELDS)
       .populate("consultationId", "consultationNumber");
     if (!order) throw new AppError("Laboratory order not found", 404);
@@ -377,7 +429,6 @@ class LaboratoryService {
 
     return { order, prior };
   }
-
 
   // ---- LB-03: stages ----
   async advance(actor, id, to, note = "") {
@@ -398,9 +449,13 @@ class LaboratoryService {
 
     if (to === "completed") {
       if (order.results.length === 0) {
-        throw new AppError("Enter the results before completing the test", 409, {
-          code: "NO_RESULTS",
-        });
+        throw new AppError(
+          "Enter the results before completing the test",
+          409,
+          {
+            code: "NO_RESULTS",
+          },
+        );
       }
       const entered = new Set(order.results.map((r) => r.code));
       const missing = order.parameters
@@ -426,7 +481,11 @@ class LaboratoryService {
         set["critical.escalationLevel"] = 1;
         set["critical.lastEscalatedAt"] = now;
         set["critical.escalations"] = [
-          { level: 1, at: now, notified: [`${order.doctorName} (ordering doctor)`] },
+          {
+            level: 1,
+            at: now,
+            notified: [`${order.doctorName} (ordering doctor)`],
+          },
         ];
       }
     }
@@ -516,7 +575,6 @@ class LaboratoryService {
     return updated;
   }
 
-
   // ---- LB-04: results ----
 
   /**
@@ -536,14 +594,23 @@ class LaboratoryService {
             : order.status === "cancelled"
               ? "This test was cancelled."
               : "Mark the test in progress before entering results.";
-      throw new AppError(message, 409, { code: "RESULTS_LOCKED", details: { status: order.status } });
+      throw new AppError(message, 409, {
+        code: "RESULTS_LOCKED",
+        details: { status: order.status },
+      });
     }
 
-    const patient = await PatientModel.findOne({ _id: order.patientId, hospitalId });
+    const patient = await PatientModel.findOne({
+      _id: order.patientId,
+      hospitalId,
+    });
     if (!patient) throw new AppError("Patient not found", 404);
 
     const plain = order.toObject();
-    const ageYears = exactAgeYears(patient, order.sampleCollectedAt || order.requestedAt);
+    const ageYears = exactAgeYears(
+      patient,
+      order.sampleCollectedAt || order.requestedAt,
+    );
     const previous = await this.#previousValues(order);
 
     const interpretation = interpretResults({
@@ -557,7 +624,10 @@ class LaboratoryService {
       throw new AppError(
         `Not saved. ${interpretation.invalid.map((i) => `${i.name}: ${i.reason}`).join(" ")}`,
         400,
-        { code: "INVALID_RESULTS", details: { invalid: interpretation.invalid } },
+        {
+          code: "INVALID_RESULTS",
+          details: { invalid: interpretation.invalid },
+        },
       );
     }
 
@@ -570,7 +640,9 @@ class LaboratoryService {
             code: r.code,
             name: r.name,
             unit: r.unit,
-            type: plain.parameters.find((p) => p.code === r.code)?.type || "numeric",
+            type:
+              plain.parameters.find((p) => p.code === r.code)?.type ||
+              "numeric",
             value: r.value,
             valueText: r.valueText,
             qualifier: r.qualifier,
@@ -586,10 +658,18 @@ class LaboratoryService {
             criticalHigh: r.criticalHigh,
             delta: r.delta
               ? { ...r.delta, previousAt: r.delta.previousAt || null }
-              : { previousValue: null, previousAt: null, change: null, percent: null, direction: "", significant: false },
+              : {
+                  previousValue: null,
+                  previousAt: null,
+                  change: null,
+                  percent: null,
+                  direction: "",
+                  significant: false,
+                },
           })),
           patientSex: patient.gender,
-          patientAgeYears: ageYears === null ? null : Math.round(ageYears * 100) / 100,
+          patientAgeYears:
+            ageYears === null ? null : Math.round(ageYears * 100) / 100,
           labComment: (labComment ?? order.labComment ?? "").trim(),
           hasCritical: interpretation.hasCritical,
           abnormalCount: interpretation.abnormalCount,
@@ -604,7 +684,6 @@ class LaboratoryService {
     return { order: updated, interpretation };
   }
 
-
   // ---- LB-05: critical results and review ----
 
   /** A clinician acknowledges a critical result; a note is required. */
@@ -613,9 +692,13 @@ class LaboratoryService {
     const order = await this.#load(hospitalId, id);
 
     if (order.critical.status === "none") {
-      throw new AppError("This result has no critical value to acknowledge", 409, {
-        code: "NOT_CRITICAL",
-      });
+      throw new AppError(
+        "This result has no critical value to acknowledge",
+        409,
+        {
+          code: "NOT_CRITICAL",
+        },
+      );
     }
     if (order.critical.status === "acknowledged") {
       throw new AppError(
@@ -678,12 +761,18 @@ class LaboratoryService {
     const hospitalId = actor.hospitalId;
     const order = await this.#load(hospitalId, id);
     if (order.status !== "reported") {
-      throw new AppError("Only a reported result can be reviewed", 409, { code: "NOT_REPORTED" });
+      throw new AppError("Only a reported result can be reviewed", 409, {
+        code: "NOT_REPORTED",
+      });
     }
     if (order.critical.status === "unacknowledged") {
-      throw new AppError("A critical result is acknowledged with a note, not just marked reviewed", 409, {
-        code: "CRITICAL_NEEDS_ACKNOWLEDGEMENT",
-      });
+      throw new AppError(
+        "A critical result is acknowledged with a note, not just marked reviewed",
+        409,
+        {
+          code: "CRITICAL_NEEDS_ACKNOWLEDGEMENT",
+        },
+      );
     }
     if (order.reviewedAt) return order;
     return await LabOrderModel.findOneAndUpdate(
@@ -705,7 +794,11 @@ class LaboratoryService {
     // Frozen test definitions excluded for size; getById loads the full order.
     const [critical, rows] = await Promise.all([
       // All unacknowledged criticals hospital-wide, since escalation reaches every doctor.
-      LabOrderModel.find({ hospitalId, isDeleted: false, "critical.status": "unacknowledged" })
+      LabOrderModel.find({
+        hospitalId,
+        isDeleted: false,
+        "critical.status": "unacknowledged",
+      })
         .select("-parameters")
         .populate("patientId", PATIENT_BANNER_FIELDS)
         .sort({ "critical.raisedAt": 1 })
@@ -719,7 +812,9 @@ class LaboratoryService {
         .lean(),
     ]);
 
-    const reported = rows.filter((o) => o.status === "reported" && o.critical.status !== "unacknowledged");
+    const reported = rows.filter(
+      (o) => o.status === "reported" && o.critical.status !== "unacknowledged",
+    );
     return {
       critical,
       needsReview: reported.filter((o) => o.abnormalCount > 0 && !o.reviewedAt),
@@ -732,7 +827,12 @@ class LaboratoryService {
   async forPatient(hospitalId, patientId, { limit = 100 } = {}) {
     requireHospital(hospitalId, "laboratoryService.forPatient");
     const [reported, pending] = await Promise.all([
-      LabOrderModel.find({ hospitalId, patientId, status: "reported", isDeleted: false })
+      LabOrderModel.find({
+        hospitalId,
+        patientId,
+        status: "reported",
+        isDeleted: false,
+      })
         .sort({ reportedAt: -1 })
         .limit(limit)
         .lean(),
@@ -752,17 +852,28 @@ class LaboratoryService {
   async pendingCount(hospitalId) {
     requireHospital(hospitalId, "laboratoryService.pendingCount");
     const [pending, criticalOpen] = await Promise.all([
-      LabOrderModel.countDocuments({ hospitalId, isDeleted: false, status: { $in: ACTIVE_STATUSES } }),
-      LabOrderModel.countDocuments({ hospitalId, isDeleted: false, "critical.status": "unacknowledged" }),
+      LabOrderModel.countDocuments({
+        hospitalId,
+        isDeleted: false,
+        status: { $in: ACTIVE_STATUSES },
+      }),
+      LabOrderModel.countDocuments({
+        hospitalId,
+        isDeleted: false,
+        "critical.status": "unacknowledged",
+      }),
     ]);
     return { pending, criticalOpen };
   }
 
-
   // =========================================================================
   async #load(hospitalId, id) {
     requireHospital(hospitalId, "laboratoryService.load");
-    const order = await LabOrderModel.findOne({ _id: id, hospitalId, isDeleted: false });
+    const order = await LabOrderModel.findOne({
+      _id: id,
+      hospitalId,
+      isDeleted: false,
+    });
     if (!order) throw new AppError("Laboratory order not found", 404);
     return order;
   }
@@ -781,15 +892,23 @@ class LaboratoryService {
     if (!last) return {};
     const map = {};
     for (const r of last.results || []) {
-      map[r.code] = { value: r.value, qualifier: r.qualifier, at: last.reportedAt };
+      map[r.code] = {
+        value: r.value,
+        qualifier: r.qualifier,
+        at: last.reportedAt,
+      };
     }
     return map;
   }
 
   #conflict() {
-    throw new AppError("Someone else changed this test a moment ago. Reload it and try again.", 409, {
-      code: "STAGE_CONFLICT",
-    });
+    throw new AppError(
+      "Someone else changed this test a moment ago. Reload it and try again.",
+      409,
+      {
+        code: "STAGE_CONFLICT",
+      },
+    );
   }
 }
 

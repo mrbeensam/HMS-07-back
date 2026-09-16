@@ -61,7 +61,10 @@ export async function startHarness() {
 }
 
 /** Polls until `check` is truthy; needed because audit writes are fire-and-forget. */
-export async function eventually(check, { timeoutMs = 3000, everyMs = 50 } = {}) {
+export async function eventually(
+  check,
+  { timeoutMs = 3000, everyMs = 50 } = {},
+) {
   const deadline = Date.now() + timeoutMs;
   let last;
   for (;;) {

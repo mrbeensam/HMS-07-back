@@ -21,7 +21,10 @@ const TENANT_EDITABLE = [
 class HospitalService {
   async get(hospitalId) {
     requireHospital(hospitalId, "hospitalService.get");
-    const hospital = await HospitalModel.findOne({ _id: hospitalId, isDeleted: false });
+    const hospital = await HospitalModel.findOne({
+      _id: hospitalId,
+      isDeleted: false,
+    });
     if (!hospital) throw new AppError("Hospital not found", 404);
     return hospital;
   }

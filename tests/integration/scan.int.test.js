@@ -2,7 +2,6 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-
 /**
  * Phase 9 — wristband and specimen scanning: bare and versioned codes resolve
  * inside the caller's own hospital when two hospitals share a sample number,
@@ -18,17 +17,27 @@ async function login(email, password, deviceId) {
   });
 }
 
-const api = (method, path, token, body) => h.api(method, `/api/v1${path}`, { token, body });
-const scan = (code, token) => api("GET", `/patients/scan/${encodeURIComponent(code)}`, token);
+const api = (method, path, token, body) =>
+  h.api(method, `/api/v1${path}`, { token, body });
+const scan = (code, token) =>
+  api("GET", `/patients/scan/${encodeURIComponent(code)}`, token);
 
 /** One hospital with the staff a scan touches. Two of these share nothing but a sample-number format. */
 async function seedHospital(into, { name, code, adminEmail }) {
-  const { HospitalModel } = await import("../../src/modules/hospital/hospital.model.js");
-  const { UserModel, hashPassword } = await import("../../src/modules/user/user.model.js");
-  const { defaultPermissionsFor, ROLES } = await import("../../src/config/roles.js");
+  const { HospitalModel } =
+    await import("../../src/modules/hospital/hospital.model.js");
+  const { UserModel, hashPassword } =
+    await import("../../src/modules/user/user.model.js");
+  const { defaultPermissionsFor, ROLES } =
+    await import("../../src/config/roles.js");
 
   const hospital = await HospitalModel.create({
-    name, code, approvalStatus: "approved", approvedAt: new Date(), isActive: true, timezone: "Asia/Kolkata",
+    name,
+    code,
+    approvalStatus: "approved",
+    approvedAt: new Date(),
+    isActive: true,
+    timezone: "Asia/Kolkata",
   });
   await UserModel.create({
     hospitalId: hospital._id,
@@ -43,10 +52,15 @@ async function seedHospital(into, { name, code, adminEmail }) {
     mustChangePassword: false,
   });
   into.hospitalId = String(hospital._id);
-  into.admin = ok(await login(adminEmail, "AdminPassword123", `${code}-admin-device`)).data;
+  into.admin = ok(
+    await login(adminEmail, "AdminPassword123", `${code}-admin-device`),
+  ).data;
 
   const deptId = ok(
-    await api("POST", "/departments", into.admin.accessToken, { name: "General Medicine", code: "MED" }),
+    await api("POST", "/departments", into.admin.accessToken, {
+      name: "General Medicine",
+      code: "MED",
+    }),
     201,
   ).data.id;
 
@@ -54,12 +68,19 @@ async function seedHospital(into, { name, code, adminEmail }) {
     const email = `${firstName.toLowerCase()}@${code.toLowerCase()}.test`;
     const created = ok(
       await api("POST", "/users", into.admin.accessToken, {
-        employeeId, firstName, lastName: "Test", email, role, departmentId,
+        employeeId,
+        firstName,
+        lastName: "Test",
+        email,
+        role,
+        departmentId,
       }),
       201,
     );
     const device = `${code}-${employeeId}-device`.toLowerCase();
-    const first = ok(await login(email, created.data.temporaryPassword, device));
+    const first = ok(
+      await login(email, created.data.temporaryPassword, device),
+    );
     ok(
       await api("POST", "/auth/change-password", first.data.accessToken, {
         currentPassword: created.data.temporaryPassword,
@@ -70,43 +91,103 @@ async function seedHospital(into, { name, code, adminEmail }) {
     return ok(await login(email, `${firstName}Password123`, device)).data;
   };
 
-  into.doctor = await provision({ employeeId: "DOC001", firstName: "Rajesh", role: "doctor", departmentId: deptId });
-  into.nurse = await provision({ employeeId: "NUR001", firstName: "Meera", role: "nurse" });
-  into.lab = await provision({ employeeId: "LAB001", firstName: "Sunita", role: "lab" });
-  into.pharmacist = await provision({ employeeId: "PHA001", firstName: "Imran", role: "pharmacy" });
-  into.reception = await provision({ employeeId: "REC001", firstName: "Deepak", role: "receptionist" });
-  into.store = await provision({ employeeId: "INV001", firstName: "Kavya", role: "inventory" });
-  into.billing = await provision({ employeeId: "BIL001", firstName: "Priya", role: "billing" });
+  into.doctor = await provision({
+    employeeId: "DOC001",
+    firstName: "Rajesh",
+    role: "doctor",
+    departmentId: deptId,
+  });
+  into.nurse = await provision({
+    employeeId: "NUR001",
+    firstName: "Meera",
+    role: "nurse",
+  });
+  into.lab = await provision({
+    employeeId: "LAB001",
+    firstName: "Sunita",
+    role: "lab",
+  });
+  into.pharmacist = await provision({
+    employeeId: "PHA001",
+    firstName: "Imran",
+    role: "pharmacy",
+  });
+  into.reception = await provision({
+    employeeId: "REC001",
+    firstName: "Deepak",
+    role: "receptionist",
+  });
+  into.store = await provision({
+    employeeId: "INV001",
+    firstName: "Kavya",
+    role: "inventory",
+  });
+  into.billing = await provision({
+    employeeId: "BIL001",
+    firstName: "Priya",
+    role: "billing",
+  });
 
   const register = async (body) =>
-    ok(await api("POST", "/patients", into.reception.accessToken, body), 201).data;
+    ok(await api("POST", "/patients", into.reception.accessToken, body), 201)
+      .data;
   into.patient = await register({
-    firstName: "Anita", lastName: "Case", gender: "female", dateOfBirth: "1970-01-01", mobile: "9876500001",
+    firstName: "Anita",
+    lastName: "Case",
+    gender: "female",
+    dateOfBirth: "1970-01-01",
+    mobile: "9876500001",
   });
   into.other = await register({
-    firstName: "Mohan", lastName: "Das", gender: "male", dateOfBirth: "1966-03-02", mobile: "9876500002",
+    firstName: "Mohan",
+    lastName: "Das",
+    gender: "male",
+    dateOfBirth: "1966-03-02",
+    mobile: "9876500002",
   });
 
-  ok(await api("POST", "/laboratory/tests/load-standard", into.admin.accessToken));
-  const cbc = ok(await api("GET", "/laboratory/tests?search=blood", into.doctor.accessToken)).data.find(
-    (t) => t.code === "CBC",
+  ok(
+    await api(
+      "POST",
+      "/laboratory/tests/load-standard",
+      into.admin.accessToken,
+    ),
   );
+  const cbc = ok(
+    await api("GET", "/laboratory/tests?search=blood", into.doctor.accessToken),
+  ).data.find((t) => t.code === "CBC");
   into.order = ok(
     await api("POST", "/laboratory/orders", into.doctor.accessToken, {
-      patientId: into.patient.id, testIds: [cbc.id], clinicalIndication: "Suspected anaemia", urgency: "routine",
+      patientId: into.patient.id,
+      testIds: [cbc.id],
+      clinicalIndication: "Suspected anaemia",
+      urgency: "routine",
     }),
     201,
   ).data.orders[0];
   const collected = ok(
-    await api("POST", `/laboratory/orders/${into.order.id}/stage`, into.lab.accessToken, { to: "sample_collected" }),
+    await api(
+      "POST",
+      `/laboratory/orders/${into.order.id}/stage`,
+      into.lab.accessToken,
+      { to: "sample_collected" },
+    ),
   ).data;
   into.sampleId = collected.sampleId;
 }
 
 before(async () => {
   h = await startHarness();
-  await seedHospital(cgh, { name: "City General Hospital", code: "CGH", adminEmail: "admin@cgh.test" });
-  await seedHospital(ogh, { name: "Other General Hospital", code: "OGH", adminEmail: "admin@ogh.test" });
+  await seedHospital(cgh, {
+    name: "City General Hospital",
+    code: "CGH",
+    adminEmail: "admin@cgh.test",
+  });
+  await seedHospital(ogh, {
+    name: "Other General Hospital",
+    code: "OGH",
+    adminEmail: "admin@ogh.test",
+  });
 });
 
 after(async () => {
@@ -129,7 +210,12 @@ test("a bare hospital number finds the patient — what the 1D barcode on the ba
 });
 
 test("the versioned payload finds the patient, whatever case the scanner sent", async () => {
-  const body = ok(await scan(`hms1|p|${cgh.other.patientId.toLowerCase()}\r`, cgh.pharmacist.accessToken));
+  const body = ok(
+    await scan(
+      `hms1|p|${cgh.other.patientId.toLowerCase()}\r`,
+      cgh.pharmacist.accessToken,
+    ),
+  );
   assert.equal(body.data.kind, "patient");
   assert.equal(body.data.patient.id, cgh.other.id);
 });
@@ -152,7 +238,9 @@ test("a bare sample number resolves too — the 1D code on the tube", async () =
 });
 
 test("someone who cannot open a lab order is sent to the patient, not given the order", async () => {
-  const body = ok(await scan(`HMS1|S|${cgh.sampleId}`, cgh.reception.accessToken));
+  const body = ok(
+    await scan(`HMS1|S|${cgh.sampleId}`, cgh.reception.accessToken),
+  );
   assert.equal(body.data.kind, "specimen");
   assert.equal(body.data.patient.id, cgh.patient.id);
   assert.equal(body.data.orderId, undefined);
@@ -163,7 +251,10 @@ test("another hospital's wristband is not found — the same answer as a band th
   assert.equal(foreign.status, 404);
   assert.equal(foreign.body.error.code, "SCAN_NOT_FOUND");
 
-  const foreignPayload = await scan(`HMS1|P|${ogh.patient.patientId}`, cgh.nurse.accessToken);
+  const foreignPayload = await scan(
+    `HMS1|P|${ogh.patient.patientId}`,
+    cgh.nurse.accessToken,
+  );
   assert.equal(foreignPayload.status, 404);
 
   const nowhere = await scan("CGH-P999999", cgh.nurse.accessToken);
@@ -173,12 +264,21 @@ test("another hospital's wristband is not found — the same answer as a band th
 });
 
 test("a patient code sent as a specimen payload does not find the patient", async () => {
-  const res = await scan(`HMS1|S|${cgh.patient.patientId}`, cgh.nurse.accessToken);
+  const res = await scan(
+    `HMS1|S|${cgh.patient.patientId}`,
+    cgh.nurse.accessToken,
+  );
   assert.equal(res.status, 404);
 });
 
 test("anything that is not a code this system prints is refused as malformed", async () => {
-  for (const bad of ["HMS1|X|CGH-P000001", "HMS2|P|CGH-P000001", "HMS1|P", "<script>alert(1)</script>", "a b c"]) {
+  for (const bad of [
+    "HMS1|X|CGH-P000001",
+    "HMS2|P|CGH-P000001",
+    "HMS1|P",
+    "<script>alert(1)</script>",
+    "a b c",
+  ]) {
     const res = await scan(bad, cgh.nurse.accessToken);
     assert.equal(res.status, 400, bad);
     assert.equal(res.body.error.code, "SCAN_MALFORMED", bad);
@@ -204,14 +304,22 @@ test("billing and administration cannot scan a wristband", async () => {
 });
 
 test("scans are audited, and so is a miss", async () => {
-  const { AuditLogModel } = await import("../../src/modules/audit/audit.model.js");
+  const { AuditLogModel } =
+    await import("../../src/modules/audit/audit.model.js");
   await eventually(() =>
     AuditLogModel.findOne({
-      hospitalId: cgh.hospitalId, action: "patient.scan", patientId: cgh.patient.id, outcome: "success",
+      hospitalId: cgh.hospitalId,
+      action: "patient.scan",
+      patientId: cgh.patient.id,
+      outcome: "success",
     }),
   );
   const miss = await eventually(() =>
-    AuditLogModel.findOne({ hospitalId: cgh.hospitalId, action: "patient.scan", outcome: "failure" }),
+    AuditLogModel.findOne({
+      hospitalId: cgh.hospitalId,
+      action: "patient.scan",
+      outcome: "failure",
+    }),
   );
   assert.equal(miss.patientId, null);
 });
@@ -219,9 +327,14 @@ test("scans are audited, and so is a miss", async () => {
 test("a rejected tube's old label no longer scans to the order", async () => {
   const oldSample = cgh.sampleId;
   ok(
-    await api("POST", `/laboratory/orders/${cgh.order.id}/reject-sample`, cgh.lab.accessToken, {
-      reason: "Haemolysed sample",
-    }),
+    await api(
+      "POST",
+      `/laboratory/orders/${cgh.order.id}/reject-sample`,
+      cgh.lab.accessToken,
+      {
+        reason: "Haemolysed sample",
+      },
+    ),
   );
   const res = await scan(`HMS1|S|${oldSample}`, cgh.lab.accessToken);
   assert.equal(res.status, 404);

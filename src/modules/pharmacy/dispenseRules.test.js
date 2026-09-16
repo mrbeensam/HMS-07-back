@@ -9,15 +9,20 @@ import {
   allergyConflicts,
 } from "./dispenseRules.js";
 
-
 // ---- The allergy fingerprint ------------------------------------------------
 test("the fingerprint ignores order and capitalisation", () => {
   const a = allergyFingerprint(
-    [{ substance: "Penicillin", severity: "anaphylaxis" }, { substance: "Sulfa", severity: "mild" }],
+    [
+      { substance: "Penicillin", severity: "anaphylaxis" },
+      { substance: "Sulfa", severity: "mild" },
+    ],
     true,
   );
   const b = allergyFingerprint(
-    [{ substance: "sulfa", severity: "Mild" }, { substance: " penicillin ", severity: "anaphylaxis" }],
+    [
+      { substance: "sulfa", severity: "Mild" },
+      { substance: " penicillin ", severity: "anaphylaxis" },
+    ],
     true,
   );
   assert.equal(a, b);
@@ -26,14 +31,20 @@ test("the fingerprint ignores order and capitalisation", () => {
 /** The case it exists for: an allergy recorded while the dispensing screen is open. */
 test("the fingerprint changes when an allergy is added", () => {
   const before = allergyFingerprint([], true);
-  const after = allergyFingerprint([{ substance: "Penicillin", severity: "anaphylaxis" }], true);
+  const after = allergyFingerprint(
+    [{ substance: "Penicillin", severity: "anaphylaxis" }],
+    true,
+  );
   assert.notEqual(before, after);
 });
 
 test("the fingerprint changes when a severity changes", () => {
   assert.notEqual(
     allergyFingerprint([{ substance: "Penicillin", severity: "mild" }], true),
-    allergyFingerprint([{ substance: "Penicillin", severity: "anaphylaxis" }], true),
+    allergyFingerprint(
+      [{ substance: "Penicillin", severity: "anaphylaxis" }],
+      true,
+    ),
   );
 });
 
@@ -41,7 +52,6 @@ test("the fingerprint changes when a severity changes", () => {
 test("the fingerprint distinguishes none-recorded from none-known", () => {
   assert.notEqual(allergyFingerprint([], false), allergyFingerprint([], true));
 });
-
 
 // ---- Line progress ----------------------------------------------------------
 const line = (over = {}) => ({
@@ -54,30 +64,49 @@ const line = (over = {}) => ({
 });
 
 test("handing over part of a course makes the line partially dispensed", () => {
-  assert.deepEqual(applyDispense(line(), 10), { dispensedQuantity: 10, status: "partially_dispensed" });
+  assert.deepEqual(applyDispense(line(), 10), {
+    dispensedQuantity: 10,
+    status: "partially_dispensed",
+  });
 });
 
 test("handing over the rest completes it", () => {
   assert.deepEqual(
-    applyDispense(line({ dispensedQuantity: 10, status: "partially_dispensed" }), 5),
+    applyDispense(
+      line({ dispensedQuantity: 10, status: "partially_dispensed" }),
+      5,
+    ),
     { dispensedQuantity: 15, status: "dispensed" },
   );
 });
 
 /** Section 6.5: the pharmacist cannot change the dosage. Handing over more is changing it. */
 test("more than the course is refused", () => {
-  const r = applyDispense(line({ dispensedQuantity: 10, status: "partially_dispensed" }), 6);
+  const r = applyDispense(
+    line({ dispensedQuantity: 10, status: "partially_dispensed" }),
+    6,
+  );
   assert.equal(r.error.code, "OVER_DISPENSE");
   assert.match(r.error.message, /5 remaining/);
 });
 
 test("a line with no set quantity is closed by its first dispensing", () => {
-  assert.deepEqual(applyDispense(line({ quantity: null }), 10), { dispensedQuantity: 10, status: "dispensed" });
+  assert.deepEqual(applyDispense(line({ quantity: null }), 10), {
+    dispensedQuantity: 10,
+    status: "dispensed",
+  });
 });
 
 test("a cancelled or finished line cannot be dispensed", () => {
-  assert.equal(applyDispense(line({ status: "cancelled" }), 1).error.code, "LINE_CANCELLED");
-  assert.equal(applyDispense(line({ status: "dispensed", dispensedQuantity: 15 }), 1).error.code, "LINE_ALREADY_DISPENSED");
+  assert.equal(
+    applyDispense(line({ status: "cancelled" }), 1).error.code,
+    "LINE_CANCELLED",
+  );
+  assert.equal(
+    applyDispense(line({ status: "dispensed", dispensedQuantity: 15 }), 1).error
+      .code,
+    "LINE_ALREADY_DISPENSED",
+  );
   assert.equal(applyDispense(line(), 0).error.code, "INVALID_QUANTITY");
   assert.equal(applyDispense(line(), 2.5).error.code, "INVALID_QUANTITY");
 });
@@ -88,26 +117,38 @@ test("remaining quantity per line", () => {
   assert.equal(remainingForLine(line({ status: "cancelled" })), 0);
 });
 
-
 // ---- Section 7: prescription state ------------------------------------------
 test("prescription state follows its lines", () => {
-  assert.equal(prescriptionStatusFrom([line(), line({ _id: "l2" })]), "pending_dispensing");
   assert.equal(
-    prescriptionStatusFrom([line({ status: "dispensed", dispensedQuantity: 15 }), line({ _id: "l2" })]),
+    prescriptionStatusFrom([line(), line({ _id: "l2" })]),
+    "pending_dispensing",
+  );
+  assert.equal(
+    prescriptionStatusFrom([
+      line({ status: "dispensed", dispensedQuantity: 15 }),
+      line({ _id: "l2" }),
+    ]),
     "partially_dispensed",
   );
   assert.equal(
-    prescriptionStatusFrom([line({ status: "partially_dispensed", dispensedQuantity: 3 })]),
+    prescriptionStatusFrom([
+      line({ status: "partially_dispensed", dispensedQuantity: 3 }),
+    ]),
     "partially_dispensed",
   );
   assert.equal(
-    prescriptionStatusFrom([line({ status: "dispensed" }), line({ _id: "l2", status: "cancelled" })]),
+    prescriptionStatusFrom([
+      line({ status: "dispensed" }),
+      line({ _id: "l2", status: "cancelled" }),
+    ]),
     "dispensed",
     "a cancelled line does not hold the prescription open",
   );
-  assert.equal(prescriptionStatusFrom([line({ status: "cancelled" })]), "cancelled");
+  assert.equal(
+    prescriptionStatusFrom([line({ status: "cancelled" })]),
+    "cancelled",
+  );
 });
-
 
 // ---- Allergy conflicts at the counter ---------------------------------------
 const penicillinAlert = {
@@ -121,7 +162,11 @@ const penicillinAlert = {
 /** Key case: an allergy recorded after prescribing was never seen by the prescriber, so it blocks. */
 test("an allergy recorded after prescribing blocks the line", () => {
   const { blocked, acknowledged } = allergyConflicts([
-    line({ safetyAlerts: [], overrideReason: "", currentAlerts: [penicillinAlert] }),
+    line({
+      safetyAlerts: [],
+      overrideReason: "",
+      currentAlerts: [penicillinAlert],
+    }),
   ]);
   assert.equal(blocked.length, 1);
   assert.equal(blocked[0].substance, "Penicillin");
@@ -143,7 +188,11 @@ test("an alert the prescriber saw and overrode is acknowledged, not blocked", ()
 });
 
 test("an override for one substance does not cover a different, newer one", () => {
-  const sulfa = { ...penicillinAlert, substance: "Cephalosporin", title: "Cross-reactivity: cephalosporin" };
+  const sulfa = {
+    ...penicillinAlert,
+    substance: "Cephalosporin",
+    title: "Cross-reactivity: cephalosporin",
+  };
   const { blocked } = allergyConflicts([
     line({
       safetyAlerts: [penicillinAlert],
@@ -157,7 +206,11 @@ test("an override for one substance does not cover a different, newer one", () =
 
 test("a frozen alert without a reason is not an override", () => {
   const { blocked } = allergyConflicts([
-    line({ safetyAlerts: [penicillinAlert], overrideReason: "  ", currentAlerts: [penicillinAlert] }),
+    line({
+      safetyAlerts: [penicillinAlert],
+      overrideReason: "  ",
+      currentAlerts: [penicillinAlert],
+    }),
   ]);
   assert.equal(blocked.length, 1);
 });
