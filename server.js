@@ -25,9 +25,8 @@ async function main() {
     logger.info(`HMS API listening on :${env.PORT} (${env.NODE_ENV})`);
   });
 
-  // Unacknowledged critical lab results widen their audience on a timer. Also
-  // swept on every queue and inbox read — see labEscalation.js for why a timer
-  // alone is not enough on a host that sleeps idle processes.
+  // also swept on every queue and inbox read: a timer alone is unreliable on a
+  // host that sleeps idle processes
   startEscalationTimer();
 
   // US-47: nightly encrypted backup, when a passphrase is configured.
@@ -38,8 +37,7 @@ async function main() {
     stopEscalationTimer();
     backupTask?.stop();
     server.close(() => process.exit(0));
-    // A request still streaming a PDF export should not hold the process open
-    // forever, but it should get a moment to finish.
+    // hard exit if in-flight requests have not drained in time
     setTimeout(() => process.exit(1), 10_000).unref();
   };
 
@@ -53,8 +51,7 @@ process.on("unhandledRejection", (reason) => {
 
 process.on("uncaughtException", (err) => {
   logger.fatal(err, "Uncaught exception — exiting");
-  // Give pino's transport worker a tick to flush before the process dies,
-  // otherwise the line explaining the crash is the one line that never lands.
+  // give pino's transport worker a tick to flush the crash line
   setTimeout(() => process.exit(1), 100);
 });
 

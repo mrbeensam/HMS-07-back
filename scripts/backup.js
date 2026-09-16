@@ -1,15 +1,10 @@
 /**
- * Run the backup now.
+ * Runs the backup now (also used by scheduled CI/cron jobs; see docs/BACKUPS.md).
  *
  *   npm run backup                   — to the configured destination (Drive or BACKUP_DIR)
  *   npm run backup -- --out <dir>    — just write the encrypted file into <dir>
  *
- * Reads MONGODB_URI and BACKUP_ENCRYPTION_KEY from the environment (or .env).
- * The passphrase is deliberately not accepted as an argument: arguments end up
- * in shell history and CI logs.
- *
- * This is also how a host that sleeps gets its nightly backup: a GitHub
- * Actions schedule (or a Render cron job) runs this script. See docs/BACKUPS.md.
+ * Key comes from env only, never argv, to keep it out of shell history and CI logs.
  */
 import fs from "node:fs";
 import path from "node:path";

@@ -2,16 +2,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 3 gate — Flow 1 steps 5 to 9, and the rules that make the record
- * trustworthy:
- *
- *   OP-06  a saved consultation is immutable; corrections are new notes
- *   MR-05  no role can delete or overwrite a past entry
- *   MR-02/03/04  each role receives a different record, not a filtered one
- *   The interception: allergy checked when the DOCTOR prescribes
- */
 
+/**
+ * Phase 3 gate: Flow 1 steps 5-9. Signed consultations are immutable (OP-06, MR-05),
+ * each role gets a different record (MR-02..04), and allergies are checked at prescribing.
+ */
 let h;
 let admin;
 let doctor;
@@ -189,10 +184,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// OP-01 — the history in front of the doctor before they start
-// ---------------------------------------------------------------------------
 
+// ---- OP-01 — the history in front of the doctor before they start ----
 test("OP-01: the clinical context loads without a separate lookup", async () => {
   const body = ok(
     await h.api("GET", `/api/v1/consultations/context/${patientId}`, {
@@ -206,10 +199,8 @@ test("OP-01: the clinical context loads without a separate lookup", async () => 
   assert.ok(Array.isArray(body.data.diagnosisHistory));
 });
 
-// ---------------------------------------------------------------------------
-// Flow 1 steps 5-6 — the consultation
-// ---------------------------------------------------------------------------
 
+// ---- Flow 1 steps 5-6 — the consultation ----
 let consultationId;
 
 test("FLOW 1 step 5: opening a consultation starts a draft", async () => {
@@ -275,10 +266,8 @@ test("section 6.2: a doctor cannot edit another doctor's consultation", async ()
   assert.equal(res.body.error.code, "NOT_YOUR_CONSULTATION");
 });
 
-// ---------------------------------------------------------------------------
-// THE INTERCEPTION — the headline of this phase
-// ---------------------------------------------------------------------------
 
+// ---- THE INTERCEPTION — the headline of this phase ----
 test("THE CASE: prescribing amoxicillin to a penicillin-allergic patient is refused", async () => {
   // The check the prescribing screen runs live, before anything is written.
   const check = ok(
@@ -296,8 +285,7 @@ test("THE CASE: prescribing amoxicillin to a penicillin-allergic patient is refu
   assert.match(alert.message, /penicillins/);
   assert.ok(alert.details.some((d) => d.includes("Throat swelling")));
 
-  // And the server REFUSES to write it without a reason. Not a warning the
-  // client may skip — no prescription exists at the end of this.
+  // The server refuses to write it without a reason, whatever the client does.
   const res = await h.api("POST", "/api/v1/prescriptions", {
     token: doctor.accessToken,
     body: {
@@ -312,7 +300,7 @@ test("THE CASE: prescribing amoxicillin to a penicillin-allergic patient is refu
 });
 
 test("a token override reason is not accepted", async () => {
-  // "ok" is not a clinical justification. The pause is the point.
+  // "ok" is not a clinical justification.
   const res = await h.api("POST", "/api/v1/prescriptions", {
     token: doctor.accessToken,
     body: {
@@ -484,10 +472,8 @@ test("a prescription cannot be attached to a different patient's consultation", 
   assert.equal(res.body.error.code, "PATIENT_MISMATCH");
 });
 
-// ---------------------------------------------------------------------------
-// OP-06 / MR-05 — immutability
-// ---------------------------------------------------------------------------
 
+// ---- OP-06 / MR-05 — immutability ----
 test("OP-06: signing locks the consultation", async () => {
   const body = ok(
     await h.api("POST", `/api/v1/consultations/${consultationId}/sign`, {
@@ -604,10 +590,8 @@ test("a doctor can see their own unfinished notes", async () => {
   assert.ok(body.data.every((d) => d.patientId));
 });
 
-// ---------------------------------------------------------------------------
-// MR-02 / MR-03 / MR-04 — each role receives a DIFFERENT record
-// ---------------------------------------------------------------------------
 
+// ---- MR-02 / MR-03 / MR-04 — each role receives a DIFFERENT record ----
 test("MR-01: the doctor's record holds everything", async () => {
   const body = ok(
     await h.api("GET", `/api/v1/records/${patientId}`, { token: doctor.accessToken }),
@@ -674,8 +658,7 @@ test("reception cannot reach the clinical record at all", async () => {
 });
 
 test("the administrator cannot reach the clinical record either", async () => {
-  // Section 6.8 — governance without clinical access. The whole model in one
-  // request.
+  // Section 6.8: governance without clinical access.
   const res = await h.api("GET", `/api/v1/records/${patientId}`, {
     token: admin.accessToken,
   });
@@ -716,9 +699,7 @@ test("every record view is in the audit trail with who and which scope", async (
 });
 
 test("an unsigned draft never appears in another clinician's record view", async () => {
-  // A draft is attested by nobody. A colleague reading a half-written note —
-  // a differential the author was about to rule out, a dose they had not
-  // finished checking — could act on it as though it were a finding.
+  // Unsigned drafts are unattested; colleagues must not act on half-written notes.
   const draft = ok(
     await h.api("POST", "/api/v1/consultations", {
       token: doctor.accessToken,

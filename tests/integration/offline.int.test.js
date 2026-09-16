@@ -2,17 +2,12 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok } from "./harness.js";
 
-/**
- * Phase 9 gate, server side — writes charted on a device with no connection.
- *
- *   - a replayed operation is one record, however many times it arrives,
- *     including copies racing each other;
- *   - an offline set is filed at the time it was TAKEN: its trend, its place on
- *     the chart and the ward board's "latest" all follow the charting time;
- *   - an escalation that arrives late is still raised, and says it is late;
- *   - an operation id cannot be used to read or overwrite another user's entry.
- */
 
+/**
+ * Phase 9 gate, server side — writes charted on a device with no connection: a
+ * replayed operation is one record, a set is filed at the time it was taken, a
+ * late escalation is still raised, and an operation id is private to its user.
+ */
 let h;
 let admin;
 let doctor;
@@ -89,8 +84,8 @@ before(async () => {
     await api("POST", "/admissions", doctor.accessToken, { patientId, bedId: String(bed._id), reason: "Community acquired pneumonia, IV antibiotics" }),
     201,
   ).data.id;
-  // Admitted three hours ago, so readings charted during an earlier outage are
-  // after the admission.
+  // admitted three hours ago, so readings charted during an earlier outage
+  // still fall after the admission.
   await AdmissionModel.updateOne({ _id: admissionId }, { $set: { admittedAt: new Date(Date.now() - 3 * 3600 * 1000) } });
 });
 
@@ -130,7 +125,7 @@ test("an offline set keeps the time it was taken and is marked as synced late", 
 });
 
 test("a late set is compared with the set taken before it, not the one that arrived first", async () => {
-  // 30 min ago: calm (0). 5 min ago: medium (5), charted online. Then a set
+  // 30 min ago: calm (0). 5 min ago: medium (5), charted online. then a set
   // taken 15 min ago (3) arrives late.
   ok(await api("POST", "/nursing/observations", nurse.accessToken, { admissionId, ...CALM, clientOpId: opId(), takenAt: minutesAgo(30) }), 201);
   ok(await api("POST", "/nursing/observations", nurse.accessToken, { admissionId, ...MEDIUM, clientOpId: opId(), takenAt: minutesAgo(5) }), 201);

@@ -4,12 +4,8 @@ import { randomUUID } from "node:crypto";
 import { env } from "../config/env.js";
 
 /**
- * Allowed types, and the extension each is stored under.
- *
- * The extension comes from this table, never from the uploaded file's name.
- * Kept from `originalname`, a file sent as `image/png` but named `report.html`
- * was stored as `.html` — and served back with the content type its extension
- * implies, as a page running script on the API's origin.
+ * Allowed MIME types and their stored extension. Never take the extension from `originalname`:
+ * a PNG named .html would be served as HTML (stored XSS).
  */
 const EXTENSION_FOR = Object.freeze({
   "image/jpeg": ".jpg",

@@ -25,9 +25,7 @@ const READ = requirePermission(
   PERMISSIONS.PHARMACY_QUEUE_VIEW,
   PERMISSIONS.RECORD_VIEW,
 );
-// The formulary is read by prescribers, pharmacy AND the store — store staff
-// link each stock item to the medicine it is, and the formulary holds no patient
-// data. Only pharmacy and administration add to it.
+// Store staff also read the formulary (no patient data) to link stock items; only pharmacy/admin write.
 const FORMULARY_READ = requirePermission(
   PERMISSIONS.PRESCRIPTION_CREATE,
   PERMISSIONS.PHARMACY_QUEUE_VIEW,
@@ -53,13 +51,7 @@ router.post(
   prescriptionController.createMedicine,
 );
 
-/**
- * The safety check. Writes nothing.
- *
- * Called as each line is added so the alert appears while the doctor is still
- * choosing — which is the whole reason this check lives here rather than only
- * on the pharmacy's dispensing screen.
- */
+// Safety check while prescribing, called per added line. Writes nothing.
 router.post(
   "/check",
   PRESCRIBE,

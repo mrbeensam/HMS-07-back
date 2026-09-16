@@ -15,36 +15,13 @@ import {
   isValidPermission,
 } from "../../config/roles.js";
 
+
 /**
- * Role-level permissions (US-04).
- *
- * ---------------------------------------------------------------------------
- * What an administrator may put in a role
- * ---------------------------------------------------------------------------
- * The escalation guard for one person says: never grant what you do not hold.
- * Applied to roles unchanged, an administrator — who holds no clinical
- * permission — could not even save the doctor role's standard set. So a role
- * may contain what the administrator holds, plus anything in that role's own
- * standard set. They can take `record.view` away from nurses and give it back;
- * they cannot give it to reception. The line section 6.8 draws ("cannot grant a
- * permission beyond their own access level") is kept: nothing clinical reaches
- * a role the specification did not give it.
- *
- * The administrator role itself is fixed. An administrator who could edit it
- * could hand governance clinical access, which is the one thing the role model
- * exists to prevent.
- *
- * ---------------------------------------------------------------------------
- * Existing staff
- * ---------------------------------------------------------------------------
- * A saved role set applies to people given the role from then on. Applying it
- * to staff already in the role is a separate, explicit choice, and applies the
- * CHANGE — what was added and what was removed — rather than overwriting each
- * person's set, so an individual adjustment an administrator made on purpose
- * (Flow 4 step 4) survives a role edit.
+ * Role-level permissions (US-04). A role may hold what the admin holds plus its own standard
+ * set (section 6.8); the admin role is fixed. Applying to staff applies only the diff.
  */
 
-/** In catalogue order, so a stored set reads the same way the editor shows it. */
+/** Sort permissions into catalogue order. */
 const ordered = (list) => PERMISSION_VALUES.filter((p) => list.includes(p));
 
 const sameSet = (a, b) => a.length === b.length && a.every((p) => b.includes(p));
@@ -114,7 +91,7 @@ class RoleService {
     return await this.#save(actor, role, next, { applyToStaff, reset: false });
   }
 
-  /** Back to the standard set from the specification's permission matrix. */
+  /** Reset to the standard set from the permission matrix. */
   async reset(actor, role, { applyToStaff = false }) {
     this.#assertEditable(role);
     return await this.#save(actor, role, defaultPermissionsFor(role), { applyToStaff, reset: true });

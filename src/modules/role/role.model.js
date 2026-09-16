@@ -2,13 +2,8 @@ import mongoose from "mongoose";
 import { ROLES } from "../../config/roles.js";
 
 /**
- * A hospital's own permission set for one role (US-04: "permissions can be
- * configured at role level").
- *
- * No document means the role carries the standard set from `config/roles.js`.
- * A document replaces that set for this hospital: new staff at the role start
- * from it, and a role change re-seeds from it. The administrator role never has
- * one — governance access is fixed, see role.service.js.
+ * Per-hospital permission override for a role (US-04); absent means config/roles.js defaults.
+ * Never stored for the admin role, whose access is fixed (see role.service.js).
  */
 const RolePermissionSchema = new mongoose.Schema(
   {

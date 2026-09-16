@@ -16,11 +16,7 @@ const lineSchema = z.object({
     .optional(),
   instructions: z.string().trim().max(300).optional(),
   quantity: z.coerce.number().int().min(1).max(1000).nullable().optional(),
-  /**
-   * Required by the SERVICE whenever a critical alert was raised on this line.
-   * Length is checked there rather than here, because whether it is needed at
-   * all depends on the safety result — which validation cannot see.
-   */
+  /** Required by the service when this line raised a critical alert (validation cannot see that). */
   overrideReason: z.string().trim().max(500).optional(),
 });
 
@@ -76,8 +72,8 @@ export const prescriptionIdParamSchema = z.object({
   body: empty,
 });
 
-// ---- Formulary --------------------------------------------------------------
 
+// ---- Formulary --------------------------------------------------------------
 export const listMedicinesSchema = z.object({
   query: z.object({
     page: pageSchema,
@@ -93,11 +89,7 @@ export const createMedicineSchema = z.object({
   body: z.object({
     name: z.string().trim().min(1).max(120),
     genericName: z.string().trim().max(160).optional(),
-    /**
-     * The load-bearing field. A combination drug that lists only one of its
-     * ingredients passes an allergy check it should have failed, so this is
-     * required rather than optional.
-     */
+    /** Required: allergy checks match on ingredients, so combination drugs must list them all. */
     ingredients: z.array(z.string().trim().min(1).max(80)).min(1).max(10),
     allergyGroups: z.array(z.string().trim().max(40)).max(10).optional(),
     form: z

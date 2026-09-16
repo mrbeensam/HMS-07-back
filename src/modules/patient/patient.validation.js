@@ -32,12 +32,7 @@ const allergyEntrySchema = z.object({
   category: z.enum(["drug", "food", "environmental", "other"]).optional(),
 });
 
-/**
- * Core identity. RG-02 makes name, age-or-date-of-birth, gender, mobile,
- * address and emergency contact the required set — and the refine below is
- * what actually enforces the "age OR date of birth" disjunction, which a
- * per-field `.optional()` cannot express.
- */
+/** Core identity (RG-02). "Age OR date of birth" is enforced by the refine below. */
 const patientCore = {
   firstName: z.string().trim().min(1, "Enter the patient's name").max(60),
   lastName: z.string().trim().max(60).optional(),
@@ -88,10 +83,7 @@ export const registerPatientSchema = z.object({
       allergies: z.array(allergyEntrySchema).max(40).optional(),
       /** True means "asked, and there are none" — not the same as omitting it. */
       allergiesRecorded: z.boolean().optional(),
-      /**
-       * Set only after a human has looked at the surfaced matches and decided
-       * this is someone else. Without it the server refuses a likely duplicate.
-       */
+      /** Set after a human reviewed the matches; without it a likely duplicate is refused. */
       confirmedNotDuplicate: z.boolean().optional(),
     })
     .refine(hasAgeOrDob, {
@@ -158,11 +150,7 @@ export const setAllergiesSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
     allergies: z.array(allergyEntrySchema).max(40),
-    /**
-     * False is how a record is put back to "not recorded". Rare, but it has to
-     * be expressible — an entry made against the wrong patient must be
-     * retractable without leaving a false "no known allergies" behind it.
-     */
+    /** False resets to "not recorded", so a wrong-patient entry does not leave a false "no known allergies". */
     recorded: z.boolean().optional(),
   }),
   query: empty,
@@ -196,11 +184,7 @@ export const byPatientIdSchema = z.object({
   body: empty,
 });
 
-/**
- * Only a length bound here. What the code MEANS — bare identifier or versioned
- * payload, and which version — is `parseScanCode`'s job, so the refusal can say
- * "not a code from this system" instead of listing a regex failure.
- */
+/** Length bound only; parseScanCode interprets the code and gives a clearer refusal. */
 export const scanCodeSchema = z.object({
   params: z.object({ code: z.string().min(1).max(80) }),
   query: empty,

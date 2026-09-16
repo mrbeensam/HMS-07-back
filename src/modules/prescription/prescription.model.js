@@ -1,16 +1,7 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * One prescribed medicine.
- *
- * The safety findings are stored ON the line, not computed fresh when the
- * pharmacy opens it. Two reasons, both about accountability:
- *
- *   - the alert the doctor actually saw is what they decided against, and the
- *     catalogue may have changed since;
- *   - the override reason is only meaningful next to the alert it overrode.
- */
+/** One prescribed medicine. Safety alerts are stored on the line, next to any override reason. */
 const PrescriptionLineSchema = new mongoose.Schema(
   {
     medicineId: {
@@ -34,10 +25,7 @@ const PrescriptionLineSchema = new mongoose.Schema(
     /** Total to dispense. Derived on save, but stored — pharmacy counts by it. */
     quantity: { type: Number, default: null },
 
-    /**
-     * What the safety engine said at the moment of prescribing.
-     * Frozen, because it is evidence.
-     */
+    /** Safety engine output at prescribing time, frozen. */
     safetyAlerts: {
       type: [
         {
@@ -53,14 +41,7 @@ const PrescriptionLineSchema = new mongoose.Schema(
       default: [],
     },
 
-    /**
-     * Why the clinician proceeded past a critical alert.
-     *
-     * Required by the service whenever a critical alert was raised. It goes
-     * into the record with their name — both so the next clinician can see the
-     * reasoning, and because being asked to write it down is itself the pause
-     * that the alert exists to create.
-     */
+    /** Required by the service when a critical alert was overridden. */
     overrideReason: { type: String, default: "" },
     overriddenBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     overriddenByName: { type: String, default: "" },
@@ -76,12 +57,7 @@ const PrescriptionLineSchema = new mongoose.Schema(
   { _id: true },
 );
 
-/**
- * A prescription.
- *
- * States from section 7.2: Created → Pending Dispensing → Partially Dispensed
- * → Dispensed. Set by the doctor on save, then advanced only by pharmacy.
- */
+/** Prescription. States (section 7.2) are set on save, then advanced only by pharmacy. */
 const PrescriptionSchema = new mongoose.Schema(
   {
     hospitalId: {
@@ -135,12 +111,7 @@ const PrescriptionSchema = new mongoose.Schema(
       default: "routine",
     },
 
-    /**
-     * What the patient's allergy list said when this was written.
-     *
-     * A snapshot, because an allergy recorded tomorrow does not change what the
-     * doctor was working from today — and the pharmacist needs to see both.
-     */
+    /** Allergy list as it stood at prescribing time. */
     allergySnapshot: {
       type: [{ substance: String, severity: String, _id: false }],
       default: [],
@@ -162,8 +133,7 @@ PrescriptionSchema.index(
 );
 // The pharmacy queue: what is waiting, urgent first, oldest first.
 PrescriptionSchema.index({ hospitalId: 1, status: 1, urgency: 1, createdAt: 1 });
-// The pharmacy's waiting count, answered from the index alone. Without
-// isDeleted in it, every waiting prescription was fetched just to be counted.
+// Index-only pharmacy waiting count (isDeleted must be in the key).
 PrescriptionSchema.index({ hospitalId: 1, isDeleted: 1, status: 1 });
 // The patient's medication history.
 PrescriptionSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });

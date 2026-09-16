@@ -2,14 +2,7 @@ import { RISK_BANDS } from "./news2.js";
 import { lateMinutes } from "./offlineWrites.js";
 import { toPatientBannerDto } from "../patient/patient.dto.js";
 
-/**
- * An observation, as the chart shows it.
- *
- * The band object travels with the score rather than only its key, because the
- * escalation policy is the useful part. A row reading "7" asks the reader to
- * remember a chart; a row reading "High — emergency assessment by a team with
- * critical care competencies" does not.
- */
+/** An observation for the chart; includes the full NEWS2 band so the escalation policy is shown. */
 export function toObservationDto(o) {
   const band = o.news2Band ? RISK_BANDS[o.news2Band] : null;
 
@@ -18,8 +11,7 @@ export function toObservationDto(o) {
     admissionId: o.admissionId ? String(o.admissionId._id || o.admissionId) : null,
     recordedAt: o.recordedAt,
     recordedBy: o.recordedByName || "",
-    // Minutes between charting and the server receiving it. Non-zero only for
-    // sets charted offline; the chart says so rather than passing them off as live.
+    // Minutes from charting to server receipt; non-zero only for offline-charted sets.
     syncedLateMinutes: o.clientOpId ? lateMinutes(o.recordedAt, o.createdAt) : 0,
 
     vitals: {
@@ -40,11 +32,7 @@ export function toObservationDto(o) {
     },
 
     news2: {
-      /**
-       * `complete: false` carries `total: null`, never a partial number.
-       * A nurse reading "NEWS 2" cannot tell it was computed without a
-       * respiratory rate, and would act on it as though it were complete.
-       */
+      // Incomplete sets give `total: null`, never a partial score that looks reassuring.
       complete: Boolean(o.news2Complete),
       total: o.news2Complete ? o.news2Total : null,
       scale: o.news2Scale || 1,

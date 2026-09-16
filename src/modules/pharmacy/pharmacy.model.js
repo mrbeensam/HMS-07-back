@@ -22,7 +22,7 @@ const DispensedLineSchema = new mongoose.Schema(
     strength: { type: String, default: "" },
     quantity: { type: Number, required: true, min: 1 },
     batches: { type: [DispensedBatchSchema], default: [] },
-    /** Frozen at dispensing. A price changed next week does not rewrite this bill line. */
+    /** Frozen at dispensing so later price changes do not alter the bill. */
     unitPrice: { type: Number, default: null },
     amount: { type: Number, default: 0 },
     unpriced: { type: Boolean, default: false },
@@ -30,14 +30,7 @@ const DispensedLineSchema = new mongoose.Schema(
   { _id: true },
 );
 
-/**
- * One handover at the pharmacy counter.
- *
- * A prescription dispensed in two visits — half today because stock ran short,
- * the rest tomorrow — has two of these. Each records exactly what left, from
- * which batches, who handed it over, and what allergy information they
- * acknowledged at that moment.
- */
+/** One handover at the pharmacy counter; a partial dispense produces several per prescription. */
 const DispensingSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -49,14 +42,7 @@ const DispensingSchema = new mongoose.Schema(
     lines: { type: [DispensedLineSchema], default: [] },
     totalAmount: { type: Number, default: 0 },
 
-    /**
-     * PH-03, as evidence.
-     *
-     * What the pharmacist was shown and confirmed: the allergy list as it stood
-     * at that moment, whether allergies had been recorded at all, and the
-     * prescriber's overrides they read. An acknowledgement without its content
-     * proves only that a box was ticked.
-     */
+    /** PH-03 evidence: the allergy list and overrides the pharmacist actually saw and confirmed. */
     allergyAcknowledgement: {
       acknowledgedAt: { type: Date, required: true },
       fingerprint: { type: String, required: true },
@@ -96,10 +82,7 @@ DispensingSchema.index({ hospitalId: 1, patientId: 1, dispensedAt: -1 });
 // Dispensings in a date range: the pharmacy report.
 DispensingSchema.index({ hospitalId: 1, dispensedAt: 1 });
 
-/**
- * Append-only, except the one field billing sets when it collects the charge.
- * Everything that describes what was handed over is fixed.
- */
+/** Append-only; only billing fields may change after creation. */
 DispensingSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete", "replaceOne", "findOneAndReplace"], function refuse(next) {
   next(new Error("A dispensing record cannot be deleted or replaced. The medicine has left the pharmacy."));
 });

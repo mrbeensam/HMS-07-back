@@ -1,36 +1,10 @@
 /**
- * A year in a mid-size hospital, generated straight through the models.
+ * Generates a year of a mid-size hospital through the models (validated) for perf tests.
  *
  *   npm run perf:seed                    # scale 0.05 — the CI size
  *   npm run perf:seed -- --scale 1       # 80k patients, ~4.5 million documents
  *
- * ---------------------------------------------------------------------------
- * Why through the models
- * ---------------------------------------------------------------------------
- * The point is to measure the API against data it could actually have written.
- * `Model.insertMany` casts, applies defaults and validates every document, so a
- * generated record the schema would refuse never reaches the database and
- * quietly makes a query look faster than it is.
- *
- * ---------------------------------------------------------------------------
- * Why one pass over the calendar
- * ---------------------------------------------------------------------------
- * The invariants that span collections — a bed is never in two admissions at
- * once, a reported test has results, a dispense never outruns its batch, a
- * finalised bill has lines and its payments add up — are cheap to keep when
- * events are generated in the order they happened, and expensive to repair
- * afterwards. So the generator walks the year day by day, and each visit,
- * admission and attendance produces its downstream records at the time they
- * would have happened. Stock is settled at the end from the dispenses recorded
- * against each batch, so every batch quantity is its ledger's running total.
- *
- * Deterministic: one seeded PRNG drives every choice, so the same scale on the
- * same day produces the same hospital. ObjectIds are the exception; nothing
- * measured depends on their values.
- *
- * Streaming: documents are flushed in batches as they are generated. Only the
- * patient register, beds and per-batch dispense totals stay in memory, so full
- * scale needs well under 1 GB of Node heap — the database is the big consumer.
+ * Walks the calendar day by day so cross-collection invariants hold; seeded PRNG, so deterministic.
  */
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
@@ -46,11 +20,11 @@ export const PERF_PASSWORD = "PerfPassword123!";
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-/** Asia/Kolkata has no daylight saving, so its wall clock is a fixed offset. */
+/** Asia/Kolkata has no DST, so a fixed offset is safe. */
 const IST = 330 * MIN;
 const TIMEZONE = "Asia/Kolkata";
 
-/** Full-scale volumes: one year of a mid-size hospital (Phase 10 brief). */
+/** Full-scale (scale 1) yearly volumes. */
 const FULL = Object.freeze({
   patients: 80_000,
   appointments: 300_000,
@@ -172,7 +146,7 @@ const STAGE_TIMESTAMP = { sample_collected: "sampleCollectedAt", in_progress: "s
 
 const MORNING_SLOTS = Array.from({ length: 16 }, (_, i) => 540 + i * 15); // 09:00–12:45
 const EVENING_SLOTS = Array.from({ length: 8 }, (_, i) => 960 + i * 15); // 16:00–17:45
-/** Sunday is quiet, Saturday a little under a weekday. Averages to 1.0 over a week. */
+/** Sunday quiet, Saturday lighter; averages to 1.0 over a week. */
 const WEEKDAY_FACTOR = { 0: 0.37, 6: 0.84 };
 const PHARMACY_PERIOD = 46 * DAY;
 
@@ -189,10 +163,8 @@ const AUDIT_ACTIONS = {
   admin: [["auth.login", "User", false, "Signed in"], ["user.update", "User", false, "Updated a user account"], ["report.run", "Report", false, "Ran a report"], ["record.breakglass.review", "BreakGlassGrant", false, "Reviewed an emergency access grant"]],
 };
 
-// ---------------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------------
 
+// ---- Helpers ----
 const oid = () => new mongoose.Types.ObjectId();
 const pad6 = (n) => String(n).padStart(6, "0");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -209,7 +181,7 @@ const addDaysStr = (dateStr, days) => {
 };
 const daysBetweenStr = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
 
-/** Mulberry32. Small, fast, and good enough that nobody can tell the hospital is fake. */
+/** Seeded Mulberry32 PRNG with sampling helpers. */
 export function makeRandom(seed) {
   let a = seed >>> 0;
   const next = () => {
@@ -237,7 +209,7 @@ export function makeRandom(seed) {
       const u = 1 - next();
       return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * next());
     },
-    /** Poisson for small means — a mean of 0.2 admissions a day must still produce some. */
+    /** Poisson for small means so a mean of 0.2 still yields events; normal approx above 30. */
     count(mean) {
       if (mean <= 0) return 0;
       if (mean < 30) {
@@ -252,7 +224,7 @@ export function makeRandom(seed) {
       }
       return Math.max(0, Math.round(r.normal(mean, Math.sqrt(mean))));
     },
-    /** Low indexes far more often than high ones: some patients are in every month. */
+    /** Favours low indexes, so some patients visit often. */
     skewed: (n, power = 1.6) => Math.min(n - 1, Math.floor(n * next() ** power)),
     distinct(list, n) {
       const out = new Set();
@@ -265,15 +237,8 @@ export function makeRandom(seed) {
 }
 
 /**
- * Batched inserts through the models, spread over worker threads.
- *
- * `Model.insertMany` hydrates, casts and validates every document, and for
- * documents with nested arrays — a lab order carries its whole frozen test
- * definition — that costs milliseconds each, on one core. Generating the
- * documents is cheap; validating them is the bottleneck. So batches are
- * BSON-encoded, which keeps ObjectIds and Dates intact across the thread
- * boundary, and validated and inserted by workers with their own connections.
- * In-flight batches are bounded so the heap stays flat however large the scale.
+ * Batched insertMany spread over worker threads, since validation is the bottleneck.
+ * Batches cross as BSON (keeps ObjectIds/Dates); in-flight batches are bounded to cap heap.
  */
 class Writer {
   constructor({ uri, workers = Number(process.env.PERF_SEED_WORKERS) || clamp(os.cpus().length - 6, 2, 6), batchSize = 1000 }) {
@@ -439,10 +404,8 @@ export async function loadDomain() {
   };
 }
 
-// ---------------------------------------------------------------------------
-// One hospital
-// ---------------------------------------------------------------------------
 
+// ---- One hospital ----
 export class HospitalGenerator {
   constructor({ code, name, scale, seed, now, writer, domain, passwordHash, emailDomain, log }) {
     Object.assign(this, { code, name, scale, writer, passwordHash, emailDomain, log });
@@ -488,10 +451,8 @@ export class HospitalGenerator {
     return this.manifest();
   }
 
-  // =========================================================================
-  // Reference data: the building, the staff, the formulary, the catalogue
-  // =========================================================================
 
+  // ---- Reference data: building, staff, formulary, catalogue ----
   async reference() {
     const { m, h, r, hospitalId } = this;
     await this.push(m.Hospital, {
@@ -616,12 +577,11 @@ export class HospitalGenerator {
       this.wards.push(ward);
     }
     this.wardById = new Map(this.wards.map((w) => [String(w._id), w]));
-    // The long-history patient's ICU bed is kept for them, so the stay the
-    // record and bedside endpoints are measured against always happens.
+    // Reserved for the long-history patient so the measured ICU stay always happens.
     this.longBed = this.wards.find((w) => w.code === "ICU1").beds[0];
     this.longBed.reserved = true;
 
-    // ---- Formulary and stock items -----------------------------------------
+    // ---- Formulary and stock items ----
     const medicineCount = Math.max(20, Math.round(300 * this.scale));
     this.medicines = [];
     outer: for (const maker of MAKERS) {
@@ -669,9 +629,7 @@ export class HospitalGenerator {
       };
       for (let k = 0; k <= currentPeriod; k += 1) {
         const receivedAt = this.yearStart + k * PHARMACY_PERIOD;
-        // A few old batches were short-dated: they expire after their last
-        // dispense and are still on the shelf today — expired stock the
-        // low-stock screen has to show.
+        // A few old batches are short-dated and still on the shelf: expired stock to show.
         const expiresOnShelf = k <= currentPeriod - 3 && r.chance(0.05);
         const expiry = expiresOnShelf ? receivedAt + PHARMACY_PERIOD + r.int(80, 150) * DAY : receivedAt + r.int(400, 900) * DAY;
         item.pharmacyBatches.push({
@@ -708,10 +666,8 @@ export class HospitalGenerator {
     }
   }
 
-  // =========================================================================
-  // The register
-  // =========================================================================
 
+  // ---- Patient register ----
   planPatients() {
     const { r } = this;
     const total = Math.max(200, Math.round(FULL.patients * this.scale));
@@ -724,8 +680,7 @@ export class HospitalGenerator {
     this.patients = times.map((createdAt, i) => this.makePatient(i, createdAt));
     this.seq.patient = total;
 
-    // How much of the register exists by the end of each day: an appointment on
-    // day d can only be for someone registered by then.
+    // Register size at end of each day: day-d events only use patients registered by then.
     this.eligible = [];
     let p = 0;
     for (let d = 0; d < 365; d += 1) {
@@ -733,8 +688,7 @@ export class HospitalGenerator {
       while (p < total && this.patients[p].createdAt < end) p += 1;
       this.eligible.push(Math.max(1, p));
     }
-    // The first few registrants are the long-history patients the record
-    // endpoints are measured against; the first of them is in ICU today.
+    // Long-history patients the record endpoints are measured against; the first is in ICU today.
     this.frequent = this.patients.slice(0, 5);
     this.longAdmissionDay = 364 - 40;
     this.longAdmissionAt = atIST(this.dateOf(this.longAdmissionDay), 10 * 60);
@@ -822,10 +776,8 @@ export class HospitalGenerator {
     return null;
   }
 
-  // =========================================================================
-  // A day
-  // =========================================================================
 
+  // ---- A day ----
   async simulateDay(d) {
     const date = this.dateOf(d);
     const dayStart = atIST(date, 0);
@@ -843,8 +795,8 @@ export class HospitalGenerator {
     await this.auditFor(d, dayStart, dayEnd, wf);
   }
 
-  // ---- OPD ----------------------------------------------------------------
 
+  // ---- OPD ----
   async appointmentsFor(d, date, dayStart, dow, wf) {
     const { r } = this;
     const futureFactor = d > 364 ? 0.9 * (1 - (d - 365) / 14) : 1;
@@ -862,8 +814,7 @@ export class HospitalGenerator {
     }
     for (let k = 0; k < count; k += 1) {
       const patient = this.randomPatient(d, { skewed: true });
-      // Today, the first doctor has a full clinic — the "my schedule" endpoint
-      // is measured against them.
+      // First doctor gets a full clinic today for the "my schedule" perf check.
       const doctor = d === 364 && k < 30 ? this.doctors[0] : r.pick(this.doctors);
       planned.push({ patient, doctor });
     }
@@ -1024,10 +975,7 @@ export class HospitalGenerator {
     return doc;
   }
 
-  /**
-   * What a signed consultation leads to: tests, a prescription, the dispense,
-   * and — sometimes — a bill for all of it.
-   */
+  /** Downstream of a signed consultation: labs, prescription, dispense and sometimes a bill. */
   async clinicalWork({ patient, doctor, department, consultation, at, labChance, rxChance, dispenseChance, billChance }) {
     const { r, m } = this;
     const labs = r.chance(labChance)
@@ -1069,8 +1017,8 @@ export class HospitalGenerator {
     for (const dsp of dispensings) await this.push(m.Dispensing, dsp);
   }
 
-  // ---- Laboratory ---------------------------------------------------------
 
+  // ---- Laboratory ---------------------------------------------------------
   makeLabOrders({ patient, doctor, departmentId, consultationId, admissionId, requestedAt, count }) {
     const { r } = this;
     const groupNumber = `LRQ-${pad6(this.next("lab_group"))}`;
@@ -1272,8 +1220,8 @@ export class HospitalGenerator {
       }));
   }
 
-  // ---- Pharmacy -----------------------------------------------------------
 
+  // ---- Pharmacy -----------------------------------------------------------
   makePrescription({ patient, doctor, consultationId, admissionId, at }) {
     const { r } = this;
     const lines = r.distinct(this.medicines, r.weighted([[1, 0.25], [2, 0.35], [3, 0.25], [4, 0.15]])).map((med) => {
@@ -1412,6 +1360,7 @@ export class HospitalGenerator {
     );
   }
 
+
   // ---- Billing ------------------------------------------------------------
 
   /**
@@ -1529,8 +1478,8 @@ export class HospitalGenerator {
     for (const p of payments) await this.push(m.Payment, p);
   }
 
-  // ---- Emergency ----------------------------------------------------------
 
+  // ---- Emergency ----------------------------------------------------------
   async emergencyFor(d, dayStart, dayEnd, wf) {
     const { r, now } = this;
     const visits = [];
@@ -1662,8 +1611,8 @@ export class HospitalGenerator {
     return patient;
   }
 
-  // ---- Inpatients ---------------------------------------------------------
 
+  // ---- Inpatients ---------------------------------------------------------
   async admissionsFor(d, dayStart, dayEnd, requests) {
     const { r } = this;
     const planned = r.count((FULL.admissions * this.scale * 0.77) / 365);
@@ -1725,10 +1674,8 @@ export class HospitalGenerator {
   }
 
   /**
-   * Admit, if a bed is free at that moment — and generate the whole stay.
-   *
-   * Beds carry the time they next fall free. Admissions are processed in time
-   * order, so a bed claimed here can never overlap another stay.
+   * Admits if a bed is free and generates the whole stay.
+   * Beds track when they fall free; requests are processed in time order, so stays never overlap.
    */
   async admit({ patient, at, doctor, nurse = null, admissionType, bed: forcedBed = null, los = null, noTransfer = false }) {
     const { r, m, now } = this;
@@ -1837,7 +1784,7 @@ export class HospitalGenerator {
     if (!current) patient.lastDischargeAt = Math.max(patient.lastDischargeAt, end);
     this.touch(patient, at);
 
-    // ---- The stay ----------------------------------------------------------
+    // ---- The stay ----
     const stayEnd = Math.min(end, now);
     const wardAt = (t) => (transfer && t >= transfer.at ? transfer.ward : ward);
     Object.assign(admission, await this.observations({ admission, patient, from: at, to: stayEnd, wardAt, current }));
@@ -1946,8 +1893,7 @@ export class HospitalGenerator {
         createdAt: new Date(t),
         updatedAt: new Date(t),
       };
-      // Escalations are answered within the hour — except the last two hours'
-      // on the ward right now, and the odd one nobody ever closed.
+      // Most escalations are acknowledged; recent ones on current patients stay open.
       if (escalation.required && !(current && now - t < 2 * HOUR) && r.chance(0.995)) {
         const doctor = r.pick(this.doctors);
         Object.assign(doc, {
@@ -1980,7 +1926,7 @@ export class HospitalGenerator {
       diastolic: Math.round(clamp(r.normal(80 - 10 * a, 8), 35, 130)),
       pulse: Math.round(clamp(r.normal(78 + 35 * a, 9), 35, 180)),
       consciousness: a > 0.75 && r.chance(0.25) ? "confusion" : "alert",
-      // Now and then a temperature is not taken: an incomplete set, never scored.
+      // Occasional missing temperature: an incomplete set that NEWS2 does not score.
       temperatureC: r.chance(0.04) ? null : Math.round(clamp(r.normal(36.9 + 1.1 * a, 0.35), 34.5, 41) * 10) / 10,
     };
   }
@@ -2009,8 +1955,8 @@ export class HospitalGenerator {
     }
   }
 
-  // ---- Audit --------------------------------------------------------------
 
+  // ---- Audit --------------------------------------------------------------
   async auditFor(d, dayStart, dayEnd, wf) {
     const { r, m } = this;
     const count = r.count(((FULL.auditEntries * this.scale) / 365) * wf);
@@ -2041,18 +1987,12 @@ export class HospitalGenerator {
     }
   }
 
-  // =========================================================================
-  // Settling: stock, the register, beds, counters
-  // =========================================================================
+
+  // ---- Settling: stock, register, beds, counters ----
 
   /**
-   * The ledger, from what was dispensed.
-   *
-   * Each pharmacy batch arrived by transfer from a store batch of the same
-   * number, received from a supplier; every dispense recorded against it
-   * during the year is a movement, and what is left is its quantity on hand.
-   * Balances are computed in time order, so `balanceAfter` never goes below
-   * zero and the batch equals the sum of its movements.
+   * Builds the stock ledger from recorded dispenses: receipt, transfer, then dispenses in time order,
+   * so balanceAfter never goes negative and each batch equals the sum of its movements.
    */
   async settleInventory() {
     const { r, m, now, hospitalId } = this;
@@ -2123,7 +2063,7 @@ export class HospitalGenerator {
     }
     this.busiestItem = busiest?.id ?? null;
 
-    // ---- Consumables: received by the store, issued to departments --------
+    // ---- Consumables: received by the store, issued to departments ----
     const batchesPerItem = Math.max(1, Math.round((FULL.stockBatches * this.scale - batches) / this.consumables.length));
     const receipts = this.consumables.length * batchesPerItem;
     const issuesPerBatch = Math.max(1, Math.round((FULL.stockMovements * this.scale - movements - receipts) / receipts));
@@ -2164,8 +2104,7 @@ export class HospitalGenerator {
       item.usable = usable;
     }
 
-    // Reorder levels last, from the stock that is actually there: a few items
-    // are genuinely low, which is what the low-stock screen exists to find.
+    // Reorder levels set from actual stock; a few items are deliberately low.
     for (const item of [...this.medicineItems, ...this.consumables]) {
       const low = r.chance(0.06);
       await this.push(m.InventoryItem, {
@@ -2221,8 +2160,7 @@ export class HospitalGenerator {
       });
     }
 
-    // Counters continue from what was issued, so anything created after the
-    // seed gets the next number rather than colliding with a generated one.
+    // Counters continue from the seed so later records do not collide with generated numbers.
     const counters = { ...this.seq, [`token:${this.today}`]: this.todayTokens ?? 0 };
     for (const [key, seq] of Object.entries(counters)) await this.push(m.Counter, { hospitalId, key, seq });
     void now;
@@ -2257,20 +2195,12 @@ export class HospitalGenerator {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Entry points
-// ---------------------------------------------------------------------------
+
+// ---- Entry points ----
 
 /**
- * Seed an EMPTY database the caller has already connected to, at `uri`.
- *
- * Refuses a non-empty one rather than dropping it: this never deletes data it
- * did not just create.
- *
- * Secondary indexes are built once at the end rather than maintained on every
- * insert — a bulk build over sorted keys is several times faster, and the
- * unique ones double as a check that the generator kept its invariants (one
- * bill per charge, one number per appointment).
+ * Seeds an EMPTY, already-connected database; refuses a non-empty one rather than dropping it.
+ * Indexes are built at the end: faster in bulk, and unique ones verify the generator's invariants.
  */
 export async function seedVolume({ scale = 0.05, uri, log = console.log, now = Date.now() } = {}) {
   mongoose.set("autoIndex", false);
@@ -2280,8 +2210,7 @@ export async function seedVolume({ scale = 0.05, uri, log = console.log, now = D
   }
   const started = performance.now();
   const writer = new Writer({ uri });
-  // One real bcrypt hash at production cost, so a measured login costs what a
-  // real one does.
+  // Real bcrypt cost so measured logins are realistic.
   const passwordHash = await bcrypt.hash(PERF_PASSWORD, 12);
   let peakRss = 0;
   const sampler = setInterval(() => {
@@ -2292,8 +2221,7 @@ export async function seedVolume({ scale = 0.05, uri, log = console.log, now = D
     const hospitals = [];
     for (const spec of [
       { code: "PRF", name: "Perf General Hospital", scale, seed: 20260914, emailDomain: "perf.test" },
-      // A second tenant at a tenth of the size, so every query's hospital
-      // filter is doing work rather than matching the whole collection.
+      // Small second tenant so hospital filters actually filter.
       { code: "PRB", name: "Perf Branch Hospital", scale: scale * 0.1, seed: 4242, emailDomain: "prb.perf.test" },
     ]) {
       log(`Seeding ${spec.name} at scale ${spec.scale}`);
@@ -2311,9 +2239,7 @@ export async function seedVolume({ scale = 0.05, uri, log = console.log, now = D
     }
     const indexSeconds = Math.round((performance.now() - indexStarted) / 100) / 10;
 
-    // Bills are written straight to the collection here, not through the
-    // billing service, so the department it stamps on generation is stamped
-    // now, by the same rule.
+    // Bills bypassed the billing service, so stamp their department with the same rule now.
     log("Stamping bill departments");
     const { backfillBillDepartments } = await import("../src/modules/billing/billDepartment.js");
     await backfillBillDepartments();
@@ -2373,8 +2299,7 @@ async function main() {
   }
 }
 
-// The main-thread check matters: seed workers import this module for its models,
-// and must not start a second seed of their own.
+// Seed workers import this module, so only the main thread may start a seed.
 if (isMainThread && import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().then(
     () => process.exit(0),

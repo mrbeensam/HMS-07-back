@@ -11,11 +11,7 @@ import {
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Fields the system owns. Stripped from every update payload rather than
- * trusted to be absent — RG-03 says the patient ID cannot be edited after it is
- * issued, and the only way to guarantee that is to make it unreachable.
- */
+/** System-owned fields, stripped from every update (RG-03: patient ID is never editable). */
 const IMMUTABLE = [
   "patientId",
   "hospitalId",
@@ -26,40 +22,17 @@ const IMMUTABLE = [
   "createdAt",
 ];
 
-// ---------------------------------------------------------------------------
-// Search
-// ---------------------------------------------------------------------------
-//
-// One box, three kinds of term — a name, a hospital number, a phone number —
-// and every one of them answered from an index range. An unanchored regex
-// ("contains") cannot use an index at all: on an 80,000-patient register each
-// keystroke read every patient in the hospital.
-//
-// Names match from the start of the first or last name, case-insensitively.
-// Numbers match from the start. Every piece of user text is escaped before it
-// reaches a pattern.
 
-/**
- * "Starts with", as a range under NAME_COLLATION.
- *
- * U+FFFF carries the highest primary weight in ICU collation, after every real
- * character, so [prefix, prefix + U+FFFF) holds exactly the names beginning
- * with the prefix — and, unlike a regex, it is a bound the collated index can
- * seek to.
- */
+// ---- Search ----
+// Names, hospital numbers and phones all match as escaped, anchored prefixes so indexes are used.
+
+/** "Starts with" as an index range under NAME_COLLATION (U+FFFF sorts after every character). */
 const startsWith = (prefix) => ({ $gte: prefix, $lt: `${prefix}￿` });
 
 /** "PRF-P000123", or the start of one. Always contains the hyphen. */
 const HOSPITAL_NUMBER = /^[A-Z0-9]+-P?\d*$/;
 
-/**
- * The stored forms a mobile number beginning with these digits can take.
- *
- * `phoneSchema` keeps what the desk typed: ten digits, or a country code in
- * front with or without "+" and a separator. Each form is an anchored prefix —
- * a tight range on the mobile index — where an unanchored or suffix match reads
- * every key. The country code spelled out is 91, the one these hospitals see.
- */
+/** Anchored prefixes for each stored form of a mobile number (with or without +91 and separator). */
 function phonePrefixes(digits) {
   const national = digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
   const forms = new Set([
@@ -119,11 +92,7 @@ async function numberBranches(hospitalId, term) {
   return or;
 }
 
-/**
- * Ids of the patients a search term finds, for other modules' search boxes —
- * the laboratory and pharmacy queues, the bills list — so every screen that
- * finds a patient finds the same ones, the same way.
- */
+/** Patient ids matching a search term, shared by other modules' search boxes (lab, pharmacy, bills). */
 export async function findPatientIds(hospitalId, search, limit = 100) {
   requireHospital(hospitalId, "findPatientIds");
   const term = String(search ?? "").trim();
@@ -142,26 +111,15 @@ export async function findPatientIds(hospitalId, search, limit = 100) {
 
 class PatientService {
   /**
-   * Candidates worth scoring.
-   *
-   * Deliberately a wide net on indexed fields — phone, or either name — then
-   * scored in memory. Scoring in the database would mean either a text index
-   * that cannot express "similar name", or loading every patient in the
-   * hospital, which on a 200,000-record register is not a query anyone wants
-   * on the registration screen.
-   *
-   * Numbers and names are two queries. A name lookup needs the case-insensitive
-   * collation and a phone lookup must not have it, and a single query mixing
-   * the two can use neither index. Separate also means sixty people called
-   * "Priya" cannot crowd out the one record with the same mobile number.
+   * Duplicate candidates via indexed fields, scored in memory. Numbers and names are separate
+   * queries: only names use the collation, and common names cannot crowd out a phone match.
    */
   async #candidatesFor(hospitalId, details) {
     const base = { hospitalId, isDeleted: false };
     const phone = normalisePhone(details.mobile);
 
     const byNumber = [];
-    // Every stored form of the number, so a record kept as +919876543210 is
-    // still found when the desk types 9876543210.
+    // Every stored form, so +919876543210 is found from 9876543210.
     if (phone) for (const rx of phonePrefixes(phone)) byNumber.push({ mobile: rx }, { alternatePhone: rx });
     if (details.abhaNumber) byNumber.push({ abhaNumber: details.abhaNumber });
 
@@ -190,10 +148,7 @@ class PatientService {
 
     const { confirmedNotDuplicate, ...details } = data;
 
-    // Re-run the check here even though the client was expected to call it
-    // first. A client-side check is a convenience; this is the control. Two
-    // desks registering the same walk-in twenty seconds apart would both have
-    // seen a clean check.
+    // Re-checked server-side: two desks may register the same walk-in after clean client checks.
     const dup = await this.checkDuplicates(hospitalId, details);
     if (dup.mustConfirm && !confirmedNotDuplicate) {
       throw new AppError(
@@ -221,9 +176,7 @@ class PatientService {
     const seq = await nextSequence(hospitalId, "patient");
     const patientId = `${hospital?.code || "HMS"}-P${String(seq).padStart(6, "0")}`;
 
-    // An allergy list supplied at registration is itself the act of asking, so
-    // the tri-state flips. Omitting the field leaves it false — "nobody asked" —
-    // which is what the banner will say.
+    // Supplying allergies counts as having asked; omitting them leaves "not asked".
     const allergies = (details.allergies || []).map((a) => ({
       ...a,
       notedBy: actor.id,
@@ -248,13 +201,7 @@ class PatientService {
     return patient;
   }
 
-  /**
-   * RG-04: one search returns the patient with enough to recognise them.
-   *
-   * Searches patient ID, name and phone in one box. Reception has a queue in
-   * front of them and does not want to choose a field first. See "Search"
-   * above for how each kind of term is matched.
-   */
+  /** RG-04: one search box over patient ID, name and phone. */
   async list({ hospitalId, page, limit, search, status, gender, sortBy, sortDir }) {
     requireHospital(hospitalId, "patientService.list");
     const query = { hospitalId, isDeleted: false };
@@ -293,12 +240,8 @@ class PatientService {
   }
 
   /**
-   * One name, in alphabetical order: first-name matches, then surname matches.
-   *
-   * Two index-ordered reads rather than one "first OR last name" query sorted
-   * by registration date. That query has to fetch and sort every match before
-   * it can return twenty — a thousand documents for "Mee" on a full register —
-   * where each of these reads exactly the page it returns.
+   * First-name matches, then surname matches, alphabetically. Two index-ordered reads so only
+   * the returned page is fetched, not every match.
    */
   async #listByNamePrefix({ query, prefix, page, limit }) {
     const safePage = Math.max(1, Number(page) || 1);
@@ -344,17 +287,8 @@ class PatientService {
   }
 
   /**
-   * A wristband or specimen label, scanned.
-   *
-   * A bare code is looked up as BOTH a patient number and a sample number, and
-   * must match exactly one. Today the two formats cannot collide (`CGH-P000001`
-   * against `SMP-000001`), but if a hospital code ever made them collide the
-   * answer is a refusal asking for the 2D code — never whichever query happened
-   * to come back first.
-   *
-   * A specimen matches on the order's CURRENT sample number only. A rejected
-   * tube keeps its old label, and that label must not scan back to an order
-   * whose results will come from a different tube.
+   * Resolve a scanned wristband or specimen label. A bare code must match exactly one of patient
+   * or sample. Only the current sample number matches, so a rejected tube's label does not.
    */
   async resolveScan(hospitalId, raw) {
     requireHospital(hospitalId, "patientService.resolveScan");
@@ -380,9 +314,7 @@ class PatientService {
     }
     if (patient) return { kind: "patient", id: parsed.id, patient };
 
-    // The populated patient is re-checked against the tenant rather than
-    // trusted because the order was: a reference is only as scoped as the
-    // write that created it.
+    // Re-check the populated patient's tenant; a reference is not trusted just because the order is.
     const orderPatient = order?.patientId;
     if (orderPatient && !orderPatient.isDeleted && String(orderPatient.hospitalId) === String(hospitalId)) {
       return { kind: "specimen", id: parsed.id, patient: orderPatient, order };
@@ -397,8 +329,7 @@ class PatientService {
 
     const safe = { ...patch };
     for (const field of IMMUTABLE) delete safe[field];
-    // Status is a consequence of appointments, admissions and discharges, not
-    // something reception sets by hand.
+    // Status follows appointments/admissions; allergies have their own clinical endpoint.
     delete safe.status;
     delete safe.allergies;
     delete safe.allergiesRecorded;
@@ -417,15 +348,8 @@ class PatientService {
   }
 
   /**
-   * Record the allergy history.
-   *
-   * Separate from `update` because it is a clinical act with a different grant:
-   * reception may correct a misspelled address, but stating that a patient has
-   * no known allergies is a clinical assertion that goes on the banner and into
-   * the prescribing checks.
-   *
-   * `recorded: true` with an empty list is the meaningful case — it is how
-   * "asked, and there are none" gets said.
+   * Record allergy history: a clinical act, separate from `update`.
+   * `recorded: true` with an empty list means "asked, none known".
    */
   async setAllergies(actor, id, { allergies, recorded }) {
     const hospitalId = actor.hospitalId;
@@ -440,8 +364,7 @@ class PatientService {
       const prior = existing.get(String(a.substance).toLowerCase());
       return {
         ...a,
-        // Attribution follows the original entry. Editing a reaction
-        // description should not silently reassign who first identified it.
+        // Keep the original attribution when an existing entry is edited.
         notedBy: prior?.notedBy || actor.id,
         notedByName: prior?.notedByName || actor.name,
         notedAt: prior?.notedAt || new Date(),
@@ -455,13 +378,7 @@ class PatientService {
     return patient;
   }
 
-  /**
-   * Move a patient through the states in section 7.1.
-   *
-   * Called by the appointment, admission and discharge services — never exposed
-   * as a route, because the state is a consequence of those events rather than
-   * a field anyone edits.
-   */
+  /** Patient state change (section 7.1). Internal to other services; never a route. */
   async setStatus(id, hospitalId, status, session = null) {
     requireHospital(hospitalId, "patientService.setStatus");
     const opts = { new: true };

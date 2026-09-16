@@ -5,25 +5,12 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { startHarness, ok } from "./harness.js";
 
-/**
- * Tenant isolation — every id a route accepts, tried with another hospital's.
- *
- * Two hospitals seeded identically through the API, so every foreign id used
- * below names a document that really exists. A random ObjectId would prove only
- * that a missing document is missing; the failure this suite hunts is a lookup
- * that finds the OTHER hospital's document because the filter forgot the tenant.
- *
- *   - every route with an id in its path answers 404 for a foreign id, and the
- *     foreign hospital's data is byte-for-byte unchanged afterwards;
- *   - a route added to a routes file without a row here fails the coverage test;
- *   - list filters, body references, reports, audit, scanning, offline replay,
- *     hospital settings and sessions keep to the caller's hospital.
- *
- * Hospital A ("Alpha") is always the caller; hospital B ("Bravo") is always the
- * target. Every B name carries a word that no A document contains, so a leak
- * shows up as text in a response, not only as a wrong status.
- */
 
+/**
+ * Tenant isolation: hospital A's users hit every id route, list filter and body reference with
+ * hospital B's real ids; each must be refused and leave B's data unchanged. B's names carry
+ * sentinel words so a leak shows as text. A route missing from the tables fails the coverage test.
+ */
 let h;
 const A = {};
 const B = {};
@@ -244,10 +231,8 @@ async function seedHospital(into, s) {
   into.draftBillLine = withService.lines.find((l) => l.description === `${s.word} dressing`).id;
 }
 
-// ---------------------------------------------------------------------------
-// Assertions shared by every section
-// ---------------------------------------------------------------------------
 
+// ---- Shared assertions ----
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 let foreignIds = [];
 
@@ -263,14 +248,7 @@ function assertNothingOfB(res, label, { allow = [] } = {}) {
   }
 }
 
-/**
- * Everything a hospital owns, serialised per collection.
- *
- * Compared before and after a request, so a refused write that nevertheless
- * touched the document — an update issued before the tenant check, a counter
- * bumped, an audit entry filed under the wrong hospital — is caught even when
- * the status code is right.
- */
+/** Per-collection snapshot of a hospital's data, to catch a refused write that still touched it. */
 async function tenantState(hospitalId, { skip = /^$/ } = {}) {
   const oid = new h.mongoose.Types.ObjectId(hospitalId);
   const db = h.mongoose.connection.db;
@@ -289,9 +267,7 @@ function changedCollections(before, afterState) {
   );
 }
 
-// The caller's own hospital legitimately records the attempt (audit), keeps its
-// sessions warm, may reserve a number before refusing, and creates its billing
-// settings row on first use; none of that is data created for the refused request.
+// The caller's own audit, sessions, counters and billing settings may change on a refused request.
 const OWN_BOOKKEEPING = /audit|session|counter|billingsettings/i;
 
 before(async () => {
@@ -307,19 +283,12 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// The route table
-// ---------------------------------------------------------------------------
+
+// ---- The route table ----
 
 /**
- * Every route with an id in its path, called as hospital A's user holding the
- * permission, with hospital B's id. `ids` maps each path parameter to a key of
- * B's seeded resources. Bodies are VALID and reference A's own resources, so
- * validation passes and the request actually reaches the lookup under test.
- *
- * `last` rows end a document's life (discharge, cancel, delete) and run after
- * the rows that need the document open — so if one of them did leak, it cannot
- * mask a leak further down the table.
+ * Id routes called by A with B's ids (`ids` maps params to B's seed keys). Bodies are valid so the
+ * lookup is reached. `last` rows end a document's life, so they run after the rest.
  */
 const SWEEP = [
   // admissions
@@ -346,8 +315,7 @@ const SWEEP = [
   { method: "POST", route: "/appointments/:id/no-show", as: "reception", ids: { id: "appointment" }, last: true },
   { method: "POST", route: "/appointments/:id/cancel", as: "reception", ids: { id: "appointment" }, body: { reason: "Patient rang to cancel" }, last: true },
 
-  // audit — the patient is looked up in A's hospital first, so another
-  // hospital's patient is not found, like every other per-patient route.
+  // audit
   { method: "GET", route: "/audit/patient/:patientId", as: "admin", ids: { patientId: "patient" } },
 
   // auth
@@ -464,11 +432,7 @@ const EXCLUDED = {
     "`role` names a role from a fixed enum, not a tenant resource; covered by the roles test below.",
 };
 
-/**
- * Routes with no id in the path. GETs are listed with the role that reads them
- * and are checked for B's data; writes name where their tenant-bearing inputs
- * are covered, so a new one has to say how it is scoped.
- */
+/** Routes with no id in the path: GETs are checked for B's data; writes state how they are scoped. */
 const NO_ID_READS = [
   { route: "/dashboard/summary", as: ["admin", "doctor", "nurse", "pharmacist", "store", "billing"] },
   { route: "/hospital", as: "admin" },
@@ -623,10 +587,8 @@ test("coverage: every mounted route is in the table, and every table row is a re
   );
 });
 
-// ---------------------------------------------------------------------------
-// The sweep
-// ---------------------------------------------------------------------------
 
+// ---- The sweep ----
 test("sweep: another hospital's id is not found on any route, and nothing of theirs changes", async (t) => {
   const rows = [...SWEEP.filter((r) => !r.last), ...SWEEP.filter((r) => r.last)];
   for (const row of rows) {
@@ -660,10 +622,8 @@ test("sweep: another hospital's id is not found on any route, and nothing of the
   }
 });
 
-// ---------------------------------------------------------------------------
-// Lists filtered by a foreign id
-// ---------------------------------------------------------------------------
 
+// ---- Lists filtered by a foreign id ----
 const LIST_FILTERS = [
   { as: "doctor", path: () => `/admissions?wardId=${B.ward}` },
   { as: "doctor", path: () => `/admissions?doctorId=${B.doctorId}` },
@@ -735,15 +695,12 @@ test("lists with no id in the path show nothing of the other hospital, even when
   }
 });
 
-// ---------------------------------------------------------------------------
-// Body references to another hospital's documents
-// ---------------------------------------------------------------------------
+
+// ---- Body references to another hospital's documents ----
 
 /**
- * Creates and updates that name another hospital's document in the body.
- * Each must be refused — 404, or 400 naming the reference — and leave both
- * hospitals exactly as they were. `ref` is what the refusal has to be about, so
- * a request refused for some unrelated reason does not count as a pass.
+ * Writes naming B's document in the body: refused with both hospitals unchanged.
+ * `ref` must match the refusal, so a refusal for an unrelated reason does not pass.
  */
 const BODY_REFS = [
   { as: "doctor", method: "POST", path: "/consultations", ref: /patient/i, body: () => ({ patientId: B.patient, type: "opd" }) },
@@ -838,9 +795,7 @@ test("a body naming another hospital's document is refused, and nothing is creat
       const afterA = await tenantState(A.hospitalId, { skip: OWN_BOOKKEEPING });
       const afterB = await tenantState(B.hospitalId);
 
-      // Stock movements refuse an unknown batch as a 409 BATCH_NOT_FOUND inside
-      // their batch-validation result. That is the same answer a batch that
-      // exists nowhere gets, so it reveals nothing and counts as a refusal.
+      // Stock movements answer 409 BATCH_NOT_FOUND for any unknown batch; that reveals nothing.
       const notFoundConflict = res.status === 409 && /_NOT_FOUND$/.test(res.body.error?.code || "");
       assert.ok([400, 404].includes(res.status) || notFoundConflict, `expected a refusal, got ${res.status}: ${JSON.stringify(res.body)}`);
       assert.match(JSON.stringify(res.body.error), row.ref, "refused, but not because of the foreign reference");
@@ -863,10 +818,8 @@ test("read-only checks given another hospital's patient answer nothing about the
   assert.deepEqual(duplicates.body.data.matches, []);
 });
 
-// ---------------------------------------------------------------------------
-// Reports, audit, break-the-glass, scanning
-// ---------------------------------------------------------------------------
 
+// ---- Reports, audit, break-the-glass, scanning ----
 const REPORT_KEYS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency", "doctor_activity"];
 
 test("reports refuse another hospital's department, as JSON, CSV, Excel and PDF", async () => {
@@ -963,16 +916,10 @@ test("scanning another hospital's wristband or tube is a miss indistinguishable 
   assert.deepEqual(byNumber.body, byMissing.body);
 });
 
-// ---------------------------------------------------------------------------
-// Offline replay, hospital settings, sessions
-// ---------------------------------------------------------------------------
 
-/**
- * The idempotency key is unique per (hospitalId, clientOpId). Two devices in
- * two hospitals generating the same id is unlikely but not impossible, and a
- * lookup that forgot the tenant would hand one hospital's nurse the other's
- * observation as a "replay".
- */
+// ---- Offline replay, hospital settings, sessions ----
+
+// Idempotency is keyed per (hospitalId, clientOpId); a tenant-blind lookup would replay B's record.
 test("offline replay: an operation id already used in another hospital is a new record here, not theirs", async () => {
   const { ObservationModel, NursingNoteModel } = await import("../../src/modules/nursing/nursing.model.js");
 

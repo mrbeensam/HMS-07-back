@@ -1,9 +1,8 @@
 import { AppError } from "../utils/AppError.js";
 
 /**
- * Parses `{body, params, query}` as one object and writes the result to
- * `req.validated`. Controllers read only from there — never from `req.body` —
- * so an unvalidated field cannot reach a service by being forgotten.
+ * Validates `{body, params, query}` into `req.validated`. Controllers read only from there,
+ * never `req.body`, so unvalidated fields cannot reach a service.
  */
 function validateRequest(schema) {
   return (req, _res, next) => {

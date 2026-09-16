@@ -32,18 +32,11 @@ const QUEUE = requirePermission(P.LAB_QUEUE_VIEW);
 const WORK = requirePermission(P.LAB_RESULTS_MANAGE);
 const READ = requirePermission(P.LAB_QUEUE_VIEW, P.LAB_REPORTS_VIEW, P.LAB_REQUEST_CREATE);
 
-/**
- * Acknowledging a critical result means taking clinical responsibility for it.
- * The lab cannot close its own critical call, and neither can a nurse — the
- * same rule as NEWS2 escalations: the alert is closed by someone who can act.
- */
+/** Critical results are acknowledged only by someone who can act clinically (not lab or nurses). */
 const ACKNOWLEDGE = requirePermission(P.CONSULTATION_MANAGE);
 
 const CATALOGUE_READ = requirePermission(P.LAB_REQUEST_CREATE, P.LAB_QUEUE_VIEW, P.HOSPITAL_CONFIG);
-// Administration only. A catalogue entry carries the test's price, and spec 6.4
-// says laboratory staff CANNOT "access pharmacy, billing or admin functions"
-// (PHASES 6: prices are set by administration). LAB_RESULTS_MANAGE used to be
-// here, which let the bench set what a test is charged at.
+// Admin only: catalogue entries carry prices, which lab staff must not set (spec 6.4).
 const CATALOGUE_WRITE = requirePermission(P.HOSPITAL_CONFIG);
 
 // ---- Catalogue (literal paths first) ---------------------------------------

@@ -1,15 +1,11 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 
-/**
- * US-41: a report as an Excel workbook or a PDF.
- *
- * Both are built from the same object the screen draws and the CSV carries —
- * summary, day-by-day series, table — so the formats cannot disagree about a
- * number. Like every report, neither names a patient; both say so on the page,
- * because an export is read by people who never saw the screen that promised it.
- */
 
+/**
+ * US-41: report export to Excel or PDF, built from the same report object as the screen and CSV.
+ * Aggregate only; each export states that it names no patient.
+ */
 const INR = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 const RUPEES = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -38,10 +34,7 @@ export function generatedAtText(date, timeZone) {
   }).format(date);
 }
 
-/**
- * A summary value as a reader should see it. Null is "nothing to measure" —
- * a median of no waits — and is shown as a dash so it never reads as zero.
- */
+/** Format a summary value. Null is shown as a dash, never as zero. */
 export function formatSummary({ value, unit }, { rupee = "₹" } = {}) {
   if (value === null || value === undefined) return "—";
   switch (unit) {
@@ -69,17 +62,14 @@ function headerLines(report, meta) {
   ];
 }
 
+
 // ---------------------------------------------------------------------------
 // Excel
 // ---------------------------------------------------------------------------
 
 /**
- * Three sheets: the summary with the filters it was run with, the table, and
- * the day-by-day series. Numbers stay numbers so a column still sums.
- *
- * Text is written as text cells. ExcelJS only writes a formula when handed a
- * `{ formula }` object, so a department named "=HYPERLINK(...)" is inert here —
- * the protection the CSV needs its apostrophe for.
+ * Workbook with Summary, Table and By day sheets. Strings are plain text cells, so
+ * formula injection is inert (ExcelJS only writes `{ formula }` objects as formulas).
  */
 export async function toXlsx(report, meta) {
   const workbook = new ExcelJS.Workbook();
@@ -96,7 +86,7 @@ export async function toXlsx(report, meta) {
   summary.addRow([]);
   summary.addRow(["Measure", "Value", "Unit"]).font = bold;
   for (const item of report.summary) {
-    // Null stays a visible dash, never an empty cell a formula would read as zero.
+    // Null as a dash, not an empty cell that formulas read as zero.
     summary.addRow([item.label, item.value ?? "—", item.unit ?? ""]);
   }
 
@@ -131,15 +121,12 @@ export async function toXlsx(report, meta) {
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
+
 // ---------------------------------------------------------------------------
 // PDF
 // ---------------------------------------------------------------------------
 
-/**
- * The standard PDF fonts carry Windows-1252 only, which has no rupee sign; a
- * "₹" would print as a stray glyph. "Rs." is how a printed Indian invoice
- * writes it anyway.
- */
+/** Standard PDF fonts are Windows-1252 and lack "₹", so it is written as "Rs.". */
 const pdfText = (value) => String(value ?? "").replace(/₹/g, "Rs.");
 
 function cellText(key, value) {
@@ -148,11 +135,7 @@ function cellText(key, value) {
   return pdfText(value);
 }
 
-/**
- * A4, landscape when the table is wide. The table header repeats on every
- * page and every page carries its number and the no-patient notice, because a
- * printed page gets separated from the first one.
- */
+/** A4 PDF, landscape for wide tables. Header row and footer notice repeat on every page. */
 export function toPdf(report, meta) {
   return new Promise((resolve, reject) => {
     const columns = report.table.columns;
@@ -262,8 +245,7 @@ export function toPdf(report, meta) {
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i += 1) {
       doc.switchToPage(i);
-      // Written inside the bottom margin; lifting the margin for the footer
-      // stops pdfkit treating it as overflow and starting a new page.
+      // Zero the bottom margin while writing, or pdfkit treats the footer as overflow.
       const saved = doc.page.margins.bottom;
       doc.page.margins.bottom = 0;
       doc.font("Helvetica").fontSize(7.5).fillColor(muted).text(

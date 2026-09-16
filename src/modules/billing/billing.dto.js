@@ -4,13 +4,7 @@ import { PAYMENT_METHOD_LABELS, AGING_LABELS } from "./billRules.js";
 
 const rupees = (paise) => (paise === null || paise === undefined ? null : fromPaise(paise));
 
-/**
- * The patient as billing may see them.
- *
- * Name, number, age, sex and a phone to call about an unpaid bill. Not the
- * clinical identity banner — that carries allergies, and section 2 gives billing
- * "charges only".
- */
+/** Patient as billing sees them: identity and phone only, not the banner with allergies (section 2). */
 export function toBillPatientDto(p) {
   if (!p || typeof p !== "object" || !p.patientId) return p ? { id: String(p) } : null;
   return {

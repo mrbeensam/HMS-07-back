@@ -1,19 +1,11 @@
 import { formatRupees } from "./money.js";
 
-/**
- * Bill and payment rules — section 7: "Draft, Finalised, Partially Paid, Paid.
- * Charges may be added only while Draft. Finalised bills accept payment, not
- * edits."
- */
 
+/** Bill and payment rules (section 7): charges only while draft; finalised bills take payments, not edits. */
 export const BILL_STATUSES = Object.freeze(["draft", "finalised", "partially_paid", "paid", "cancelled"]);
 export const PAYABLE_STATUSES = Object.freeze(["finalised", "partially_paid"]);
 
-/**
- * BL-03 names cash, card, bank transfer and cheque. UPI is added: it is how a
- * large share of Indian patients pay at a counter, and recording it as "bank
- * transfer" loses the transaction reference format staff reconcile against.
- */
+/** BL-03's methods plus UPI, which has its own reference format for reconciliation. */
 export const PAYMENT_METHODS = Object.freeze(["cash", "card", "upi", "bank_transfer", "cheque"]);
 export const PAYMENT_METHOD_LABELS = Object.freeze({
   cash: "Cash",
@@ -34,12 +26,8 @@ export function statusAfterPayments({ totalPaise, paidPaise }) {
 }
 
 /**
- * Everything wrong with a payment, as sentences with codes.
- *
- * A payment above the balance is refused rather than recorded as an advance.
- * Advances and refunds are real, and they are their own flows with their own
- * accounting; quietly accepting an overpayment on a bill creates a negative
- * balance nobody is responsible for returning.
+ * Everything wrong with a payment, as coded messages.
+ * Overpayment is refused: advances and refunds are separate flows.
  */
 export function validatePayment({ method, amountPaise, balancePaise, reference = "", bankName = "", chequeDate = "" }) {
   const problems = [];
@@ -75,11 +63,7 @@ export function validatePayment({ method, amountPaise, balancePaise, reference =
   return problems;
 }
 
-/**
- * Section 6.6: "Apply a discount without recorded approval ✗".
- *
- * The request is validated here; the approval is a separate person's decision.
- */
+/** Section 6.6: validates the discount request; approval is a separate person's decision. */
 export function validateDiscountRequest({ amountPaise, subtotalPaise, reason }) {
   const problems = [];
   if (!Number.isInteger(amountPaise) || amountPaise <= 0) {

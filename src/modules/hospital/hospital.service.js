@@ -26,15 +26,7 @@ class HospitalService {
     return hospital;
   }
 
-  /**
-   * Update own hospital.
-   *
-   * `code`, `approvalStatus`, `subscription` and `limits` are deliberately not
-   * editable here — they belong to the platform, not to the tenant. A hospital
-   * that could edit its own code would break every identifier already issued
-   * under the old one; one that could edit its own approval status would not be
-   * gated at all.
-   */
+  /** Update own hospital. Platform fields (code, approvalStatus, subscription, limits) are not editable. */
   async update(hospitalId, patch) {
     requireHospital(hospitalId, "hospitalService.update");
 

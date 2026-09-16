@@ -32,11 +32,9 @@ test("an unknown route returns the error envelope, not an HTML page", async () =
   assert.ok(typeof res.body.error.message === "string");
 });
 
-// The tenant gate sits on the whole /api/v1 namespace, so an anonymous caller
-// is stopped before the router can tell them whether a path exists. That is
-// deliberate: a 404 here would let anyone map the API surface, including the
-// routes that are only present in some deployments. An authenticated caller
-// passes the gate and gets a real 404 — covered in access.int.test.js.
+// the tenant gate covers the whole /api/v1 namespace, so an anonymous caller is
+// stopped before the router can say whether a path exists; an authenticated
+// caller gets a real 404 — see access.int.test.js.
 test("an unknown route does not reveal itself to an anonymous caller", async () => {
   const res = await h.api("GET", "/api/v1/does-not-exist");
   assert.equal(res.status, 401);
@@ -89,8 +87,7 @@ test("the per-hospital sequence generator is atomic and gapless", async () => {
   );
   const hospitalId = new mongoose.Types.ObjectId();
 
-  // Fired together, not in sequence — this is what two reception desks
-  // registering at the same moment actually looks like.
+  // fired together, not in sequence — two reception desks registering at once.
   const results = await Promise.all(
     Array.from({ length: 25 }, () => nextSequence(hospitalId, "patient")),
   );
@@ -111,7 +108,6 @@ test("two hospitals do not share a counter", async () => {
 
   assert.equal(await nextSequence(a, "patient"), 1);
   assert.equal(await nextSequence(a, "patient"), 2);
-  // A fresh hospital starts at 1 regardless of what the other has issued.
   assert.equal(await nextSequence(b, "patient"), 1);
 });
 

@@ -10,27 +10,11 @@ import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { AppError } from "../../utils/AppError.js";
 import { requireHospital, runPagedQuery } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Restricted records and break-the-glass access.
- *
- * ---------------------------------------------------------------------------
- * Who is on the treating team
- * ---------------------------------------------------------------------------
- * A restricted record opens without friction to anyone with a CURRENT reason
- * to be in it, and to nobody else:
- *
- *  - a doctor who saw the patient recently, has them booked, is their
- *    consultant on the ward, or is treating them in the emergency department;
- *  - the nurse assigned to them on the ward, or who triaged them today;
- *  - laboratory staff with a test for them still in progress;
- *  - pharmacy staff with a prescription of theirs still to dispense.
- *
- * Everyone else with clinical access must break the glass. That is not a
- * judgement that they are snooping — the ED registrar called to a collapse in
- * the car park needs this record now — it is that the access is visible, has a
- * stated reason, and is looked at afterwards.
- */
 
+/**
+ * Restricted records and break-the-glass access. The treating team (current care relationship)
+ * opens them directly; other clinical staff must break the glass with a reviewed reason.
+ */
 const CONSULTATION_LOOKBACK_DAYS = 180;
 const APPOINTMENT_WINDOW_DAYS = 30;
 const ACTIVE_LAB = ["requested", "sample_collected", "in_progress", "completed"];
@@ -85,8 +69,7 @@ export async function careRelationship(user, patientId) {
       AdmissionModel.exists({ hospitalId, patientId, assignedNurseId: uid, status: "admitted" }).then(
         (x) => x && "is the patient's assigned nurse",
       ),
-      // US-23: a nurse allocated to a ward cares for everyone on it, not only
-      // the patients allocated to them by name.
+      // US-23: a nurse allocated to a ward covers everyone on it.
       ...(user.wardIds?.length
         ? [
             AdmissionModel.exists({
@@ -129,11 +112,8 @@ export async function careRelationship(user, patientId) {
 
 class BreakGlassService {
   /**
-   * The gate on every read of a restricted record's clinical content.
-   *
-   * Returns how access was granted, so the caller can audit a break-the-glass
-   * view differently from an ordinary one. Throws with a code the client uses
-   * to offer the break-the-glass prompt — only to someone who could use it.
+   * Gate on reads of a restricted record. Returns how access was granted (for auditing);
+   * throws RECORD_RESTRICTED, which the client uses to offer break-the-glass.
    */
   async checkRecordAccess(user, patient) {
     if (!patient?.accessRestricted) return { allowed: true, viaBreakGlass: false };
@@ -154,8 +134,7 @@ class BreakGlassService {
       {
         code: "RECORD_RESTRICTED",
         details: {
-          // Named, because a ward screen asks by admission: the prompt needs to
-          // know whose record it is offering to open.
+          // Ward screens ask by admission, so the prompt needs the patient id.
           patientId: String(patient._id),
           canBreakGlass: hasClinicalScope(user),
           categories: BREAK_GLASS_CATEGORIES,
@@ -166,17 +145,8 @@ class BreakGlassService {
   }
 
   /**
-   * The same gate for everything that reaches a patient through an admission
-   * or a patient id instead of the record itself — the bedside chart,
-   * observations, notes, the drug round, handovers, the admission.
-   *
-   * Without this a restriction held on the medical record and nowhere else: a
-   * clinician refused the record could read the same patient's chart from the
-   * ward. Writes are not gated here — a nurse must always be able to chart
-   * vitals on the patient in front of her — only reads.
-   *
-   * Resolves quietly when the admission or patient is not in this hospital;
-   * the handler's own lookup answers that with its 404, as it always has.
+   * The same gate for clinical reads reached by admission or patient id (chart, notes, round).
+   * Reads only; unknown ids resolve quietly so the handler returns its own 404.
    */
   async assertCanReadClinical(user, { admissionId, patientId } = {}) {
     let pid = patientId;
@@ -258,8 +228,7 @@ class BreakGlassService {
   }
 
   async activeGrant(user, patientId) {
-    // A patient this hospital does not have is a 404 here as on every other
-    // patient route; `null` is reserved for "yours, but no grant".
+    // 404 for another hospital's patient; `null` means no active grant.
     if (!(await PatientModel.exists({ _id: patientId, hospitalId: user.hospitalId, isDeleted: false }))) {
       throw new AppError("Patient not found", 404);
     }
@@ -287,7 +256,7 @@ class BreakGlassService {
     });
   }
 
-  /** A reviewer decides whether the access was appropriate. Never the person who used it. */
+  /** Review whether an access was appropriate. Self-review is refused. */
   async review(actor, grantId, { outcome, note }) {
     const grant = await BreakGlassGrantModel.findOne({ _id: grantId, hospitalId: actor.hospitalId });
     if (!grant) throw new AppError("Grant not found", 404);

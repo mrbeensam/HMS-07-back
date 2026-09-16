@@ -1,14 +1,8 @@
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 /**
- * Boots the real Express app against an in-memory MongoDB replica set.
- *
- * A replica set rather than a standalone because admission, discharge,
- * dispensing and billing open transactions, and a standalone mongod rejects
- * those outright — tests would pass on a code path production never takes.
- *
- * Env is pinned BEFORE `src/config/env.js` is imported, because that module
- * reads process.env once at import time and freezes the result.
+ * Boots the real Express app against an in-memory replica set (services use transactions).
+ * Env is set before src/config/env.js is imported, since it reads process.env once.
  */
 export async function startHarness() {
   const replSet = await MongoMemoryReplSet.create({
@@ -66,15 +60,7 @@ export async function startHarness() {
   return { api, baseUrl, server, mongoose, uri, stop };
 }
 
-/**
- * Waits for `check` to return a truthy value.
- *
- * Audit writes are deliberately fire-and-forget — a clinical action must not
- * fail because a log insert was slow — so a test asserting immediately after
- * the action is racing the write. Polling asserts what the design actually
- * promises: the entry lands shortly, not synchronously. A fixed sleep would
- * either be flaky or slow; this is neither.
- */
+/** Polls until `check` is truthy; needed because audit writes are fire-and-forget. */
 export async function eventually(check, { timeoutMs = 3000, everyMs = 50 } = {}) {
   const deadline = Date.now() + timeoutMs;
   let last;

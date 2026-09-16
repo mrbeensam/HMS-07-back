@@ -3,17 +3,8 @@ import { AdmissionModel } from "../admission/admission.model.js";
 import { ConsultationModel } from "../consultation/consultation.model.js";
 
 /**
- * Which department a bill belongs to.
- *
- * The billing report's department filter has always meant "bills for
- * admissions to, or consultations in, this department": an inpatient bill is
- * its admission's department, an outpatient bill its consultation's. A bill
- * with neither — pharmacy or laboratory charges alone — belongs to no
- * department and is counted only in the hospital-wide report, as before.
- *
- * Worked out once, when the bill is generated, and stored on it. Worked out on
- * every report run instead, it cost two lookups per bill: ten seconds for a
- * year of one department's bills.
+ * A bill's department: IPD from its admission, OPD from its consultation, else null.
+ * Stored at generation because computing it per report run was too slow.
  */
 export async function departmentForBill(hospitalId, { billType, admissionId, lines = [] }) {
   if (billType === "ipd" && admissionId) {
@@ -27,13 +18,8 @@ export async function departmentForBill(hospitalId, { billType, admissionId, lin
 }
 
 /**
- * Stamps every bill that has no department yet, by the same rule.
- *
- * For bills generated before the field existed. Runs inside the database —
- * a lookup and a $merge back into the bills — so it does not pull a hospital's
- * bills through the API, and is safe to run again: a stamped bill is skipped.
- * It writes only `departmentId`, which the finalised-bill guard does not
- * protect, because it changes nothing the bill charged.
+ * Stamps departmentId on bills lacking one, in-database via $lookup/$merge; idempotent.
+ * Only writes departmentId, which the finalised-bill guard does not protect.
  */
 export async function backfillBillDepartments() {
   const bills = BillModel.collection.collectionName;

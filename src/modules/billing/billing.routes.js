@@ -28,11 +28,7 @@ router.use(authenticate);
 const VIEW = requirePermission(P.BILLING_VIEW);
 const MANAGE = requirePermission(P.BILLING_MANAGE);
 const PAY = requirePermission(P.PAYMENT_RECORD);
-/**
- * Prices, tax rates and discount approval belong to administration. Section
- * 6.6: billing staff cannot change rates, and cannot apply a discount without
- * someone else's recorded approval.
- */
+/** Prices, tax rates and discount approval are administration's (section 6.6), not billing staff's. */
 const CONFIG = requirePermission(P.HOSPITAL_CONFIG);
 
 router.get("/settings", requirePermission(P.BILLING_VIEW, P.HOSPITAL_CONFIG), c.settings);

@@ -1,13 +1,10 @@
 /**
- * Seeds one explorable hospital.
+ * Seeds one explorable demo hospital.
  *
  *   DEMO_PASSWORD='SomethingLong123' npm run seed:demo
  *   DEMO_PASSWORD='SomethingLong123' npm run seed:demo -- --force
  *
- * Refuses to run without DEMO_PASSWORD. No demo credential is committed to this
- * repository, because a seeded account with a known password is a real account
- * with a known password the moment someone runs the seed against a server that
- * is reachable.
+ * DEMO_PASSWORD is required so no known credential is committed.
  */
 import mongoose from "mongoose";
 
@@ -105,7 +102,6 @@ async function main() {
       },
       phone: "08041234567",
       email: "contact@citygeneral.example",
-      // Approved outright: a demo nobody can sign into is not a demo.
       approvalStatus: "approved",
       approvedAt: new Date(),
       isActive: true,
@@ -182,9 +178,7 @@ async function main() {
             wardId: ward._id,
             roomId: room._id,
             number: bedNumber,
-            // Left available. Occupancy is a consequence of admission, and
-            // seeding it directly would contradict the rule the whole bed
-            // model is built on.
+            // Occupancy only ever results from an admission, so never seed it.
             status: "available",
             dailyCharge: w.dailyCharge,
             hasOxygen: Boolean(w.oxygen),
@@ -221,8 +215,7 @@ async function main() {
         registrationNumber: s.registrationNumber || "",
         icuAuthorized: Boolean(s.icuAuthorized),
         isActive: true,
-        // Demo accounts skip the forced change — the whole point is to sign in
-        // and look around. A real account created through the UI does not.
+        // Demo accounts skip the forced password change; UI-created accounts do not.
         mustChangePassword: false,
         isDeleted: false,
       },

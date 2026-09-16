@@ -4,11 +4,7 @@ import { ROLES } from "../../config/roles.js";
 
 const roleParams = z.object({ role: z.enum(Object.values(ROLES)) });
 
-/**
- * `applyToStaff` defaults to false: changing a role's set and changing what
- * the people already in it hold are two decisions, and the second one is never
- * made by leaving a box untouched.
- */
+/** `applyToStaff` defaults to false so existing staff are only changed by an explicit choice. */
 export const updateRoleSchema = z.object({
   params: roleParams,
   body: z.object({

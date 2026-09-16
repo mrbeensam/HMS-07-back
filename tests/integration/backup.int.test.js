@@ -5,14 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { startHarness } from "./harness.js";
 
-/**
- * US-47 "data loss risk is minimised" — the backup and the restore.
- *
- * A backup nobody has restored is a hope. These restore one: into a separate
- * database, with every type intact, refusing a damaged file, a wrong key and a
- * database that already holds a hospital.
- */
 
+/**
+ * US-47 "data loss risk is minimised" — backup and restore: a backup restores
+ * into a separate database with every type intact, and a damaged file, a wrong
+ * key or a database that already holds a hospital is refused.
+ */
 let h;
 let tmp;
 let file;
@@ -22,11 +20,7 @@ let verifyBackup;
 let restoreBackup;
 const PASS = "correct horse battery staple, ward 7";
 
-/**
- * Documents per collection, leaving out empty ones: Mongoose creates a
- * collection for every model when it builds indexes, and an empty collection
- * has nothing to restore — the API recreates it, with its indexes, on boot.
- */
+/** Documents per collection, skipping empty ones that Mongoose creates when building indexes. */
 const countsOf = async (db) => {
   const out = {};
   for (const { name } of await db.listCollections().toArray()) {
@@ -50,8 +44,8 @@ before(async () => {
   await SessionModel.create({
     hospitalId: hospital._id, userId: new ObjectId(), tokenId: "live-refresh-token", deviceId: "ward-tablet-01", expiresAt: new Date(Date.now() + 86400000),
   });
-  // Enough to cross the restore's 1,000-document batch, with the types a
-  // careless JSON round trip would flatten.
+  // crosses the restore's 1,000-document batch, with the types a careless JSON
+  // round trip would flatten.
   await source.collection("vitalsigns").insertMany(
     Array.from({ length: 2500 }, (_, i) => ({
       hospitalId: hospital._id,

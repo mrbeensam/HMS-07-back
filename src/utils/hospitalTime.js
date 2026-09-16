@@ -1,43 +1,10 @@
 /**
- * Wall-clock time in a hospital's own timezone.
- *
- * ---------------------------------------------------------------------------
- * Why this exists
- * ---------------------------------------------------------------------------
- * A clinic at "10:00 on Tuesday" is a wall-clock fact about a building, not an
- * instant. Treating it as an instant breaks the moment the server and the
- * hospital are in different zones — which is the normal case, because cloud
- * hosts run UTC and hospitals do not.
- *
- * Concretely, before this module existed: a receptionist in Bengaluru booked
- * 10:00, the UTC server stored 2026-09-15T10:00Z, and the ward screen showed
- * the patient at 3:30 pm. Nothing errored. The appointment was simply at the
- * wrong time, for everyone, forever.
- *
- * ---------------------------------------------------------------------------
- * The rule
- * ---------------------------------------------------------------------------
- * The wall-clock DATE and TIME are the source of truth and are stored as
- * strings — "2026-09-15" and "10:00". The UTC instant is DERIVED from them and
- * stored alongside, for sorting and range queries only.
- *
- * That ordering matters. Deriving the strings from an instant would mean a
- * hospital changing its configured timezone silently reinterpreting every
- * appointment already in the book. Deriving the instant from the strings means
- * the booking says what it always said.
- *
- * Uses `Intl`, which ships with Node and carries the full IANA database. No
- * dependency, and no hand-maintained DST table to go stale.
+ * Wall-clock time in a hospital's timezone, via Intl. Date/time strings are the source
+ * of truth; UTC instants are derived from them for sorting and range queries only.
  */
 
-/**
- * One formatter per zone and shape, reused.
- *
- * Building an Intl.DateTimeFormat loads locale and zone data and costs tens of
- * microseconds; formatting with an existing one costs almost nothing. A
- * 365-day report converts every record in the range to a calendar date, so
- * constructing one per call was most of what the report spent its time on.
- */
+/** Cached Intl.DateTimeFormat per locale and options; construction is expensive in hot loops. */
+
 const formatters = new Map();
 function formatter(locale, options) {
   const key = `${locale}|${JSON.stringify(options)}`;
@@ -77,8 +44,7 @@ export function offsetMinutesAt(instant, timeZone) {
     );
     return (asIfUtc - instant.getTime()) / 60000;
   } catch {
-    // An unknown zone must not take a hospital offline. UTC is wrong but
-    // consistent, and the misconfiguration is visible rather than silent.
+    // Unknown zone: fall back to UTC rather than fail.
     return 0;
   }
 }
@@ -95,12 +61,8 @@ export function isWallTime(value) {
 }
 
 /**
- * "2026-09-15" + "10:00" in a zone → the UTC instant it refers to.
- *
- * The second offset lookup is not paranoia. Around a DST transition the offset
- * at the guessed instant differs from the offset at the real one, and using the
- * first would put the appointment an hour out on exactly the two days a year
- * when staff are least able to explain why.
+ * "2026-09-15" + "10:00" in a zone → the UTC instant.
+ * The offset is looked up twice so DST transition days are not an hour out.
  */
 export function toInstant(dateStr, timeStr, timeZone = "UTC") {
   const d = DATE_RE.exec(String(dateStr));
@@ -128,7 +90,7 @@ export function toCalendarDate(instant, timeZone = "UTC") {
     month: "2-digit",
     day: "2-digit",
   });
-  // en-CA formats as YYYY-MM-DD, which is the shape wanted anyway.
+  // en-CA formats as YYYY-MM-DD.
   return dtf.format(instant);
 }
 
@@ -149,11 +111,8 @@ export function todayIn(timeZone = "UTC", now = new Date()) {
 }
 
 /**
- * Day of week for a calendar date. 0 = Sunday, matching the roster.
- *
- * Computed from the date PARTS via Date.UTC, never from a parsed local Date —
- * `new Date("2026-09-15")` is UTC midnight, which in any western zone is the
- * previous day, and the roster would then be looked up for the wrong weekday.
+ * Day of week for a calendar date, 0 = Sunday. Built from date parts via Date.UTC;
+ * a parsed local Date can land on the previous day.
  */
 export function dayOfWeekFor(dateStr) {
   const d = DATE_RE.exec(String(dateStr));
@@ -183,12 +142,7 @@ export function addDays(dateStr, days) {
   return shifted.toISOString().slice(0, 10);
 }
 
-/**
- * Normalises whatever a client sent into a calendar date in the hospital's zone.
- *
- * Accepts "2026-09-15" as-is. Anything else is treated as an instant and
- * converted — which is the lenient path for older clients, not the intended one.
- */
+/** Coerce client input to a calendar date. Non-date strings are parsed as instants (legacy clients). */
 export function coerceCalendarDate(value, timeZone = "UTC") {
   if (isCalendarDate(value)) return String(value);
   const instant = value instanceof Date ? value : new Date(value);

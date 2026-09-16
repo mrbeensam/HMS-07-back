@@ -1,21 +1,10 @@
 /**
- * The one algorithm any token of ours is signed with, pinned on every verify.
- *
- * `jsonwebtoken` infers the algorithm from the token header unless told
- * otherwise. Pinning it means a header saying `none`, or naming an asymmetric
- * algorithm in the hope the shared secret is treated as a public key, is refused
- * before the signature is even considered — whatever a future library upgrade
- * decides its defaults are.
+ * The only algorithm tokens are signed with, pinned on every verify so a header
+ * claiming `none` or an asymmetric algorithm is rejected before the signature.
  */
 export const JWT_ALGORITHM = "HS256";
 
-/**
- * What a token is FOR, carried as the `use` claim and required on verify.
- *
- * Separate secrets already keep the kinds apart; the claim is the second lock,
- * so a deployment that set two secrets to the same value still cannot present a
- * refresh token as a bearer, or a platform-admin token on a tenant route.
- */
+/** What a token is for, carried as the `use` claim and required on verify. */
 export const TOKEN_USE = Object.freeze({
   ACCESS: "access",
   REFRESH: "refresh",

@@ -17,17 +17,10 @@ import {
 /** Prescriptions still supplying the patient, for the duplicate check. */
 const ACTIVE_STATUSES = ["pending_dispensing", "partially_dispensed", "dispensed"];
 
-/** How long a course is assumed to keep counting as "active" without a duration. */
+/** Days a course without a duration counts as active. */
 const DEFAULT_ACTIVE_DAYS = 30;
 
-/**
- * Doses per day, from the frequency a doctor actually writes.
- *
- * Indian prescribing uses the "1-0-1" notation constantly — morning, afternoon,
- * night — alongside the Latin abbreviations. Both have to parse, or the
- * quantity to dispense is wrong and the pharmacy either short-supplies a course
- * or hands out a month of a drug meant for five days.
- */
+/** Doses per day from a frequency: "1-0-1" notation or Latin abbreviations. Null if not implied. */
 export function dosesPerDay(frequency) {
   const f = String(frequency || "").toLowerCase().trim();
   if (!f) return null;
@@ -47,9 +40,7 @@ export function dosesPerDay(frequency) {
     return m.slice(1).reduce((sum, part) => sum + toNumber(part), 0);
   }
 
-  // ORDER MATTERS. The multi-dose forms are tested first, because "twice
-  // daily" contains "daily" and a once-a-day rule placed above would claim it —
-  // dispensing exactly half the course, silently, with a label that looks right.
+  // Order matters: multi-dose forms first, since "twice daily" also contains "daily".
   if (/\bqds\b|\bqid\b|\bfour times\b/.test(f)) return 4;
   if (/\btds\b|\btid\b|\bthrice\b|\bthree times\b/.test(f)) return 3;
   if (/\bbd\b|\bbid\b|\btwice\b/.test(f)) return 2;
@@ -59,8 +50,7 @@ export function dosesPerDay(frequency) {
     const hours = Number(/\bq(\d+)h\b/.exec(f)[1]);
     return hours > 0 ? 24 / hours : null;
   }
-  // SOS / PRN is taken as needed — there is no honest number, and guessing one
-  // would put a quantity on the label that the prescriber never intended.
+  // SOS / PRN: no implied daily count.
   if (/\bsos\b|\bprn\b|\bas needed\b|\bif required\b/.test(f)) return null;
 
   return null;
@@ -75,12 +65,8 @@ export function courseQuantity({ frequency, durationDays, dosesPerAdministration
 
 class PrescriptionService {
   /**
-   * What the patient is currently taking, for the duplicate-therapy check.
-   *
-   * "Currently" is inferred from the course length, because nothing tells this
-   * system when a patient actually stopped. Erring towards including a drug is
-   * deliberate: a false duplicate warning costs a clinician two seconds, and a
-   * missed one costs a double dose.
+   * Current medicines for the duplicate-therapy check, inferred from course length.
+   * Errs towards inclusion: a false warning is cheaper than a missed double dose.
    */
   async activeMedicines(hospitalId, patientId, excludePrescriptionId = null) {
     requireHospital(hospitalId, "prescriptionService.activeMedicines");
@@ -105,8 +91,7 @@ class PrescriptionService {
       for (const line of p.lines || []) {
         if (line.status === "cancelled") continue;
 
-        // A finished course is not active. Where a duration was given, respect
-        // it; where it was not, fall back to the window above.
+        // Skip finished courses; without a duration, the window above applies.
         if (line.durationDays) {
           const endsAt = new Date(
             new Date(p.createdAt).getTime() + line.durationDays * 86400000,
@@ -128,13 +113,7 @@ class PrescriptionService {
     return active;
   }
 
-  /**
-   * Run the safety check WITHOUT writing anything.
-   *
-   * The prescribing screen calls this as each line is added, so the alert
-   * appears while the doctor is still choosing — which is the entire point of
-   * moving the interception here from the dispensing screen.
-   */
+  /** Dry-run safety check, called as each line is added on the prescribing screen. */
   async check(actor, { patientId, lines }) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "prescriptionService.check");
@@ -155,9 +134,7 @@ class PrescriptionService {
       activeMedicines,
     });
 
-    // The gap alert. Raised alongside the drug findings rather than instead of
-    // them, because "nobody asked about allergies" is true whatever is being
-    // prescribed.
+    // "Allergies not recorded" alert, raised alongside the drug findings.
     const statusAlert = checkAllergyStatus({
       allergiesRecorded: patient.allergiesRecorded,
     });
@@ -192,15 +169,8 @@ class PrescriptionService {
   }
 
   /**
-   * Write the prescription.
-   *
-   * Re-runs the safety check server-side. The client's check is a convenience;
-   * this is the control — and between the two a colleague may have recorded a
-   * new allergy, which is precisely the case where the interception matters
-   * most.
-   *
-   * A critical finding is REFUSED without a typed override reason. Not a
-   * warning the client may ignore: the server will not write the line.
+   * Write the prescription. The safety check re-runs server-side (allergies may have changed);
+   * a critical finding without an override reason is refused.
    */
   async create(actor, data) {
     const hospitalId = actor.hospitalId;
@@ -221,8 +191,6 @@ class PrescriptionService {
       });
       if (!consultation) throw new AppError("Consultation not found", 404);
       if (String(consultation.patientId) !== String(data.patientId)) {
-        // Would attach a prescription to the wrong patient's visit — exactly
-        // the wrong-patient error the whole identity layer exists to prevent.
         throw new AppError("That consultation belongs to a different patient", 409, {
           code: "PATIENT_MISMATCH",
         });
@@ -241,8 +209,7 @@ class PrescriptionService {
       activeMedicines,
     });
 
-    // Each critical line needs its OWN reason. One blanket "patient tolerates
-    // it" across three different alerts is not a clinical justification.
+    // Each critical line needs its own override reason.
     const missing = [];
     safety.lines.forEach((lineResult, i) => {
       if (!lineResult.requiresOverrideReason) return;
@@ -317,9 +284,7 @@ class PrescriptionService {
       notes: data.notes || "",
       urgency: data.urgency || "routine",
       status: "pending_dispensing",
-      // The allergy list as it stood when this was written. An allergy added
-      // tomorrow does not change what the doctor was working from today, and
-      // the pharmacist needs to see both.
+      // Allergies as they stood at prescribing time.
       allergySnapshot: (patient.allergies || []).map((a) => ({
         substance: a.substance,
         severity: a.severity,
@@ -370,13 +335,7 @@ class PrescriptionService {
     });
   }
 
-  /**
-   * Cancel a prescription.
-   *
-   * Not a delete — clinical history is append-only. The record stays, marked
-   * cancelled, with a reason, because "this was prescribed and then stopped" is
-   * itself clinically meaningful.
-   */
+  /** Cancel a prescription. Not a delete; clinical history is append-only. */
   async cancel(actor, id, reason) {
     const hospitalId = actor.hospitalId;
     const prescription = await PrescriptionModel.findOne({

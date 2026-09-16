@@ -1,9 +1,6 @@
 /**
- * The success envelope. Every 2xx body in this API is
- *   { success: true, data?, meta?, message? }
- * and every error body is
- *   { success: false, error: { code, message, details? } }
- * so the client has exactly one shape to parse.
+ * Success envelope: { success: true, data?, meta?, message? }.
+ * Errors use { success: false, error: { code, message, details? } }.
  */
 function sendSuccess(res, { statusCode = 200, data, meta, message } = {}) {
   const payload = { success: true };

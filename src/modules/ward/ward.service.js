@@ -14,16 +14,8 @@ import {
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 /**
- * Which status changes an administrator is allowed to make by hand.
- *
- * IP-03 says bed status follows the patient automatically — admission occupies,
- * transfer moves, discharge frees. So the only manual transitions that exist are
- * the ones that have nothing to do with a patient: taking an empty bed out of
- * service and putting it back.
- *
- * `occupied` appears in no value of this map. A bed cannot be occupied or freed
- * by hand at all; only `bedService.occupy` / `.release` do that, and they are
- * called from admission and discharge.
+ * Manual bed status changes an administrator may make. Occupancy is never manual (IP-03);
+ * only admission, transfer and discharge occupy or free a bed.
  */
 const MANUAL_TRANSITIONS = Object.freeze({
   available: ["maintenance", "reserved"],
@@ -32,7 +24,7 @@ const MANUAL_TRANSITIONS = Object.freeze({
   occupied: [],
 });
 
-/** Populated on every ward read; another hospital's id would show its department here. */
+/** Tenant-check a department id, since it is populated on ward reads. */
 async function assertDepartment(hospitalId, departmentId) {
   if (departmentId && !(await DepartmentModel.exists({ _id: departmentId, hospitalId, isDeleted: false }))) {
     throw new AppError("Department not found", 404);
@@ -40,8 +32,8 @@ async function assertDepartment(hospitalId, departmentId) {
 }
 
 class WardService {
-  // ---- Wards --------------------------------------------------------------
 
+  // ---- Wards --------------------------------------------------------------
   async createWard(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createWard");
     await assertDepartment(hospitalId, data.departmentId);
@@ -90,8 +82,8 @@ class WardService {
     return updated;
   }
 
-  // ---- Rooms --------------------------------------------------------------
 
+  // ---- Rooms --------------------------------------------------------------
   async createRoom(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createRoom");
     const ward = await WardModel.findOne({
@@ -131,8 +123,8 @@ class WardService {
     });
   }
 
-  // ---- Beds ---------------------------------------------------------------
 
+  // ---- Beds ---------------------------------------------------------------
   async createBed(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createBed");
 
@@ -158,21 +150,13 @@ class WardService {
     return await BedModel.create({
       ...data,
       hospitalId,
-      // Derived, never supplied — a bed belongs to whatever ward its room does,
-      // and letting a caller pass both invites them to disagree.
+      // Derived from the room, never supplied.
       wardId: room.wardId,
       status: "available",
     });
   }
 
-  /**
-   * Create a run of beds in one go.
-   *
-   * A new ward arrives with twenty identical beds and nobody should type twenty
-   * forms. Duplicates within the requested range are skipped rather than
-   * failing the batch, so re-running after adding two more beds does the
-   * obvious thing.
-   */
+  /** Create a numbered run of beds. Existing numbers are skipped, not errors. */
   async createBedsBulk(hospitalId, { roomId, prefix = "", from, to, ...rest }) {
     requireHospital(hospitalId, "wardService.createBedsBulk");
 
@@ -231,13 +215,7 @@ class WardService {
     });
   }
 
-  /**
-   * The ward board — IP-02, "bed status at a glance".
-   *
-   * One aggregation rather than a query per ward. A 400-bed hospital would
-   * otherwise fire hundreds of round trips to paint a screen that nurses leave
-   * open all shift.
-   */
+  /** IP-02 ward board: bed counts by status per ward, in one aggregation. */
   async boardByWard(hospitalId) {
     requireHospital(hospitalId, "wardService.boardByWard");
 
@@ -297,14 +275,7 @@ class WardService {
     return { wards: wardList, totals };
   }
 
-  /**
-   * Manual status change, for taking a bed out of service and back.
-   *
-   * Refuses anything the transition table does not allow, and says what it
-   * refused. In particular an occupied bed cannot be touched: the way to free it
-   * is to discharge or transfer the patient in it, which is the operation that
-   * actually reflects what happened on the ward.
-   */
+  /** Manual status change (out of service and back). Occupied beds are refused. */
   async setBedStatus(id, hospitalId, { status, maintenanceNote }) {
     requireHospital(hospitalId, "wardService.setBedStatus");
 
@@ -331,14 +302,7 @@ class WardService {
     return bed;
   }
 
-  /**
-   * Beds that can take a new admission (IP-01).
-   *
-   * Unavailable beds are returned too, carrying the reason. The picker shows
-   * them disabled rather than hiding them — "bed 12 is occupied" is a useful
-   * answer, a list with bed 12 silently missing sends the user hunting for
-   * something they can see on the ward.
-   */
+  /** Beds for a new admission (IP-01). Unavailable beds are included with a reason. */
   async selectableBeds({ hospitalId, wardId, gender }) {
     requireHospital(hospitalId, "wardService.selectableBeds");
 

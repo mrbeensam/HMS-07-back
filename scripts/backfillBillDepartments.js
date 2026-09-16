@@ -1,12 +1,8 @@
 /**
- * Stamps a department on bills generated before bills carried one.
+ * Stamps a department on bills that lack one. Idempotent; see billing/billDepartment.js.
  *
  *   node scripts/backfillBillDepartments.js          # the database in MONGODB_URI
  *   node scripts/backfillBillDepartments.js --perf   # the local performance database
- *
- * Idempotent: bills that already have a department are skipped, so it is safe
- * to run after every deploy. See src/modules/billing/billDepartment.js for the
- * rule and why the field exists.
  */
 import mongoose from "mongoose";
 
@@ -14,8 +10,7 @@ const perf = process.argv.includes("--perf");
 
 let stop = async () => {};
 if (perf) {
-  // The perf database only: startPerfReplSet refuses any non-local URI, and
-  // pinEnv sets the environment before the app's config can read a real one.
+  // Local only: pinEnv sets env before app config loads, so a real URI cannot be used.
   const { startPerfReplSet, pinEnv } = await import("./perfDb.js");
   const db = await startPerfReplSet();
   pinEnv(db.uri);

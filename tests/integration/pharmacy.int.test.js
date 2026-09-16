@@ -2,21 +2,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 6 gate — pharmacy and inventory.
- *
- *   PH-01  the queue: patient, doctor, date, urgency
- *   PH-02  In Stock / Low Stock / Out of Stock against live pharmacy stock
- *   PH-03  allergies acknowledged before dispensing — against the list as it is NOW
- *   PH-04  batch and expiry recorded; expired batches cannot be selected
- *   PH-05  dispensing deducts stock; no manual adjustment exists
- *   PH-06  dispensed items carry their charge for billing
- *   IN-01  receipt against supplier and invoice, batch, expiry, cost
- *   IN-02  issue to a department with both names; over-issue blocked
- *   IN-03  low-stock alerts
- *   IN-04  every movement retained, append-only
- */
 
+/**
+ * Phase 6 gate: pharmacy and inventory (PH-01..06, IN-01..04).
+ * Covers the queue, stock status, allergy acknowledgement, batch/expiry, receipts, issues and the ledger.
+ */
 let h;
 let admin;
 let doctor;
@@ -120,10 +110,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// Items, prices and suppliers
-// ---------------------------------------------------------------------------
 
+// ---- Items, prices and suppliers ----
 test("store staff can search the formulary to link stock to medicines, and can add none", async () => {
   const list = ok(await api("GET", "/prescriptions/medicines?search=amox", store.accessToken)).data;
   assert.ok(list.some((m) => m.name === "Amoxil"));
@@ -178,10 +166,8 @@ test("IN-01: a supplier is recorded", async () => {
   ).data.id;
 });
 
-// ---------------------------------------------------------------------------
-// IN-01: receiving
-// ---------------------------------------------------------------------------
 
+// ---- IN-01: receiving ----
 test("IN-01: stock is received against supplier and invoice, with batch, expiry and cost", async () => {
   const body = ok(
     await api("POST", "/inventory/receipts", store.accessToken, {
@@ -229,7 +215,7 @@ test("IN-01: a two-digit year is refused rather than guessed", async () => {
   assert.match(res.body.error.message, /four-digit year/);
 });
 
-/** The same batch number with another expiry is a typo or two batches — both end with the wrong date on a box. */
+/** Same batch number with another expiry is a typo or two batches; either way a box gets the wrong date. */
 test("IN-01: a known batch number with a different expiry is refused", async () => {
   const res = await api("POST", "/inventory/receipts", store.accessToken, {
     location: "main_store", supplierId, invoiceNumber: "INV-7784",
@@ -282,10 +268,8 @@ test("(setup) a pharmacy batch that has since expired on the shelf", async () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// IN-02: issuing and transfers
-// ---------------------------------------------------------------------------
 
+// ---- IN-02: issuing and transfers ----
 let syringeBatchId;
 
 test("IN-02: stock is issued to a department with both staff names", async () => {
@@ -327,10 +311,7 @@ test("IN-02 / section 7: issuing more than is on hand is blocked, and nothing mo
   assert.equal((await batchesOf(item.syringe.id)).find((b) => b.id === syringeBatchId).quantityOnHand, 900);
 });
 
-/**
- * The race a pre-check alone loses. Two issues of 500 against 900, at the same
- * moment: the conditional update lets exactly one through.
- */
+/** Race: two concurrent issues of 500 against 900; the conditional update lets exactly one through. */
 test("IN-02: two simultaneous issues cannot take more than the batch holds", async () => {
   const issue = () =>
     api("POST", "/inventory/issues", store.accessToken, {
@@ -394,10 +375,8 @@ test("a transfer to the pharmacy from the pharmacy is refused", async () => {
   assert.equal(res.body.error.code, "INVALID_TRANSFER");
 });
 
-// ---------------------------------------------------------------------------
-// Stock views and IN-03
-// ---------------------------------------------------------------------------
 
+// ---- Stock views and IN-03 ----
 test("stock views count usable and expired separately", async () => {
   const rows = ok(await api("GET", "/inventory/items", pharmacist.accessToken)).data;
   const amox = rows.find((r) => r.code === "AMOX500");
@@ -414,10 +393,8 @@ test("IN-03: items at or below the reorder level, and expired stock on the shelf
   assert.ok(body.expiring.some((b) => b.batchNumber === "P-SOON"));
 });
 
-// ---------------------------------------------------------------------------
-// PH-01 / PH-02: the queue and the dispensing screen
-// ---------------------------------------------------------------------------
 
+// ---- PH-01 / PH-02: the queue and the dispensing screen ----
 let rxA;
 
 test("PH-01: a prescription reaches the pharmacy queue with patient, doctor, date and urgency", async () => {
@@ -474,10 +451,8 @@ test("PH-02/PH-04: the dispensing screen shows stock, expiry and a first-expiry-
   assert.equal(ctxA.patient.allergiesRecorded, true);
 });
 
-// ---------------------------------------------------------------------------
-// PH-03 / PH-04 / PH-05: dispensing
-// ---------------------------------------------------------------------------
 
+// ---- PH-03 / PH-04 / PH-05: dispensing ----
 const amoxLine = () => ctxA.lines.find((l) => l.medicineName === "Amoxil");
 const batch = (line, number) => line.batches.find((b) => b.batchNumber === number);
 
@@ -598,18 +573,12 @@ test("a dispensed prescription cannot be dispensed again", async () => {
   assert.equal(res.body.error.code, "NOT_DISPENSABLE");
 });
 
-// ---------------------------------------------------------------------------
-// PH-03: the allergy recorded after prescribing
-// ---------------------------------------------------------------------------
+
+// ---- PH-03: the allergy recorded after prescribing ----
 
 /**
- * THE CASE this phase exists for.
- *
- * Prescribed with no allergies on file. The pharmacist opens it. While it is
- * open, a doctor records penicillin anaphylaxis. The pharmacist's
- * acknowledgement is of a list that is no longer true — refused. Reloaded, the
- * conflict is one the prescriber never saw — refused again, and not something
- * the pharmacist can resolve.
+ * Allergy added while the dispense screen is open: stale acknowledgement refused, then the
+ * unreviewed conflict refused too (only the prescriber can resolve it).
  */
 test("PH-03: an allergy recorded while the screen is open, and after prescribing, stops the dispense", async () => {
   const rx = ok(
@@ -699,10 +668,8 @@ test("PH-03: a prescriber's recorded override is shown, acknowledged and kept wi
   assert.match(ack.overridesShown[0].overrideReason, /oral challenge/);
 });
 
-// ---------------------------------------------------------------------------
-// IN-04: the ledger
-// ---------------------------------------------------------------------------
 
+// ---- IN-04: the ledger ----
 test("IN-04: every batch's quantity equals the sum of its movements", async () => {
   const { StockBatchModel, StockMovementModel } = await import("../../src/modules/inventory/inventory.model.js");
   const batches = await StockBatchModel.find({ batchNumber: { $ne: "P-OLD" } });
@@ -746,10 +713,8 @@ test("IN-04: store staff trace dispensed stock to a prescription number, never t
   assert.equal((await api("GET", "/pharmacy/queue", store.accessToken)).status, 403);
 });
 
-// ---------------------------------------------------------------------------
-// Disposal, dashboard, audit
-// ---------------------------------------------------------------------------
 
+// ---- Disposal, dashboard, audit ----
 test("expired stock leaves the count only through a recorded disposal with a reason", async () => {
   const old = (await batchesOf(item.amox.id)).find((b) => b.batchNumber === "P-OLD");
   const noReason = await api("POST", "/inventory/disposals", pharmacist.accessToken, { batchId: old.id, quantity: 50, reason: "" });

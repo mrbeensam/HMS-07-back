@@ -17,15 +17,7 @@ const patientIdParamSchema = z.object({
   body: empty,
 });
 
-/**
- * One route, four views.
- *
- * MR-02 to MR-04 give the nurse, the laboratory and the pharmacist different
- * parts of the record. Rather than four endpoints that drift apart, there is
- * one endpoint that assembles a different record per role — so a new field
- * added for doctors cannot accidentally appear in the pharmacy's copy because
- * somebody updated one handler and not the others.
- */
+/** One route, a role-scoped view of the record per caller (MR-02 to MR-04). */
 router.get(
   "/:patientId",
   requirePermission(

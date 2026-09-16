@@ -10,23 +10,11 @@ import { writeBackup } from "./backup.export.js";
 import { FILE_EXTENSION } from "./backup.format.js";
 import { isDriveConfigured, uploadBackupToDrive } from "./googleDrive.js";
 
-/**
- * The nightly full-database backup (US-47 "data loss risk is minimised").
- *
- * Follows the reference project's shape — export, send to Google Drive, prune
- * past the retention window, alert on failure — with two differences a
- * hospital needs:
- *
- *   - The file is encrypted before it leaves the process (backup.format.js).
- *     There is no unencrypted path: without BACKUP_ENCRYPTION_KEY the backup
- *     refuses to run and says so.
- *   - It is never emailed. An attachment of every patient record is a data
- *     breach with a subject line. Email carries failure alerts only.
- *
- * Destinations: Google Drive when configured, otherwise BACKUP_DIR (a mounted
- * disk, or the GitHub Actions workspace — see docs/BACKUPS.md).
- */
 
+/**
+ * Nightly encrypted full-database backup (US-47) to Google Drive or BACKUP_DIR, with pruning.
+ * Refuses to run without BACKUP_ENCRYPTION_KEY; never emailed (email is for failure alerts only).
+ */
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 
 async function pruneDirectory(dir, retentionDays) {

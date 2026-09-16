@@ -10,19 +10,8 @@ const tenant = {
 };
 
 /**
- * A set of observations, and the NEWS2 score it produced.
- *
- * ---------------------------------------------------------------------------
- * Why the score is STORED and not recomputed on read
- * ---------------------------------------------------------------------------
- * The score is the reason someone did, or did not, escalate. If a patient is
- * later moved to Scale 2, recomputing the old observations under the new scale
- * rewrites what the ward was looking at when they made that decision. An
- * investigation would then find a chart that never existed. So the score, the
- * band and the scale are frozen alongside the numbers that produced them.
- *
- * The raw values stay too — they are the clinical record. The score is an
- * interpretation of them, not a replacement.
+ * A set of observations and its NEWS2 score. Score, band and scale are stored, not recomputed,
+ * so the chart shows what staff saw when they decided whether to escalate.
  */
 const ObservationSchema = new mongoose.Schema(
   {
@@ -33,7 +22,7 @@ const ObservationSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
-    /** Null for an outpatient observation — not every set of vitals is inpatient. */
+    /** Null for outpatient observations. */
     admissionId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Admission",
@@ -57,7 +46,7 @@ const ObservationSchema = new mongoose.Schema(
     },
     temperatureC: { type: Number, default: null },
 
-    // Recorded, not scored by NEWS2 — but a ward still needs them.
+    // Recorded but not scored by NEWS2.
     painScore: { type: Number, default: null },
     bloodSugar: { type: Number, default: null },
     weightKg: { type: Number, default: null },
@@ -79,10 +68,7 @@ const ObservationSchema = new mongoose.Schema(
     significantRise: { type: Boolean, default: false },
 
     // ---- NU-03: escalation ------------------------------------------------
-    /**
-     * Set by the service, never by the client. A score in the medium band or
-     * above is an escalation whether or not the nurse recording it ticked a box.
-     */
+    /** Set by the service from the score (medium band or above), never by the client. */
     escalationRequired: { type: Boolean, default: false, index: true },
     escalationReason: { type: String, default: "" },
     escalatedAt: { type: Date, default: null },
@@ -112,13 +98,7 @@ ObservationSchema.index({ hospitalId: 1, escalationRequired: 1, acknowledgedAt: 
 // A queued set replayed after a lost response is one observation, not two.
 ObservationSchema.index(...clientOpIndex);
 
-/**
- * A nursing note.
- *
- * Append-only like the rest of the clinical record. A note that can be edited
- * after the fact is a note that cannot be relied on at an inquest — so
- * corrections are additional notes, and the original stays.
- */
+/** Nursing note. Append-only: corrections are new notes linked via `correctsNoteId`. */
 const NursingNoteSchema = new mongoose.Schema(
   {
     hospitalId: tenant,
@@ -164,19 +144,8 @@ NursingNoteSchema.index({ hospitalId: 1, admissionId: 1, recordedAt: -1 });
 NursingNoteSchema.index(...clientOpIndex);
 
 /**
- * One administration of one prescribed dose — the MAR.
- *
- * ---------------------------------------------------------------------------
- * What this exists to prevent
- * ---------------------------------------------------------------------------
- * Double-dosing at shift change. The 08:00 dose is given, the nurse is pulled
- * away before signing, the next nurse sees an unsigned dose and gives it again.
- * The `dueAt` slot plus the unique index below make that a database error rather
- * than a second dose of a beta-blocker.
- *
- * An omission is recorded just as carefully as an administration. "Nothing
- * written" and "refused by the patient" are wildly different facts, and only one
- * of them is visible on a chart where omissions are simply absent.
+ * MAR entry: one administration (or recorded omission) of one prescribed dose slot.
+ * The unique index on `dueAt` prevents double-dosing.
  */
 const MedicationAdministrationSchema = new mongoose.Schema(
   {
@@ -222,10 +191,7 @@ const MedicationAdministrationSchema = new mongoose.Schema(
     administeredBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     administeredByName: { type: String, default: "" },
 
-    /**
-     * Second checker for high-risk drugs. Carried as a name too, because the
-     * point of a double-check is being able to say who did it.
-     */
+    /** Second checker for high-risk drugs. */
     witnessedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     witnessedByName: { type: String, default: "" },
 
@@ -236,26 +202,14 @@ const MedicationAdministrationSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-/**
- * One record per prescribed dose slot. This is the double-dose guard.
- *
- * A service check alone loses the race at shift change, which is exactly when
- * the mistake happens.
- */
+/** Double-dose guard: one record per dose slot. A service check alone would lose the race. */
 MedicationAdministrationSchema.index(
   { hospitalId: 1, prescriptionItemId: 1, dueAt: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 MedicationAdministrationSchema.index({ hospitalId: 1, admissionId: 1, dueAt: -1 });
 
-/**
- * SBAR shift handover.
- *
- * Situation, Background, Assessment, Recommendation. The structure is the point:
- * unstructured handover is where the important thing gets left out, and SBAR is
- * the format that has been shown to stop that. So each part is a separate
- * required field rather than one free-text box with a suggested layout.
- */
+/** SBAR shift handover; each part is a separate required field. */
 const HandoverSchema = new mongoose.Schema(
   {
     hospitalId: tenant,
@@ -280,10 +234,7 @@ const HandoverSchema = new mongoose.Schema(
     assessment: { type: String, required: true },
     recommendation: { type: String, required: true },
 
-    /**
-     * The things that must not be lost at 8am. Kept structured rather than
-     * buried in the assessment text, because a board can highlight them.
-     */
+    /** Kept structured so the board can highlight them. */
     outstandingTasks: { type: [String], default: [] },
     alerts: { type: [String], default: [] },
 
@@ -295,7 +246,6 @@ const HandoverSchema = new mongoose.Schema(
     givenByName: { type: String, default: "" },
     givenAt: { type: Date, default: Date.now, index: true },
 
-    /** A handover nobody received is a handover that did not happen. */
     receivedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     receivedByName: { type: String, default: "" },
     receivedAt: { type: Date, default: null },

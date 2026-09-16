@@ -53,21 +53,13 @@ const TriageSchema = new mongoose.Schema(
   { _id: false },
 );
 
-/**
- * One emergency department attendance.
- *
- * The specification has no emergency department. A hospital system without one
- * forces the most time-critical patients through the OPD appointment flow — a
- * booking, a slot, a queue by token number — which is exactly the wrong shape
- * for a patient who arrived by ambulance. So this is its own record, with its
- * own clock that starts at the door.
- */
+/** One ED attendance, separate from the OPD appointment flow, with its clock starting at the door. */
 const EmergencyVisitSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
     visitNumber: { type: String, required: true },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
-    /** Brought in without identification. Registered with a placeholder name, to be corrected. */
+    /** Registered under a placeholder name, to be corrected later. */
     unidentified: { type: Boolean, default: false },
 
     arrivalMode: { type: String, enum: ARRIVAL_MODES, default: "walk_in" },
@@ -90,7 +82,7 @@ const EmergencyVisitSchema = new mongoose.Schema(
     status: { type: String, enum: ED_STATUSES, default: "waiting_triage", index: true },
 
     triage: { type: TriageSchema, default: null },
-    /** Every triage, including re-triage. The first one is the one audited for time-to-triage. */
+    /** All triages; the first is used for time-to-triage. */
     triageHistory: { type: [TriageSchema], default: [] },
 
     assignedDoctorId: { type: ObjectId, ref: "User", default: null, index: true },

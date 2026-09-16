@@ -1,13 +1,9 @@
 /**
- * Load the standard laboratory catalogue into every approved hospital that
- * does not have it yet.
+ * Loads the standard lab catalogue into every hospital missing it.
  *
  *   npm run seed:catalog
  *
- * Idempotent: tests a hospital already has — by code — are left untouched, so
- * a laboratory's own edited reference ranges are never overwritten. New
- * hospitals can also load it themselves from the laboratory settings, through
- * POST /laboratory/tests/load-standard.
+ * Idempotent: existing tests (by code) are untouched, so edited ranges survive.
  */
 import mongoose from "mongoose";
 

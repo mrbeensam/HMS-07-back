@@ -2,18 +2,7 @@ import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 /**
- * When a doctor is available, and therefore what slots exist.
- *
- * This module is not in the source specification. It has to exist anyway,
- * because AP-01 says "only free slots are selectable" without ever saying where
- * a slot comes from. Without a roster there are two options and both are wrong:
- * offer every half-hour of every day, so reception books a consultant who is
- * operating; or let reception type any time, which makes "free slot" meaningless.
- *
- * A slot is derived, never stored. Storing slots would mean generating rows for
- * every doctor for every day into the future, then reconciling them whenever a
- * roster changed — and a stale generated slot is exactly the bug that lets two
- * patients be booked into one minute.
+ * Weekly doctor availability, from which AP-01 slots are derived (slots are never stored).
  */
 const RosterSchema = new mongoose.Schema(
   {
@@ -42,20 +31,10 @@ const RosterSchema = new mongoose.Schema(
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
 
-    /**
-     * Minutes per patient. Drives how many slots a session yields.
-     * Fifteen is the usual OPD figure; specialities that need longer set more.
-     */
+    /** Minutes per patient; determines how many slots a session yields. */
     slotMinutes: { type: Number, default: 15, min: 5, max: 120 },
 
-    /**
-     * How many patients may hold the same slot.
-     *
-     * Greater than one is deliberate and common: many Indian OPDs run a
-     * token system where four patients are given the same nominal time and
-     * seen in order. Forcing 1:1 would either understate real capacity or
-     * push reception into booking fictional times.
-     */
+    /** Patients per slot. More than one supports token-style OPDs. */
     slotCapacity: { type: Number, default: 1, min: 1, max: 20 },
 
     location: { type: String, default: "" },
@@ -72,14 +51,7 @@ const RosterSchema = new mongoose.Schema(
 
 RosterSchema.index({ hospitalId: 1, doctorId: 1, dayOfWeek: 1, isDeleted: 1 });
 
-/**
- * A day the roster does not apply — leave, conference, surgery list, or an
- * extra clinic on a day the doctor does not normally sit.
- *
- * Held apart from the roster because it is an exception to a rule, not a
- * variant of it. Encoding leave as "a roster row with zero capacity" would make
- * every availability query carry a special case, and it would lose the reason.
- */
+/** A roster exception on one date: leave, a blocked period, or an extra clinic. */
 const RosterExceptionSchema = new mongoose.Schema(
   {
     hospitalId: {
@@ -95,13 +67,7 @@ const RosterExceptionSchema = new mongoose.Schema(
       index: true,
     },
 
-    /**
-     * Calendar date "YYYY-MM-DD" in the hospital's zone, not an instant.
-     *
-     * A day off is a fact about a calendar, and storing it as a Date makes
-     * "Tuesday" mean different days to a server in a different zone. Strings
-     * in this format also sort and range-compare correctly, so nothing is lost.
-     */
+    /** Calendar date "YYYY-MM-DD" in the hospital's zone, not an instant. Sorts correctly as a string. */
     date: { type: String, required: true, index: true },
 
     type: {
@@ -116,10 +82,7 @@ const RosterExceptionSchema = new mongoose.Schema(
     slotMinutes: { type: Number, default: 15 },
     slotCapacity: { type: Number, default: 1 },
 
-    /**
-     * Shown to reception when a slot is unavailable. "On leave" and "In
-     * theatre" call for different answers to the patient standing at the desk.
-     */
+    /** Shown to reception when a slot is unavailable. */
     reason: { type: String, default: "" },
 
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },

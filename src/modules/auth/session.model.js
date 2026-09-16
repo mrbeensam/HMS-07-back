@@ -1,11 +1,8 @@
 import mongoose from "mongoose";
 
 /**
- * One row per signed-in device.
- *
- * Refresh tokens are stateless JWTs, so revoking one needs somewhere to say it
- * was revoked. This is that place, and it doubles as the device cap and as the
- * "where am I signed in" list a user can review.
+ * One row per signed-in device: refresh-token revocation, the device cap,
+ * and the user's signed-in devices list.
  */
 const SessionSchema = new mongoose.Schema(
   {
@@ -22,33 +19,20 @@ const SessionSchema = new mongoose.Schema(
       index: true,
     },
 
-    /**
-     * The refresh token's `jti`, not the token itself.
-     *
-     * Storing the token would mean a database read is enough to impersonate
-     * anyone. The jti identifies the session without being usable as one.
-     */
+    /** The refresh token's `jti`, never the token itself (a DB read must not allow impersonation). */
     tokenId: { type: String, required: true, index: true },
 
     /**
-     * The jti this session held before its last rotation, and when it rotated.
-     *
-     * A refresh token presented after it was rotated away is a replay or a
-     * stolen copy, and the session is revoked — unless it is the immediately
-     * previous one within a few seconds, which is two tabs refreshing at once,
-     * not an attacker.
+     * Previous jti and rotation time. Reuse of a rotated token revokes the session, except
+     * the previous one within a few seconds (concurrent tab refresh).
      */
     previousTokenId: { type: String, default: null },
     rotatedAt: { type: Date, default: null },
 
-    /**
-     * When this device last signed in. An access token minted before it belongs
-     * to an earlier sign-in on the same device row — possibly one that was
-     * revoked — and is refused.
-     */
+    /** Last sign-in on this device; access tokens minted before it are refused. */
     startedAt: { type: Date, default: null },
 
-    /** Stable per installation, so re-signing in on a ward tablet reuses a slot. */
+    /** Stable per installation, so signing in again reuses the row. */
     deviceId: { type: String, required: true },
     deviceName: { type: String, default: "" },
     ip: { type: String, default: "" },
@@ -63,13 +47,10 @@ const SessionSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-// One live session per device per user — signing in again on the same tablet
-// rotates the existing row rather than consuming another slot against the cap.
+// One session row per user and device; re-sign-in rotates it rather than using a slot.
 SessionSchema.index({ userId: 1, deviceId: 1 }, { unique: true });
 
-// Mongo reclaims expired rows on its own. Revoked-but-unexpired rows stay until
-// their natural expiry, because the whole point is to answer "was this token
-// revoked?" for as long as the token could still be presented.
+// TTL cleanup. Revoked rows stay until expiry so revocation can still be checked.
 SessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 SessionSchema.methods.isLive = function isLive() {

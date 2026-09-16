@@ -8,13 +8,7 @@ test("od is one morning dose", () => {
   assert.deepEqual(roundTimesFor("once daily"), ["08:00"]);
 });
 
-/**
- * The bug this suite exists for.
- *
- * "twice daily" contains "daily". A once-a-day rule placed above the bd rule
- * claims it and generates ONE slot for a drug that must be given twice — the
- * evening dose simply never appears on the round, and nobody is told.
- */
+// "twice daily" contains "daily"; a once-daily rule must not match it first.
 test("twice daily produces two rounds, not one", () => {
   assert.deepEqual(roundTimesFor("bd"), ["08:00", "20:00"]);
   assert.deepEqual(roundTimesFor("twice daily"), ["08:00", "20:00"]);
@@ -22,8 +16,6 @@ test("twice daily produces two rounds, not one", () => {
 });
 
 test("tds is the ward's three round times, not every eight hours", () => {
-  // Every 8 hours from 08:00 would be 08:00, 16:00, 00:00 — two of which no
-  // round exists to give.
   assert.deepEqual(roundTimesFor("tds"), ["08:00", "14:00", "22:00"]);
 });
 
@@ -32,13 +24,7 @@ test("qds is four rounds", () => {
   assert.equal(roundTimesFor("four times a day").length, 4);
 });
 
-/**
- * The positional notation is positional.
- *
- * `1-1-0` and `1-0-1` both give two doses, but at different times. Treating
- * either as "bd" moves a lunchtime drug to bedtime — for a diuretic that is a
- * patient woken all night, for insulin it is a hypo.
- */
+// Positional notation: same dose count, different times.
 test("1-0-1 gives morning and night, 1-1-0 gives morning and afternoon", () => {
   assert.deepEqual(roundTimesFor("1-0-1"), ["08:00", "18:00"]);
   assert.deepEqual(roundTimesFor("1-1-0"), ["08:00", "14:00"]);
@@ -62,10 +48,6 @@ test("half doses still schedule a round", () => {
   assert.deepEqual(roundTimesFor("1/2-0-1/2"), ["08:00", "18:00"]);
 });
 
-/**
- * A sedative or a statin ordered "hs" is a bedtime drug. Scheduling it at 08:00
- * because it is once-daily gives a sleeping tablet with breakfast.
- */
 test("hs is given at night, not on the morning round", () => {
   assert.deepEqual(roundTimesFor("hs"), ["22:00"]);
   assert.deepEqual(roundTimesFor("1 at night"), ["22:00"]);
@@ -79,12 +61,7 @@ test("q8h is three evenly spaced doses", () => {
   assert.equal(roundTimesFor("q8h").length, 3);
 });
 
-/**
- * PRN has no schedule and must not be given one.
- *
- * An invented slot for an as-needed analgesic shows as overdue on every round,
- * and a round full of false overdues is a round nobody reads.
- */
+// Invented PRN slots would show as falsely overdue on every round.
 test("PRN produces no scheduled slots", () => {
   assert.deepEqual(roundTimesFor("prn"), []);
   assert.deepEqual(roundTimesFor("sos"), []);
@@ -107,8 +84,8 @@ test("an out-of-range q-hourly is refused rather than looping", () => {
   assert.deepEqual(roundTimesFor("q48h"), []);
 });
 
-// ---- buildDayRound ---------------------------------------------------------
 
+// ---- buildDayRound ---------------------------------------------------------
 const prescription = {
   _id: "p1",
   prescriptionNumber: "RX-000001",
@@ -165,12 +142,7 @@ test("scheduled slots come out in time order", () => {
   assert.deepEqual(times, [...times].sort());
 });
 
-/**
- * A cancelled line must vanish from the round entirely.
- *
- * Leaving it visible so the nurse "knows it was stopped" is how a stopped drug
- * gets given — the row is there, it has a tick box, and it is 3am.
- */
+// Cancelled lines are omitted entirely so a stopped drug cannot be given from the round.
 test("a cancelled line is not on the round", () => {
   const withCancelled = {
     ...prescription,

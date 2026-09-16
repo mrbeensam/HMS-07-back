@@ -27,8 +27,8 @@ const NS1 = find("DENGUE", "NS1");
 const adultMan = { sex: "male", ageYears: 45 };
 const adultWoman = { sex: "female", ageYears: 45 };
 
-// ---- Critical values -------------------------------------------------------
 
+// ---- Critical values -------------------------------------------------------
 test("a potassium of 6.8 is critical, not merely high", () => {
   const r = flagParameter(K, "6.8", adultMan);
   assert.equal(r.flag, FLAGS.CRITICAL_HIGH);
@@ -36,7 +36,6 @@ test("a potassium of 6.8 is critical, not merely high", () => {
 });
 
 test("a panic threshold is inclusive — 6.5 exactly is critical", () => {
-  // Over-calling at the boundary costs a phone call. Under-calling costs more.
   assert.equal(flagParameter(K, "6.5", adultMan).flag, FLAGS.CRITICAL_HIGH);
 });
 
@@ -52,8 +51,8 @@ test("the normal range is inclusive at both ends", () => {
   assert.equal(flagParameter(K, "5.1", adultMan).flag, FLAGS.NORMAL);
 });
 
-// ---- Sex and age -----------------------------------------------------------
 
+// ---- Sex and age -----------------------------------------------------------
 test("a haemoglobin of 12.5 is normal for a woman and low for a man", () => {
   assert.equal(flagParameter(HB, "12.5", adultWoman).flag, FLAGS.NORMAL);
   assert.equal(flagParameter(HB, "12.5", adultMan).flag, FLAGS.LOW);
@@ -73,14 +72,7 @@ test("a five-year-old gets the childhood band, whatever their sex", () => {
   assert.equal(r.range.low, 10.5);
 });
 
-/**
- * THE CASE: age not recorded.
- *
- * The easy implementation falls back to the adult range. For a child brought
- * in without a date of birth that silently flags a normal result, or passes an
- * abnormal one. Instead there is no low/high flag, a reason is given — and the
- * panic thresholds are STILL applied, because they do not depend on age.
- */
+// Unknown age: no adult-range fallback, but age-independent panic thresholds still apply.
 test("with no age recorded, no range is assumed — but critical values still fire", () => {
   const unknownAge = { sex: "female", ageYears: null };
   const normalish = flagParameter(HB, "11.0", unknownAge);
@@ -118,12 +110,10 @@ test("exact age is fractional, so neonates are not all 'zero'", () => {
   assert.equal(exactAgeYears({}), null);
 });
 
+
 // ---- Reading the value -----------------------------------------------------
 
-/**
- * The NEWS2 lesson, again. `Number("")` is 0 and `Number("  ")` is 0 — a
- * potassium of zero is a critical low for a sample nobody ran.
- */
+// `Number("")` is 0, which would read as a critical low.
 test("an empty or blank value is missing, never zero", () => {
   assert.equal(flagParameter(K, "", adultMan).missing, true);
   assert.equal(flagParameter(K, "   ", adultMan).missing, true);
@@ -146,8 +136,8 @@ test("numbers parse with or without a leading digit", () => {
   assert.equal(parseNumeric(Number.NaN).invalid, true);
 });
 
-// ---- Censored values -------------------------------------------------------
 
+// ---- Censored values -------------------------------------------------------
 test("a troponin below the detection limit is normal", () => {
   const r = flagParameter(TNI, "<0.01", adultMan);
   assert.equal(r.flag, FLAGS.NORMAL);
@@ -158,18 +148,15 @@ test("a glucose above the analyser's range is critical", () => {
   assert.equal(flagParameter(GLU, ">600", adultMan).flag, FLAGS.CRITICAL_HIGH);
 });
 
-/**
- * "<5" for a potassium could be 4.2 or 1.8. Calling it normal is a guess that
- * hides a critical low. It is indeterminate, and a human decides.
- */
+// "<5" could be normal or critically low, so it must not be called normal.
 test("a censored value that straddles a boundary is indeterminate, not normal", () => {
   const r = flagParameter(K, "<5", adultMan);
   assert.equal(r.flag, FLAGS.INDETERMINATE);
   assert.equal(r.isCritical, false);
 });
 
-// ---- Text results ----------------------------------------------------------
 
+// ---- Text results ----------------------------------------------------------
 test("a positive dengue NS1 is abnormal", () => {
   assert.equal(flagParameter(NS1, "Positive").flag, FLAGS.ABNORMAL);
   assert.equal(flagParameter(NS1, "negative").flag, FLAGS.NORMAL);
@@ -188,12 +175,10 @@ test("an answer that is not one of the recorded choices is refused", () => {
   assert.match(r.reason, /Negative, Positive/);
 });
 
+
 // ---- Delta checks ----------------------------------------------------------
 
-/**
- * Acute kidney injury, visible only as a trend. 0.7 and 1.1 are both inside a
- * woman's creatinine range. The rise between them is 57%.
- */
+// Both values are in range, but the 57% rise signals acute kidney injury.
 test("a creatinine rising inside the normal range is still called out", () => {
   const current = flagParameter(CREAT, "1.1", adultWoman);
   assert.equal(current.flag, FLAGS.NORMAL);
@@ -220,8 +205,8 @@ test("delta checks skip censored values and first results", () => {
   assert.equal(deltaCheck(CREAT, flagParameter(CREAT, "1.0", adultMan), undefined), null);
 });
 
-// ---- A whole test ----------------------------------------------------------
 
+// ---- A whole test ----------------------------------------------------------
 test("interpreting a renal panel names missing, invalid and critical parameters", () => {
   const rft = STANDARD_LAB_TESTS.find((t) => t.code === "RFT");
   const out = interpretResults({
@@ -249,8 +234,8 @@ test("a required parameter left blank is reported as missing", () => {
   assert.deepEqual(out.missingRequired, ["Sodium", "Potassium"]);
 });
 
-// ---- The catalogue itself --------------------------------------------------
 
+// ---- The catalogue itself --------------------------------------------------
 test("every test and parameter in the standard catalogue has a unique code", () => {
   const codes = STANDARD_LAB_TESTS.map((t) => t.code);
   assert.equal(new Set(codes).size, codes.length);
@@ -277,10 +262,7 @@ test("every test says how to collect it and how long it should take", () => {
   }
 });
 
-/**
- * A range table typo is silent. A low of 135 and a high of 14.5 would flag every
- * sodium in the hospital, and nobody would find the cause for a week.
- */
+// Guards against silent range-table typos (e.g. low 135, high 14.5).
 test("every numeric range is internally consistent", () => {
   for (const t of STANDARD_LAB_TESTS) {
     for (const p of t.parameters) {

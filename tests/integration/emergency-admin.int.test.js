@@ -2,18 +2,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 8 gate — emergency, reports, break-the-glass.
- *
- *   ER     triage sorts by acuity, not arrival order; an override needs a reason;
- *          an unidentified patient can be registered; an ambulance pre-alert
- *          waits for arrival before triage
- *   AD-03  every report filters by date and department, exports CSV, and names
- *          no patient
- *   6.x    break-the-glass requires a reason, grants scoped time-limited access,
- *          and writes a prominent audit entry that a reviewer works through
- */
 
+/**
+ * Integration tests for emergency (acuity-sorted triage, overrides, unidentified patients, pre-alerts),
+ * reports (AD-03: date/department filters, CSV, no patient names) and break-the-glass access and review.
+ */
 let h;
 let admin;
 let doctor;
@@ -93,8 +86,7 @@ before(async () => {
   patients.rina = await register("Rina", "9876500004");
   patients.suresh = await register("Suresh", "9876500005", "male");
 
-  // A medical ward with beds, and an orthopaedic ward with none — so the bed
-  // report's department filter has something to tell apart.
+  // Beds only in the medical ward, so the bed report's department filter is testable.
   const wardId = ok(
     await api("POST", "/beds/wards", admin.accessToken, { name: "Medical Ward A", code: "MWA", type: "general", departmentId: medDept }),
     201,
@@ -108,10 +100,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// Emergency — triage by acuity
-// ---------------------------------------------------------------------------
 
+// ---- Emergency — triage by acuity ----
 const visits = {};
 
 test("ER: reception registers arrivals; a nurse, not reception, triages them", async () => {
@@ -262,10 +252,8 @@ test("ER: the dashboard shows the department to those who work it", async () => 
   assert.equal(billingTiles.emergency, undefined);
 });
 
-// ---------------------------------------------------------------------------
-// Break-the-glass
-// ---------------------------------------------------------------------------
 
+// ---- Break-the-glass ----
 let grant;
 
 test("Restriction: the treating doctor restricts a record, with a reason", async () => {
@@ -414,10 +402,8 @@ test("Break-glass: the administrator works a review queue; an inappropriate find
   assert.ok(!stillPending.some((g) => g.id === grant.id));
 });
 
-// ---------------------------------------------------------------------------
-// Restricted records on the ward — the chart is part of the record
-// ---------------------------------------------------------------------------
 
+// ---- Restricted records on the ward — the chart is part of the record ----
 let wardAdmissionId;
 
 test("Restriction: the ward chart is closed to anyone off the treating team, but charting is not", async () => {
@@ -481,10 +467,8 @@ test("Restriction: the assigned nurse reads the chart; anyone else breaks the gl
   });
 });
 
-// ---------------------------------------------------------------------------
-// Reports — AD-03
-// ---------------------------------------------------------------------------
 
+// ---- Reports — AD-03 ----
 const ALL_REPORTS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency", "doctor_activity"];
 const PATIENT_NAMES = ["Anita", "Bhavna", "Chitra", "Rina", "Suresh"];
 

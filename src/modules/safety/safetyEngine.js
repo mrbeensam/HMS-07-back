@@ -5,37 +5,10 @@ import {
   labelFor,
 } from "./allergyGroups.js";
 
+
 /**
- * The prescribing safety check.
- *
- * ---------------------------------------------------------------------------
- * Where this runs, and why there
- * ---------------------------------------------------------------------------
- * The source specification puts the allergy warning on the pharmacy dispensing
- * screen (MR-04, PH-03). That is the wrong end of the workflow to have it at
- * ONLY: by the time the pharmacist sees it the order exists, the doctor has
- * moved on to another patient, and correcting it means finding them again. In
- * practice the pharmacist overrides, or the patient waits.
- *
- * So this runs when the DOCTOR PRESCRIBES, with the patient still in the room.
- * The dispensing-side check is kept as well. Two nets, not one moved.
- *
- * ---------------------------------------------------------------------------
- * Tiering
- * ---------------------------------------------------------------------------
- * Interruptiveness is matched to how certain and how serious the finding is,
- * because an alert that fires too readily is one clinicians learn to dismiss
- * unread — and they dismiss the important one along with it.
- *
- *   critical  blocking, override needs a typed reason
- *             — the prescribed drug IS something they react to
- *   urgent    inline, must be acknowledged
- *             — cross-reactive family, or a duplicate of an active drug
- *   caution   inline, no interruption
- *             — matched on the free-text name alone, or a mild recorded allergy
- *
- * Nothing here decides anything on the clinician's behalf. It surfaces what is
- * known, says how it was matched, and records what they did about it.
+ * Prescribing safety checks (allergy, duplicate therapy), run at prescribing as well as dispensing.
+ * Tiers: critical = blocking, needs override reason; urgent = acknowledge; caution = inline only.
  */
 
 /** Recorded severity → how loudly a direct match is raised. */
@@ -60,13 +33,7 @@ function higherTier(a, b) {
   return TIER_RANK[a] >= TIER_RANK[b] ? a : b;
 }
 
-/**
- * Everything a prescription could be matched against.
- *
- * A medicine is a brand name over one or more ingredients, and an allergy could
- * match any of them. "Augmentin" is amoxicillin plus clavulanic acid, and a
- * penicillin allergy has to catch it.
- */
+/** Normalised brand, generic and ingredient names (e.g. Augmentin must match a penicillin allergy). */
 function medicineTerms(medicine) {
   const terms = new Set();
   const add = (v) => {
@@ -86,20 +53,12 @@ function medicineGroups(medicine) {
     const g = groupFor(term);
     if (g) groups.add(g);
   }
-  // An explicit group on the catalogue entry wins over anything inferred — it
-  // is how a pharmacist corrects the table for a drug this module does not know.
+  // Catalogue groups let a pharmacist cover drugs the group table does not know.
   for (const g of medicine.allergyGroups || []) groups.add(g);
   return [...groups];
 }
 
-/**
- * Does a free-text allergy name look like this medicine?
- *
- * The fallback when neither side is in the group table. Recorded allergies are
- * whatever the patient said — "crocin", "that white tablet", "pain killer" — so
- * this is a containment check rather than equality, deliberately loose, and its
- * findings are only ever raised at `caution` with the reason stated.
- */
+/** Loose containment match on free-text names; findings are only ever raised at `caution`. */
 function namesLookAlike(allergyTerm, medicineTerm) {
   if (!allergyTerm || !medicineTerm) return false;
   if (allergyTerm === medicineTerm) return true;
@@ -108,21 +67,14 @@ function namesLookAlike(allergyTerm, medicineTerm) {
   return medicineTerm.includes(allergyTerm) || allergyTerm.includes(medicineTerm);
 }
 
-/**
- * Check one medicine against one patient's recorded allergies.
- *
- * Returns at most ONE alert per allergy — the strongest match. A doctor seeing
- * three alerts for the same penicillin allergy learns that this system repeats
- * itself, which is the first step towards not reading it.
- */
+/** Check a medicine against recorded allergies. At most one alert (the strongest) per allergy. */
 export function checkDrugAllergy(medicine, allergies = []) {
   const alerts = [];
   const terms = medicineTerms(medicine);
   const groups = medicineGroups(medicine);
 
   for (const allergy of allergies) {
-    // Only drug allergies participate. A peanut allergy is important and
-    // belongs on the banner; raising it against amoxicillin is noise.
+    // Only drug allergies; others belong on the banner, not prescribing alerts.
     if (allergy.category && allergy.category !== "drug") continue;
 
     const allergyTerm = normaliseSubstance(allergy.substance);
@@ -154,10 +106,7 @@ export function checkDrugAllergy(medicine, allergies = []) {
     if (!best && allergyGroup) {
       for (const edge of crossReactionsFrom(allergyGroup)) {
         if (!groups.includes(edge.to)) continue;
-        // Cross-reactivity is a possibility rather than a certainty, so it is
-        // capped below a direct match — UNLESS the recorded reaction was
-        // anaphylaxis, where the cost of being wrong is a death and the
-        // interruption is worth it.
+        // Cross-reactivity is capped below critical, unless the recorded reaction was anaphylaxis.
         const tier =
           allergy.severity === "anaphylaxis"
             ? "critical"
@@ -207,15 +156,7 @@ export function checkDrugAllergy(medicine, allergies = []) {
   return alerts;
 }
 
-/**
- * Is the patient already on this?
- *
- * Duplicate therapy is the quiet one. Nobody intends it; it happens because a
- * patient is on a brand from one clinic and gets the generic from another, and
- * the double dose is invisible until they are in trouble. Matching is on the
- * INGREDIENT, not the brand, because that is the only level at which the
- * duplication is visible.
- */
+/** Duplicate therapy against active medicines, matched by ingredient rather than brand. */
 export function checkDuplicateTherapy(medicine, activeMedicines = []) {
   const terms = new Set(medicineTerms(medicine));
   const alerts = [];
@@ -225,8 +166,6 @@ export function checkDuplicateTherapy(medicine, activeMedicines = []) {
     const shared = activeTerms.filter((t) => terms.has(t));
     if (shared.length === 0) continue;
 
-    // Same brand prescribed twice in one sitting is a typo; the same
-    // ingredient under two names is the dangerous case. Both are worth saying.
     const sameName =
       normaliseSubstance(active.name) === normaliseSubstance(medicine.name);
 
@@ -251,13 +190,7 @@ export function checkDuplicateTherapy(medicine, activeMedicines = []) {
   return alerts;
 }
 
-/**
- * Everything known about one prescription line.
- *
- * The single entry point the prescribing screen calls. Returns alerts sorted
- * strongest-first, plus the highest tier present, so the caller decides once
- * how to present the whole set rather than per alert.
- */
+/** All alerts for one prescription line, strongest first, with the highest tier. */
 export function checkPrescriptionLine({ medicine, allergies = [], activeMedicines = [] }) {
   const alerts = [
     ...checkDrugAllergy(medicine, allergies),
@@ -269,20 +202,13 @@ export function checkPrescriptionLine({ medicine, allergies = [], activeMedicine
   return {
     alerts,
     highestTier,
-    // Whether the SERVER will refuse this without a recorded override. Decided
-    // here so the client cannot quietly disagree about what needs a reason.
+    // Decided server-side so the client cannot disagree about what needs a reason.
     requiresOverrideReason: highestTier === "critical",
     blocked: highestTier === "critical",
   };
 }
 
-/**
- * The whole prescription.
- *
- * Checked as a set rather than line by line, because a duplicate within the
- * same prescription — two brands of the same salt written together — is only
- * visible when the lines are compared with each other.
- */
+/** Check a whole prescription; each line is also compared with earlier lines for duplicates. */
 export function checkPrescription({ lines = [], allergies = [], activeMedicines = [] }) {
   const results = [];
   const seenSoFar = [];
@@ -291,8 +217,6 @@ export function checkPrescription({ lines = [], allergies = [], activeMedicines 
     const result = checkPrescriptionLine({
       medicine: line.medicine,
       allergies,
-      // Compared against what is already active AND against the earlier lines
-      // of this same prescription.
       activeMedicines: [...activeMedicines, ...seenSoFar],
     });
     results.push({ lineId: line.id ?? null, medicine: line.medicine.name, ...result });
@@ -310,14 +234,7 @@ export function checkPrescription({ lines = [], allergies = [], activeMedicines 
   };
 }
 
-/**
- * The banner an allergy-unrecorded patient earns.
- *
- * Not an alert about a drug — an alert about a gap. Raised whenever prescribing
- * happens for a patient nobody has asked, because "no allergies on file" and
- * "nobody asked" are opposite statements and only one of them is safe to
- * prescribe against.
- */
+/** Alert when allergies were never asked about ("none on file" is not "none known"). */
 export function checkAllergyStatus({ allergiesRecorded }) {
   if (allergiesRecorded) return null;
   return {

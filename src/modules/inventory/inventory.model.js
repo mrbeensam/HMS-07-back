@@ -3,19 +3,12 @@ import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelper
 
 const ObjectId = mongoose.Schema.Types.ObjectId;
 
-/**
- * Where stock physically is.
- *
- * Two places, deliberately. The main store receives from suppliers and issues
- * to departments; the pharmacy holds what can be dispensed to patients.
- * Dispensing draws only from the pharmacy. Stock moving from the store to the
- * pharmacy is a recorded transfer, so a box is never counted in both places.
- */
+/** Stock locations. Dispensing draws only from pharmacy; store-to-pharmacy is a recorded transfer. */
 export const LOCATIONS = Object.freeze(["main_store", "pharmacy"]);
 export const LOCATION_LABELS = Object.freeze({ main_store: "Main store", pharmacy: "Pharmacy" });
 
-// ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
 const SupplierSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -35,15 +28,10 @@ SupplierSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 
+
 // ---------------------------------------------------------------------------
 
-/**
- * Something the hospital stocks. A medicine, a syringe, a bag of saline.
- *
- * A medicine's item points at its formulary entry, which is how a prescription
- * line finds the stock it is dispensed from. There is at most one item per
- * medicine — two items for one drug is two stock counts that disagree.
- */
+/** A stocked item. At most one item per medicine, linked via `medicineId`. */
 const InventoryItemSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -60,13 +48,7 @@ const InventoryItemSchema = new mongoose.Schema(
     unit: { type: String, default: "unit" },
     /** IN-03: at or below this, a low-stock alert. Across all locations. */
     reorderLevel: { type: Number, default: 0, min: 0 },
-    /**
-     * Price per unit charged to the patient. Null means NOT PRICED, which is
-     * different from free and is surfaced to billing as such.
-     *
-     * Set by administration only. Sections 6.5 and 6.7: neither pharmacy nor
-     * store staff may set prices.
-     */
+    /** Patient price per unit; null means unpriced, not free. Admin-only (sections 6.5, 6.7). */
     unitPrice: { type: Number, default: null, min: 0 },
     isActive: { type: Boolean, default: true },
     ...softDeleteFields,
@@ -83,14 +65,12 @@ InventoryItemSchema.index(
 );
 InventoryItemSchema.index({ hospitalId: 1, name: 1 });
 
+
 // ---------------------------------------------------------------------------
 
 /**
- * One batch of one item in one location.
- *
- * `quantityOnHand` is only ever changed by the inventory service, by an atomic
- * conditional update written together with a ledger entry. There is no route
- * that sets it — section 7: "there is no manual adjustment field."
+ * One batch of one item in one location. `quantityOnHand` changes only via atomic service updates
+ * paired with a ledger entry; no manual adjustment (section 7).
  */
 const StockBatchSchema = new mongoose.Schema(
   {
@@ -112,17 +92,10 @@ StockBatchSchema.index({ hospitalId: 1, itemId: 1, location: 1, batchNumber: 1 }
 StockBatchSchema.index({ hospitalId: 1, location: 1, itemId: 1, expiryDate: 1 });
 StockBatchSchema.index({ hospitalId: 1, expiryDate: 1, quantityOnHand: 1 });
 
+
 // ---------------------------------------------------------------------------
 
-/**
- * IN-04: every movement in and out, kept forever.
- *
- * The ledger is the truth; batch quantities are its running total. It is
- * append-only at the model — updates and deletes are refused whatever calls
- * them — because "where did forty vials of morphine go" is answered from this
- * collection, and a ledger that can be edited answers it with whatever someone
- * wanted it to say.
- */
+/** IN-04: stock ledger, the source of truth for batch quantities. Append-only at the model. */
 const StockMovementSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -174,13 +147,10 @@ const StockMovementSchema = new mongoose.Schema(
 );
 StockMovementSchema.index({ hospitalId: 1, itemId: 1, at: -1 });
 StockMovementSchema.index({ hospitalId: 1, batchId: 1, at: -1 });
-// The ledger unfiltered, and by movement type — newest first; also the
-// inventory report's range. The single-field `at` index is not tenant-scoped
-// and walked every hospital's movements to find one hospital's page.
+// Tenant-scoped ledger pages (all, and by type), newest first; also the inventory report range.
 StockMovementSchema.index({ hospitalId: 1, at: -1 });
 StockMovementSchema.index({ hospitalId: 1, type: 1, at: -1 });
-// Covers the inventory report's totals: a year of movements summed by type
-// from the index, without fetching a document.
+// Covering index for the inventory report's totals by type.
 StockMovementSchema.index({ hospitalId: 1, at: 1, type: 1, quantityChange: 1, unitCost: 1 });
 
 const APPEND_ONLY = [

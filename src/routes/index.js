@@ -27,19 +27,8 @@ import auditRoutes from "../modules/audit/audit.routes.js";
 import roleRoutes from "../modules/role/role.routes.js";
 
 /**
- * Single router aggregator, mounted at /api/v1.
- *
- * Two things about the order below matter:
- *
- *  - `/auth` is mounted BEFORE the tenant gate. It has to be reachable by
- *    someone who is not signed in yet, and `/auth/change-password` has to be
- *    reachable by someone holding a temporary credential who is blocked from
- *    everything else until they replace it.
- *
- *  - Everything after the gate runs `requireActiveHospital` and
- *    `requirePasswordChanged` before its own permission check. Both are applied
- *    here, once, rather than per module — a gate a module can forget to apply
- *    is a gate that will eventually be forgotten.
+ * API router, mounted at /api/v1. `/auth` must precede the gate (sign-in, temporary-password change);
+ * the gate is applied once here so no module can forget it.
  */
 const router = express.Router();
 
@@ -54,11 +43,7 @@ router.use("/auth", authRoutes);
 const gated = express.Router();
 gated.use(authenticate, requireActiveHospital, requirePasswordChanged);
 
-// Per-user limits on the two endpoints that can be driven in a loop to pull
-// data out: scanning (walks hospital numbers to names and allergy strips) and
-// CSV export (whole-range aggregate queries). Mounted here, after the gate so
-// they can key on the user, and ahead of the module routers so the routes and
-// their permission lines stay as they are.
+// Per-user rate limits on scan and export (bulk data extraction). After the gate so they key on the user.
 gated.use("/patients/scan", scanLimiter);
 gated.use("/reports", exportLimiter);
 

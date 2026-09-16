@@ -32,20 +32,10 @@ const HospitalSchema = new mongoose.Schema(
     timezone: { type: String, default: "Asia/Kolkata" },
     currency: { type: String, default: "INR" },
 
-    /**
-     * Minutes without activity before a signed-in screen signs itself out
-     * (US-01 "session timeout"). A ward computer left open at the nursing
-     * station is the commonest way one person's record access becomes
-     * another's. The app enforces it on the screen; the API enforces it again
-     * when a session that has sat unused asks for a fresh token.
-     */
+    /** US-01 idle sign-out in minutes; enforced by the app and again by the API on token refresh. */
     sessionIdleMinutes: { type: Number, default: 30, min: 5, max: 480 },
 
-    /**
-     * A new hospital is not usable until the platform approves it. Staff
-     * accounts can exist while pending; login is refused with a specific code so
-     * the front end can say why rather than showing "wrong password".
-     */
+    /** Unusable until platform approval; login while pending is refused with a specific code. */
     approvalStatus: {
       type: String,
       enum: ["pending", "approved", "rejected"],

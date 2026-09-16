@@ -30,32 +30,11 @@ import { toCalendarDate, todayIn, toInstant } from "../../utils/hospitalTime.js"
 import { AppError } from "../../utils/AppError.js";
 import { requireHospital, runPagedQuery, escapeRegex } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Billing — BL-01 to BL-05.
- *
- * ---------------------------------------------------------------------------
- * "Charges compile from source records"
- * ---------------------------------------------------------------------------
- * Nobody types a consultation fee, a bed charge, a test price or a medicine
- * amount into a bill. Each comes from the record that produced it — a signed
- * consultation and its department's fee, the admission's bed movements and each
- * bed's daily charge, a reported lab order and the price frozen on it, a
- * dispensing record and the prices frozen there — and carries a `sourceKey`
- * naming that record. A unique index on the key across live bills means a
- * charge can be on one bill, never two.
- *
- * What billing staff DO add is a procedure from the tariff, priced by
- * administration. The counter chooses; it does not price.
- *
- * ---------------------------------------------------------------------------
- * What billing never sees
- * ---------------------------------------------------------------------------
- * Section 6.6: "Read clinical notes, diagnoses or lab results ✗". A bill line
- * says "Renal function test", never the clinical indication or the potassium;
- * "Consultation — General Medicine", never the diagnosis. The patient on a
- * bill is identified without the allergy band the clinical banner carries.
- */
 
+/**
+ * Billing (BL-01 to BL-05). Charges compile from source records, each with a `sourceKey`;
+ * a unique index keeps a charge on one live bill. Bills carry no clinical detail.
+ */
 const OPD_CONSULTATION_TYPES = ["opd", "follow_up", "emergency", "teleconsult"];
 const OUTSTANDING_ROWS = 1000;
 export const BILL_PATIENT_FIELDS = "patientId firstName lastName gender dateOfBirth approximateAgeYears approximateAgeMonths mobile";
@@ -63,10 +42,10 @@ export const BILL_PATIENT_FIELDS = "patientId firstName lastName gender dateOfBi
 const fullName = (u) => (u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "");
 
 class BillingService {
+
   // =========================================================================
   // Settings and tariff
   // =========================================================================
-
   async settings(hospitalId) {
     requireHospital(hospitalId, "billingService.settings");
     return await BillingSettingsModel.findOneAndUpdate(
@@ -119,16 +98,12 @@ class BillingService {
     return tariff;
   }
 
+
   // =========================================================================
   // BL-01: compiling charges
   // =========================================================================
 
-  /**
-   * Every charge for this patient and scope that is not already on a live bill.
-   *
-   * `warnings` are things billing should know and cannot fix: an unsigned
-   * consultation that is not billable yet, a department with no fee set.
-   */
+  /** Charges for this patient and scope not already on a live bill, plus non-fatal warnings. */
   async compile(hospitalId, { patientId, billType, admissionId = null }) {
     requireHospital(hospitalId, "billingService.compile");
     const timeZone = await hospitalTimezone(hospitalId);
@@ -229,7 +204,7 @@ class BillingService {
     }
 
     // ---- Laboratory --------------------------------------------------------
-    // Reported only. A test cancelled, or rejected and never run, is not a charge.
+    // Reported orders only.
     const labs = await LabOrderModel.find({
       hospitalId,
       patientId,
@@ -261,9 +236,7 @@ class BillingService {
     );
     for (const d of dispensings) {
       for (const l of d.lines) {
-        // The price frozen at dispensing. If there was none, today's price — and
-        // if there is still none, the line is unpriced and the bill cannot be
-        // finalised until administration sets one.
+        // Price frozen at dispensing, else today's price, else unpriced (blocks finalising).
         const price = l.unitPrice ?? currentPrices.get(String(l.itemId))?.unitPrice ?? null;
         add({
           sourceKey: `dispense:${d._id}:${l._id}`,
@@ -295,10 +268,7 @@ class BillingService {
     };
   }
 
-  /**
-   * The generate-bill screen's preview for one patient: unbilled OPD charges,
-   * and each admission with its running or final charges.
-   */
+  /** Generate-bill preview: unbilled OPD charges and each admission's charges. */
   async preview(hospitalId, patientId) {
     const patient = await PatientModel.findOne({ _id: patientId, hospitalId, isDeleted: false }).select(BILL_PATIENT_FIELDS);
     if (!patient) throw new AppError("Patient not found", 404);
@@ -317,10 +287,10 @@ class BillingService {
     return { patient, opd, ipd, drafts };
   }
 
+
   // =========================================================================
   // BL-02: the bill
   // =========================================================================
-
   async generate(actor, { patientId, billType, admissionId, notes }) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "billingService.generate");
@@ -339,8 +309,7 @@ class BillingService {
 
     const { admission, lines, warnings } = await this.compile(hospitalId, { patientId, billType, admissionId });
 
-    // BL-02: "a completed admission". While the patient is in the bed the room
-    // charge is still growing; a final bill written now would be wrong tomorrow.
+    // BL-02: IPD bills only after discharge; bed charges still accrue until then.
     if (billType === "ipd" && admission.status === "admitted") {
       throw new AppError("The patient is still admitted and charges are still accruing. Generate the final bill after discharge.", 409, {
         code: "ADMISSION_NOT_COMPLETE",
@@ -392,9 +361,7 @@ class BillingService {
     if (search) {
       const term = search.trim();
       const patientIds = await findPatientIds(hospitalId, term, 100);
-      // A bill number from its start, as printed ("BIL-0004"), or the bare
-      // number ("4" is BIL-000004) — an index lookup either way, where a
-      // "contains" match read every bill in the hospital.
+      // Prefix match or bare number ("4" is BIL-000004), so the index is used.
       const billNumber = /^\d{1,6}$/.test(term)
         ? `BIL-${term.padStart(6, "0")}`
         : new RegExp(`^${escapeRegex(term.toUpperCase())}`);
@@ -417,7 +384,6 @@ class BillingService {
   /** Recompute totals. Any change to the charges re-opens an approved discount. */
   #recompute(bill, { chargesChanged = false } = {}) {
     if (chargesChanged && bill.discount?.status === "approved") {
-      // An approval was for a bill that no longer exists. The approver decides again.
       bill.discount.status = "pending";
       bill.discount.decisionNote = "Charges changed after approval — needs a fresh decision.";
     }
@@ -457,13 +423,11 @@ class BillingService {
     }
   }
 
-  /** Pull in charges that appeared since the draft was made — a lab test reported this afternoon. */
+  /** Pull in charges that appeared since the draft was made. */
   async refresh(actor, id) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
 
-    // A medicine that was unpriced when this draft was made may have been
-    // priced since. Without this, the draft could never be finalised: its line
-    // would stay unpriced for ever, and new compiles skip charges already on it.
+    // Re-price lines unpriced at draft time; compile skips charges already on the bill.
     const repriced = await this.#repriceUnpriced(actor.hospitalId, bill);
 
     const { lines, warnings } = await this.compile(actor.hospitalId, {
@@ -472,8 +436,7 @@ class BillingService {
       admissionId: bill.admissionId,
     });
     if (lines.length) bill.lines.push(...lines);
-    // A draft generated before its consultation charge arrived had no
-    // department; the charge that arrives now gives it one.
+    // A draft made before its consultation charge had no department yet.
     if (lines.length && !bill.departmentId) {
       bill.departmentId = await departmentForBill(actor.hospitalId, {
         billType: bill.billType,
@@ -537,11 +500,7 @@ class BillingService {
     return await this.#save(bill);
   }
 
-  /**
-   * Take a charge off a draft — to bill it separately, or because it was
-   * compiled onto the wrong visit. The charge is released, not lost: it will be
-   * compiled onto the next bill, and the removal and its reason stay here.
-   */
+  /** Remove a charge from a draft. It is released to the next compile; the removal is recorded. */
   async removeLine(actor, id, lineId, reason) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
     const line = bill.lines.id(lineId);
@@ -582,7 +541,7 @@ class BillingService {
     return await this.#save(bill);
   }
 
-  /** The approval. Never by the person who asked. */
+  /** Approve or reject a discount. The requester cannot decide their own. */
   async decideDiscount(actor, id, { approve, note }) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
     if (bill.discount.status !== "pending") {
@@ -600,7 +559,7 @@ class BillingService {
     return await this.#save(bill);
   }
 
-  /** BL-02: the draft becomes a bill. From here its charges are fixed. */
+  /** BL-02: finalise a draft. Its charges are fixed from here. */
   async finalise(actor, id) {
     const bill = await this.#loadDraft(actor.hospitalId, id);
     const problems = finaliseProblems(bill);
@@ -632,13 +591,10 @@ class BillingService {
     );
     if (!updated) throw new AppError("This bill changed a moment ago. Reload it.", 409, { code: "BILL_CONFLICT" });
 
-    // Mirror onto the sources, for anyone reading them directly. The unique
-    // index on source keys remains the control; these flags are a convenience.
+    // Convenience flags on the sources; the unique sourceKey index is the real control.
     const labIds = updated.lines.filter((l) => l.sourceType === "lab").map((l) => l.sourceId);
     const dispensingIds = updated.lines.filter((l) => l.sourceType === "dispensing").map((l) => l.sourceId);
-    // Scoped to the hospital even though the ids come from this bill's own
-    // lines: a write keyed only on ids trusts every path that ever put an id on
-    // a line, and the tenant tripwire exists because that trust fails quietly.
+    // Tenant-scoped even though the ids come from this bill's own lines.
     const hospitalId = actor.hospitalId;
     await Promise.all([
       labIds.length ? LabOrderModel.updateMany({ _id: { $in: labIds }, hospitalId }, { $set: { billed: true } }) : null,
@@ -668,17 +624,12 @@ class BillingService {
     return updated;
   }
 
+
   // =========================================================================
   // BL-03 / BL-04: payments and receipts
   // =========================================================================
 
-  /**
-   * Record a payment.
-   *
-   * The balance is decremented by a conditional update that only matches while
-   * the balance still covers the amount — two clerks taking the last ₹500 at
-   * once get one receipt and one refusal, never a bill paid twice.
-   */
+  /** Record a payment. A conditional update on the balance stops concurrent overpayment. */
   async recordPayment(actor, billId, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "billingService.recordPayment");
@@ -765,7 +716,7 @@ class BillingService {
     });
   }
 
-  /** A bounced cheque, a mistaken entry. Voided, never deleted; the balance comes back. */
+  /** Void a payment (never deleted) and restore the bill balance. */
   async voidPayment(actor, paymentId, reason) {
     const hospitalId = actor.hospitalId;
     const payment = await PaymentModel.findOne({ _id: paymentId, hospitalId });
@@ -808,18 +759,14 @@ class BillingService {
     return { payment, bill, patient, hospital, footer: settings.receiptFooter, amountInWords: amountInWords(payment.amountPaise) };
   }
 
+
   // =========================================================================
   // BL-05: outstanding
   // =========================================================================
 
   /**
-   * The oldest thousand unpaid bills, and totals over ALL of them.
-   *
-   * The totals used to be summed from the thousand rows, so a hospital with
-   * more outstanding bills than that was shown an outstanding figure — and
-   * ageing buckets — that silently left the rest out. They are now one
-   * aggregation over every payable bill, bucketed exactly as `agingBucket`
-   * does.
+   * The oldest 1000 unpaid bills, with totals and ageing buckets over all of them.
+   * The aggregation buckets must match `agingBucket`.
    */
   async outstanding(hospitalId, now = new Date()) {
     requireHospital(hospitalId, "billingService.outstanding");

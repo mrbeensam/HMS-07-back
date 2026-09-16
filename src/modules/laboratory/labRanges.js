@@ -1,35 +1,6 @@
 /**
- * Reference ranges, flags and critical values.
- *
- * ---------------------------------------------------------------------------
- * What LB-04 actually needs
- * ---------------------------------------------------------------------------
- * "Out-of-range values are flagged automatically." The naive version compares
- * a number to one low/high pair. That version is wrong for half the ward:
- *
- *  - Ranges depend on SEX. A haemoglobin of 12.5 is normal for a woman and low
- *    for a man.
- *  - Ranges depend on AGE. A newborn's haemoglobin of 17 is normal; an adult's
- *    is not. Using the adult range on a child flags healthy children and, worse,
- *    passes sick ones.
- *  - CRITICAL is not "further out of range". A panic value is a separate
- *    threshold that means somebody must be told now — a potassium of 6.8 is a
- *    cardiac arrest risk, not a "high".
- *
- * ---------------------------------------------------------------------------
- * The honest answers this file refuses to fudge
- * ---------------------------------------------------------------------------
- *  - An EMPTY field is missing, never zero. `Number("")` is 0, and a potassium
- *    of 0 is a critical low for a patient whose sample was never run.
- *  - An UNREADABLE value is refused, not flagged. "5.1 mmol" or "1,200" are not
- *    guessed at.
- *  - When the patient's age or sex does not match any range, the flag is
- *    `none` with a reason — never the adult range applied by default. A
- *    silently assumed range is how a paediatric result is passed as normal.
- *    Critical thresholds are still applied, because a potassium of 7 is lethal
- *    at every age.
- *  - A CENSORED value ("<0.01", ">600") is flagged only when every value it
- *    could be falls in the same band. Otherwise it is `indeterminate`.
+ * LB-04 reference ranges (by sex and age), flags and separate critical thresholds.
+ * Empty is missing, unreadable is refused, no matching range flags `none` (criticals still apply).
  */
 
 export const FLAGS = Object.freeze({
@@ -63,12 +34,7 @@ export const ABNORMAL_FLAGS = Object.freeze(
   ]),
 );
 
-/**
- * Age in fractional years.
- *
- * Integer years are not good enough here: a 3-week-old and an 11-month-old are
- * both "0", and their normal ranges are very different.
- */
+/** Age in fractional years; neonatal and infant ranges need more than whole years. */
 export function exactAgeYears(patient, asOf = new Date()) {
   if (!patient) return null;
   if (patient.dateOfBirth) {
@@ -104,12 +70,7 @@ function formatAge(years) {
   return `${years} yr`;
 }
 
-/**
- * Pick the range that applies to THIS patient.
- *
- * Age bands are half-open, [min, max). Sex-specific bands win over "any" when
- * both cover the patient.
- */
+/** Pick the patient's range. Age bands are [min, max); sex-specific beats "any". */
 export function selectRange(parameter, { sex, ageYears } = {}) {
   const ranges = parameter?.ranges || [];
   if (ranges.length === 0) {
@@ -135,8 +96,7 @@ export function selectRange(parameter, { sex, ageYears } = {}) {
     return { range: { ...chosen, basis: describeBand(chosen) }, reason: "" };
   }
 
-  // Say WHY there is no range. "No range" alone reads as a catalogue gap and
-  // gets ignored; "age not recorded" tells the reader what to fix.
+  // Explain why there is no range, so the reader knows what to fix.
   if (!ageKnown && ranges.some((r) => !isAgeIndependent(r))) {
     return {
       range: null,
@@ -156,11 +116,8 @@ export function selectRange(parameter, { sex, ageYears } = {}) {
 }
 
 /**
- * Read a numeric result as typed.
- *
- * Accepts a plain number, optionally with a censoring qualifier (<, <=, >, >=)
- * as analysers print them. Refuses everything else, including thousands
- * separators — "1,200" is 1200 in one locale and 1.2 in another.
+ * Parse a typed numeric result, optionally with a <, <=, >, >= qualifier.
+ * Anything else is refused, including thousands separators (locale-ambiguous).
  */
 export function parseNumeric(raw) {
   if (raw === null || raw === undefined) return { missing: true };
@@ -215,8 +172,7 @@ function flagNumeric(parameter, raw, ctx) {
   const thresholds = {
     low: range?.low ?? null,
     high: range?.high ?? null,
-    // A range may carry its own panic values (a neonate's are different);
-    // otherwise the parameter's apply to every patient, range or not.
+    // Range-specific panic values win; otherwise the parameter's apply to everyone.
     criticalLow: range?.criticalLow ?? parameter.criticalLow ?? null,
     criticalHigh: range?.criticalHigh ?? parameter.criticalHigh ?? null,
   };
@@ -226,8 +182,7 @@ function flagNumeric(parameter, raw, ctx) {
   if (!qualifier) {
     flag = bandOf(value, thresholds);
   } else {
-    // The true value lies somewhere between the stated bound and the far end
-    // of what is physically possible. Flag only if both ends agree.
+    // Censored value: flag only if the bound and the physical extreme fall in the same band.
     const below = qualifier.startsWith("<");
     const inclusive = qualifier.endsWith("=");
     const eps = Math.max(1e-9, Math.abs(value) * 1e-9);
@@ -311,13 +266,7 @@ export function flagParameter(parameter, raw, ctx = {}) {
   };
 }
 
-/**
- * Change since the previous result for the same parameter.
- *
- * This catches what a range check cannot: a creatinine moving from 0.7 to 1.1
- * is inside a woman's range at both readings, and it is also a 57% rise in two
- * days — acute kidney injury, visible only as a trend.
- */
+/** Change since the previous result; catches significant trends inside the normal range. */
 export function deltaCheck(parameter, current, previous) {
   if (!previous || !current) return null;
   if (typeof current.value !== "number" || typeof previous.value !== "number") return null;
@@ -340,13 +289,7 @@ export function deltaCheck(parameter, current, previous) {
   };
 }
 
-/**
- * Everything that can be wrong with a test definition, as sentences.
- *
- * Used by the catalogue test AND by the service when an administrator creates
- * or edits a test. A range typo — a low of 135 and a high of 14.5 — would
- * otherwise flag every sodium in the hospital, silently, until someone noticed.
- */
+/** Problems with a test definition, as sentences. Used by the catalogue test and on admin edits. */
 export function checkTestDefinition(test) {
   const problems = [];
   const params = test?.parameters || [];

@@ -20,13 +20,8 @@ import {
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Nursing: observations, notes, the drug round and shift handover.
- *
- * The load-bearing piece is `recordObservation`. Everything else here is
- * careful bookkeeping; that one decides whether a deteriorating patient is
- * noticed.
- */
+
+/** Nursing: observations, notes, the drug round and shift handover. */
 
 /** Which shift a wall-clock time falls in. Used to label notes and handovers. */
 export function shiftFor(wallTime) {
@@ -39,28 +34,14 @@ export function shiftFor(wallTime) {
 
 class NursingService {
   /**
-   * NU-02 and NU-03: record vitals, score them, and escalate.
-   *
-   * -----------------------------------------------------------------------
-   * The decision this method makes for the nurse
-   * -----------------------------------------------------------------------
-   * Escalation is derived from the score, not asked for. A nurse recording
-   * observations at 3am on a ward of twenty-eight patients should not also have
-   * to decide whether this set crosses a threshold — that is precisely the
-   * judgement that erodes with fatigue, and precisely what a scoring system is
-   * for. If NEWS2 says medium or above, or any single parameter scores 3, or
-   * the score has risen by 2 since last time, this observation is flagged and
-   * lands on the escalation board whether or not anyone ticked a box.
-   *
-   * The nurse can add clinical concern on top. They cannot take it away.
+   * NU-02/NU-03: record vitals, score NEWS2 and escalate.
+   * Escalation is derived from the score; a nurse can add concern but not remove it.
    */
   async recordObservation(actor, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "nursingService.recordObservation");
 
-    // A replay of a set this server already has — the device lost the
-    // response, not the observation. Answered from the stored record, before
-    // anything below can score or escalate it a second time.
+    // Offline replay: answer from the stored record before it can be scored or escalated twice.
     if (data.clientOpId) {
       const existing = await this.#existingOp(ObservationModel, actor, data.clientOpId);
       if (existing) return this.#replayedObservation(existing);
@@ -81,20 +62,14 @@ class NursingService {
 
     const patientId = admission ? admission.patientId : data.patientId;
     if (!patientId) throw new AppError("A patient is required", 400);
-    // Without an admission the id is only what the client sent, and the
-    // escalation board populates it: another hospital's patient would appear,
-    // by name, on this ward's screen.
+    // Without an admission the id is client-supplied; check the tenant or another
+    // hospital's patient could appear on this escalation board.
     if (!admission && !(await PatientModel.exists({ _id: patientId, hospitalId, isDeleted: false }))) {
       throw new AppError("Patient not found", 404);
     }
 
-    /**
-     * Scale 2 comes from the admission, never from the request body.
-     *
-     * If the client could send it, a nurse's screen could apply the CO2-retainer
-     * scale to a patient who is not one — which scores a falling saturation as
-     * normal. It is a prescribing decision and it lives on the admission.
-     */
+    // SpO2 Scale 2 comes from the admission, never the request: applied wrongly it
+    // scores a falling saturation as normal.
     const useScale2 = Boolean(admission?.useNews2Scale2);
 
     const score = calculateNews2({
@@ -108,15 +83,12 @@ class NursingService {
       useScale2,
     });
 
-    // When the set was TAKEN. Usually now; for a set charted offline, the time
-    // on the device when the nurse saved it.
+    // When the set was taken: now, or the device time for a set charted offline.
     const now = new Date();
     const takenAt = resolveTakenAt(data.takenAt, now, admission?.admittedAt);
 
-    // The previous COMPLETE score on this admission — a trend against a partial
-    // set is not a trend. "Previous" means taken before this one: a set synced
-    // late must be compared with what came before it, not with a reading taken
-    // after it that happened to arrive first.
+    // Previous complete score taken before this set (by takenAt, not arrival order,
+    // so a late-synced set compares with what preceded it).
     const previous = admission
       ? await ObservationModel.findOne({
           hospitalId,
@@ -179,20 +151,11 @@ class NursingService {
       source: admission ? "ward" : data.source || "opd",
       clientOpId: data.clientOpId || null,
     });
-    // Two copies of the same queued set raced past the check above; the index
-    // kept one, and this is it.
+    // Two copies of a queued set raced past the check above; the unique index kept this one.
     if (observation.$locals.replayed) return this.#replayedObservation(observation);
 
-    /**
-     * Denormalise onto the admission so the ward board is one query.
-     *
-     * Only for a COMPLETE score. Writing a partial total here would put a
-     * reassuring "2" on the board for a patient whose respiratory rate nobody
-     * managed to count.
-     *
-     * And only when this set is the newest. A set charted offline at 03:10 and
-     * synced at 03:50 must not replace a 03:40 score already on the board.
-     */
+    // Denormalise onto the admission for the ward board: only a complete score (a partial
+    // total looks falsely reassuring), and only if this set is the newest.
     const newest = !admission?.latestObservationAt || takenAt >= admission.latestObservationAt;
     if (admission && newest && score.complete) {
       admission.latestNews2Score = score.total;
@@ -207,13 +170,7 @@ class NursingService {
     return { observation, score, trend, escalation };
   }
 
-  /**
-   * The write this device already made, if any.
-   *
-   * An operation id belongs to the person who charted it. The same id from a
-   * different user is not a replay — it is a collision or a forgery — and is
-   * refused rather than answered with someone else's observation.
-   */
+  /** Existing write for this clientOpId. The same id from another user is refused, not replayed. */
   async #existingOp(model, actor, clientOpId) {
     const existing = await model.findOne({ hospitalId: actor.hospitalId, clientOpId });
     if (existing && String(existing.recordedBy) !== String(actor.id)) {
@@ -277,13 +234,7 @@ class NursingService {
       ] });
   }
 
-  /**
-   * Acknowledge an escalation.
-   *
-   * Deliberately requires a note. "Reviewed" with nothing after it is the entry
-   * that turns up in every serious incident report, and asking for one sentence
-   * is the smallest possible version of making someone actually look.
-   */
+  /** Acknowledge an escalation. A note is required. */
   async acknowledgeEscalation(actor, observationId, note) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "nursingService.acknowledgeEscalation");
@@ -311,7 +262,7 @@ class NursingService {
     return observation;
   }
 
-  /** The observation chart. Newest first — the current state is the question. */
+  /** The observation chart, newest first. */
   async observationsFor({ hospitalId, admissionId, patientId, page, limit }) {
     requireHospital(hospitalId, "nursingService.observationsFor");
     const query = { hospitalId, isDeleted: false };
@@ -358,8 +309,7 @@ class NursingService {
       category: data.category || "general",
       note: data.note.trim(),
       correctsNoteId: data.correctsNoteId || null,
-      // The shift the note was written in, not the one it synced in: a night
-      // note arriving after 07:00 still belongs to the night.
+      // Shift the note was written in, not the one it synced in.
       shift: shiftFor(toWallTime(takenAt, tz)),
       recordedAt: takenAt,
       recordedBy: actor.id,
@@ -382,7 +332,7 @@ class NursingService {
     });
   }
 
-  /** Who, and where. The header every bedside view needs. */
+  /** Patient, ward and bed header for bedside views. */
   async admissionHeader({ hospitalId, admissionId }) {
     requireHospital(hospitalId, "nursingService.admissionHeader");
     return await AdmissionModel.findOne({ _id: admissionId, hospitalId, isDeleted: false })
@@ -397,13 +347,8 @@ class NursingService {
   }
 
   /**
-   * NU-04: the drug round for one day.
-   *
-   * Every scheduled dose of every active prescription, each carrying whatever
-   * has already been recorded against it. A slot with nothing recorded and a
-   * time that has passed is OVERDUE and says so — an absence on a paper chart
-   * looks identical to a dose that was never due, and that ambiguity is how
-   * missed doses survive a shift change.
+   * NU-04: the drug round for one day. Each scheduled dose carries its recorded
+   * administration; a past slot with nothing recorded is flagged overdue.
    */
   async drugRound({ hospitalId, admissionId, date }) {
     requireHospital(hospitalId, "nursingService.drugRound");
@@ -417,9 +362,6 @@ class NursingService {
         "patientId",
         "patientId firstName lastName allergies allergiesRecorded gender dateOfBirth approximateAgeYears approximateAgeMonths bloodGroup status isMlc",
       )
-      // Ward and bed are populated because the bedside chart's header is "who,
-      // and where" — an admission that cannot say which bed it is in is no use
-      // to someone standing on the ward looking for the patient.
       .populate("wardId", "name code type")
       .populate("bedId", "number")
       .populate("doctorId", "firstName lastName designation")
@@ -429,8 +371,7 @@ class NursingService {
     const tz = await hospitalTimezone(hospitalId);
     const day = date || todayIn(tz);
 
-    // Only what the round is built from. A long-stay patient's full prescription
-    // history, hydrated with every safety alert, was most of the bedside chart's time.
+    // Select only what the round needs; full hydrated history is slow for long stays.
     const prescriptions = await PrescriptionModel.find({
       hospitalId,
       patientId: admission.patientId?._id || admission.patientId,
@@ -477,11 +418,7 @@ class NursingService {
               note: existing.note,
             }
           : null,
-        /**
-         * A grace period, because a round takes time to walk. Thirty minutes
-         * late is a nurse halfway down the ward; two hours late is a missed
-         * dose, and only the second should be shouting.
-         */
+        // 30-minute grace period before a dose counts as overdue.
         overdue: Boolean(dueAt && !existing && now - dueAt.getTime() > 30 * 60000),
         minutesLate: dueAt && !existing ? Math.max(0, Math.round((now - dueAt.getTime()) / 60000)) : 0,
       };
@@ -491,11 +428,8 @@ class NursingService {
   }
 
   /**
-   * NU-04: record one administration, or one omission.
-   *
-   * The unique index on (prescriptionItemId, dueAt) is what actually stops a
-   * double dose at shift change; this method turns that database error into a
-   * sentence a nurse can act on.
+   * NU-04: record one administration or omission.
+   * The unique index on (prescriptionItemId, dueAt) prevents double doses; 11000 becomes a 409.
    */
   async administer(actor, data) {
     const hospitalId = actor.hospitalId;
@@ -525,8 +459,7 @@ class NursingService {
       throw new AppError("Witness not found", 404);
     }
 
-    // Anything other than a plain administration needs a reason. "Omitted" with
-    // no reason tells the next shift nothing about whether to give it now.
+    // Anything other than "given" needs a reason for the next shift.
     if (data.status !== "given" && !String(data.reason || "").trim()) {
       throw new AppError(
         `Say why the dose was ${data.status === "refused" ? "refused" : "not given"} — the next shift has to decide what to do about it.`,
@@ -589,13 +522,7 @@ class NursingService {
     }
   }
 
-  /**
-   * NU-05: SBAR handover.
-   *
-   * The NEWS2 score is snapshotted rather than looked up on read, so the
-   * incoming shift sees where the patient was AT HANDOVER. Reading it live
-   * would show today's number against yesterday's assessment.
-   */
+  /** NU-05: SBAR handover. NEWS2 is snapshotted so it matches the assessment at handover. */
   async submitHandover(actor, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "nursingService.submitHandover");
@@ -645,14 +572,7 @@ class NursingService {
       .limit(Math.min(100, limit));
   }
 
-  /**
-   * The ward round view for one patient: where they are, how they are trending,
-   * what is outstanding.
-   *
-   * One endpoint rather than five, because the ICU workspace (IP-04) renders all
-   * of it at once and five round trips on a tablet over hospital wifi is a blank
-   * screen for four seconds.
-   */
+  /** Ward round view for one patient in a single request (used by the IP-04 ICU workspace). */
   async bedside({ hospitalId, admissionId, actor }) {
     requireHospital(hospitalId, "nursingService.bedside");
 
@@ -668,12 +588,9 @@ class NursingService {
     ]);
 
     const latest = observations.find((o) => o.news2Complete) || null;
-    // `drugRound` already loaded it fully populated. The fallback is only
-    // reached when the round threw — a patient with no prescription still
-    // needs a header saying who and where they are.
+    // drugRound already populated it; fall back only when the round threw.
     const admission = round?.admission || (await this.admissionHeader({ hospitalId, admissionId }));
-    // Otherwise an admission this hospital does not have answers 200 with an
-    // empty chart, as though the patient simply had no observations yet.
+    // Without this, an unknown admission would return 200 with an empty chart.
     if (!admission) throw new AppError("Admission not found", 404);
 
     return {
@@ -701,13 +618,7 @@ function numberOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-/**
- * Whether this observation escalates, and why.
- *
- * Exported for the tests, because the branches here are the safety behaviour —
- * they decide what reaches the escalation board, and a regression in them is
- * silent.
- */
+/** Whether an observation escalates, and why. Exported for tests. */
 export function decideEscalation({ score, trend, nurseConcern }) {
   const reasons = [];
 
@@ -722,13 +633,7 @@ export function decideEscalation({ score, trend, nurseConcern }) {
       );
     }
   } else {
-    /**
-     * An incomplete set with a red-flag parameter escalates anyway.
-     *
-     * The total is unknown, but a respiratory rate of 6 does not become less
-     * urgent because nobody recorded a temperature. Waiting for the full set
-     * would hold back the exact observation that most needed passing on.
-     */
+    // An incomplete set with a red-flag parameter escalates anyway.
     if (score.redFlagParameters.length > 0) {
       reasons.push(
         `Incomplete observations, but ${score.redFlagParameters.join(" and ")} is severely abnormal. Complete the set and review.`,
@@ -736,8 +641,7 @@ export function decideEscalation({ score, trend, nurseConcern }) {
     }
   }
 
-  // A nurse who is worried is a valid escalation on its own. Every early-warning
-  // system that ignored this has had to add it back after an inquest.
+  // Nursing concern escalates on its own.
   if (String(nurseConcern || "").trim()) {
     reasons.push(`Nursing concern: ${String(nurseConcern).trim()}`);
   }

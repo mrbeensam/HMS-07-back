@@ -106,12 +106,7 @@ const consultationController = {
     sendSuccess(res, { data: drafts.map(toDraftDto) });
   }),
 
-  /**
-   * OP-01: the history open in front of the doctor before they start.
-   *
-   * Its own endpoint, smaller than the full record, because the consultation
-   * screen loads it on open and it has to arrive before anyone starts typing.
-   */
+  /** OP-01: compact clinical history for the consultation screen, lighter than the full record. */
   clinicalContext: asyncHandler(async (req, res) => {
     const context = await recordService.clinicalContext(
       req.user,

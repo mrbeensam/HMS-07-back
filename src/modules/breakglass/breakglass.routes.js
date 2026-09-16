@@ -12,13 +12,8 @@ import { emitToRole } from "../../config/socket.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 
-/**
- * Restricted records and break-the-glass.
- *
- * Small enough that validation and handlers live together here rather than in
- * four files; the rules themselves are in breakglass.service.js.
- */
 
+/** Restricted-record and break-the-glass routes, with validation inline; rules live in the service. */
 const patientParam = z.object({ patientId: objectIdSchema });
 
 const breakGlassSchema = z.object({
@@ -68,12 +63,7 @@ const toGrantDto = (g) => ({
 const router = express.Router();
 router.use(authenticate);
 
-/**
- * Break the glass. Any authenticated user may ASK — the service refuses anyone
- * without clinical scope, and that refusal is itself audited, because an
- * administrator or a billing clerk attempting it is exactly what a reviewer
- * wants to see.
- */
+/** Any authenticated user may ask; the service refuses non-clinical users and refusals are audited. */
 router.post(
   "/patients/:patientId/break-glass",
   validateRequest(breakGlassSchema),

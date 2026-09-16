@@ -6,27 +6,12 @@ import { fileURLToPath } from "node:url";
 import { startHarness, ok } from "./harness.js";
 import { MATRIX, ROLE_ORDER, MISSING_ID, REC, DOC, NUR, LAB, PHA, BIL, INV, ADM } from "./permissionMatrix.js";
 
-/**
- * Phase 10 gate: every role sees exactly what section 6 of the specification
- * says it can see, and nothing else — verified route by route, not by
- * inspection.
- *
- * One hospital, one real user per role holding that role's DEFAULT permissions,
- * and every route in `permissionMatrix.js` called as every role:
- *
- *   - a role not on the entry's allow list gets 403 PERMISSION_DENIED (or the
- *     documented domain code, e.g. NO_CLINICAL_SCOPE);
- *   - a role on it gets anything but 401/403 — 400/404/409 are fine, because
- *     validation and lookups run after the gate, and the gate is what is tested.
- *
- * Writes aim at an id that does not exist or send an empty body, so nothing a
- * later case depends on is changed.
- *
- * Completeness: the routes Express actually registered are enumerated from the
- * router stack, and the test fails if any is missing from the matrix or any
- * matrix entry no longer exists.
- */
 
+/**
+ * Phase 10 gate: every route in permissionMatrix.js called as every role on its
+ * default permissions, a completeness check of the matrix against the router
+ * stack, and section 6 CANNOT spot checks.
+ */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(here, "../../src");
 
@@ -35,9 +20,8 @@ const users = {}; // role -> { accessToken, id }
 const fx = {}; // fixture name -> value
 
 /**
- * The global limiter allows 600 requests a minute per client IP, and this file
- * sends well over that. `trust proxy` is one hop, so each role gets its own
- * forwarded address — the same shape as eight people on one ward network.
+ * the global limiter allows 600 requests a minute per IP and this file sends
+ * more, so each role gets its own forwarded address (`trust proxy` is one hop).
  */
 const IP = Object.fromEntries(ROLE_ORDER.map((r, i) => [r, `10.77.0.${i + 1}`]));
 const SETUP_IP = "10.77.1.1";
@@ -106,15 +90,14 @@ before(async () => {
   await provision(INV, { employeeId: "INV001", firstName: "Kavya" });
   fx.user = users[REC].id;
 
-  // The ward.
   const wardId = ok(await adm("POST", "/beds/wards", { name: "Medical Ward A", code: "MWA", type: "general", departmentId: fx.department }), 201).data.id;
   const roomId = ok(await adm("POST", "/beds/rooms", { wardId, number: "101", type: "general" }), 201).data.id;
   ok(await adm("POST", "/beds/bulk", { roomId, prefix: "A", from: 1, to: 3 }), 201);
   const beds = ok(await as(DOC, "GET", `/beds?wardId=${wardId}`)).data;
   fx.beds = beds.map((b) => b.id);
 
-  // Patients. A carries the clinical work; B is restricted; C is booked and in
-  // the ED; D is admitted and never assigned to the nurse.
+  // A carries the clinical work; B is restricted; C is booked and in the ED;
+  // D is admitted and never assigned to the nurse.
   const register = async (firstName, mobile) =>
     ok(await as(REC, "POST", "/patients", { firstName, lastName: "Matrix", gender: "female", dateOfBirth: "1975-01-01", mobile }), 201).data;
   const a = await register("Anita", "9876511001");
@@ -127,7 +110,7 @@ before(async () => {
     ok(await as(DOC, "PUT", `/patients/${id}/allergies`, { allergies: [], recorded: true }));
   }
 
-  // A signed consultation (the OPD charge billing compiles).
+  // signed, so billing has an OPD charge to compile.
   fx.consultation = ok(await as(DOC, "POST", "/consultations", { patientId: fx.patient, type: "opd" }), 201).data.id;
   ok(
     await as(DOC, "PATCH", `/consultations/${fx.consultation}`, {
@@ -137,7 +120,6 @@ before(async () => {
   );
   ok(await as(DOC, "POST", `/consultations/${fx.consultation}/sign`));
 
-  // A laboratory order.
   ok(await adm("POST", "/laboratory/tests/load-standard"));
   const cbc = ok(await as(DOC, "GET", "/laboratory/tests")).data.find((t) => t.code === "CBC");
   fx.labOrder = ok(
@@ -147,7 +129,6 @@ before(async () => {
     201,
   ).data.orders[0].id;
 
-  // A prescription, and the stock item it would be dispensed from.
   const medicineId = ok(
     await adm("POST", "/prescriptions/medicines", { name: "Amoxil", genericName: "Amoxicillin", ingredients: ["amoxicillin"], form: "capsule", strength: "500mg" }),
     201,
@@ -163,14 +144,12 @@ before(async () => {
     201,
   ).data.id;
 
-  // An OPD bill for A.
   fx.bill = ok(await as(BIL, "POST", "/billing/bills", { patientId: fx.patient, billType: "opd" }), 201).data.id;
 
-  // Admissions: A (assigned to the nurse in a spot check below) and D.
+  // A is assigned to the nurse in a spot check below; D never is.
   fx.admission = ok(await as(DOC, "POST", "/admissions", { patientId: fx.patient, bedId: fx.beds[0], reason: "Hyperglycaemia needing IV fluids" }), 201).data.id;
   fx.admissionD = ok(await as(DOC, "POST", "/admissions", { patientId: fx.patientD, bedId: fx.beds[1], reason: "Observation overnight" }), 201).data.id;
 
-  // A roster and an appointment for C tomorrow.
   const tomorrow = addDays(todayIn("Asia/Kolkata"), 1);
   const dayOfWeek = new Date(`${tomorrow}T00:00:00Z`).getUTCDay();
   ok(
@@ -186,11 +165,9 @@ before(async () => {
     201,
   ).data.id;
 
-  // An emergency attendance for C.
   fx.edVisit = ok(await as(REC, "POST", "/emergency/visits", { patientId: fx.patientC, arrivalMode: "walk_in", chiefComplaint: "Sprained ankle" }), 201).data.id;
 
-  // A break-the-glass grant: administration restricts B, the nurse (no care
-  // relationship) breaks the glass.
+  // administration restricts B; the nurse, with no care relationship, breaks the glass.
   ok(await adm("POST", `/access/patients/${fx.patientB}/restriction`, { restricted: true, reason: "Staff member, requested confidentiality" }));
   fx.grant = ok(
     await as(NUR, "POST", `/access/patients/${fx.patientB}/break-glass`, {
@@ -204,10 +181,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// The matrix
-// ---------------------------------------------------------------------------
 
+// ---- The matrix ----
 const REPORT_KEY = { [BIL]: "billing", [INV]: "inventory" };
 
 function resolvePath(entry, role) {
@@ -223,7 +198,8 @@ function resolvePath(entry, role) {
 }
 
 const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-// Reads first, then writes; within each, matrix order.
+// reads first, then writes; within each, matrix order. writes aim at a missing id
+// or send an empty body, so nothing a later case depends on is changed.
 const ORDERED = [...MATRIX.filter((e) => !WRITE.has(e.method)), ...MATRIX.filter((e) => WRITE.has(e.method))];
 
 let casesRun = 0;
@@ -256,16 +232,12 @@ test("the matrix ran every entry as every role", () => {
   assert.equal(casesRun, MATRIX.length * ROLE_ORDER.length);
 });
 
-// ---------------------------------------------------------------------------
-// Completeness — the router stack against the matrix
-// ---------------------------------------------------------------------------
+
+// ---- Completeness: the router stack against the matrix ----
 
 /**
- * Express 5 keeps no mount-path string on a `use` layer, only a matcher. So the
- * mount points are read from the files that declare them (`app.js` and
- * `routes/index.js`), tied to the actual router objects by identity, and each
- * one confirmed against its layer's matcher. A router mounted anywhere this
- * cannot account for fails the test rather than being skipped.
+ * Express 5 layers keep no mount path, so mounts are read from app.js and routes/index.js and
+ * matched to routers by identity. A router that cannot be placed fails the test.
  */
 async function registeredRoutes() {
   const { app } = await import("../../src/app.js");
@@ -284,9 +256,8 @@ async function registeredRoutes() {
   );
   for (const m of indexSrc.matchAll(/\b\w+\.use\(\s*"([^"]+)"\s*,\s*(\w+)\s*\)/g)) {
     const file = imports.get(m[2]);
-    // A path-scoped middleware (a rate limiter, say) is not a router and has no
-    // routes. A router mounted this way without a module import is still caught:
-    // the walk below fails on any router it cannot place.
+    // a path-scoped middleware (a rate limiter, say) has no routes; a router
+    // mounted without a module import still fails the walk below.
     if (!file) continue;
     const mod = await import(`../../src/modules/${file}`);
     mounts.set(mod.default, m[1]);
@@ -342,10 +313,8 @@ test("completeness: every registered route is in the matrix, and every entry is 
   assert.ok(registered.length > 150, `only ${registered.length} routes found — the walk is not reaching the modules`);
 });
 
-// ---------------------------------------------------------------------------
-// Section 6 CANNOT spot checks — beyond the gate, with real bodies
-// ---------------------------------------------------------------------------
 
+// ---- Section 6 CANNOT spot checks, with real bodies ----
 test("6.8: the administrator cannot read a patient's clinical record", async () => {
   const res = await as(ADM, "GET", `/records/${fx.patient}`);
   assert.equal(res.status, 403);
@@ -355,8 +324,7 @@ test("6.8: the administrator cannot read a patient's clinical record", async () 
 });
 
 test("6.6 / section 2: billing receives no allergy band", async () => {
-  // Bill payloads carrying no diagnosis are covered in billing.int.test.js
-  // ("section 6.6: ..."); this is the band that used to reach billing directly.
+  // bill payloads carrying no diagnosis are covered in billing.int.test.js.
   const res = await as(BIL, "GET", `/patients/${fx.patient}/banner`);
   assert.equal(res.status, 403);
 });

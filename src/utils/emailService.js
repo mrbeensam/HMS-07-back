@@ -17,14 +17,7 @@ function getTransporter() {
   return transporter;
 }
 
-/**
- * Send, or log when SMTP is not configured.
- *
- * Logging rather than throwing keeps development and test usable: a reset code
- * still reaches the developer, through the log, and nothing in the flow has to
- * be stubbed. In production the absence of SMTP is a misconfiguration and the
- * warning says so.
- */
+/** Sends, or logs when SMTP is not configured (a warning in production). */
 async function send({ to, subject, text, html }) {
   const tx = getTransporter();
   if (!tx) {
@@ -47,14 +40,8 @@ async function send({ to, subject, text, html }) {
   }
 }
 
-/**
- * Every value placed in an HTML body goes through `escapeHtml` — names,
- * hospital names, employee ids, codes, passwords, addresses — including values
- * that "cannot" contain markup today. Names and hospital names are typed by an
- * administrator; an unescaped one put a working link or a fake instruction
- * inside a genuine email from the hospital, right beside a real reset code.
- * Plain-text bodies need no escaping and get none.
- */
+// Every value in an HTML body goes through escapeHtml: admin-typed names could otherwise
+// inject links beside a real reset code. Plain-text bodies need none.
 const wrap = (title, body) => `
 <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
             max-width:520px;margin:0 auto;padding:24px;color:#0B1220">

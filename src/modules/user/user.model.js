@@ -4,13 +4,7 @@ import { env } from "../../config/env.js";
 import { ROLES } from "../../config/roles.js";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * A hospital employee.
- *
- * AC-01: one account per employee, shared logins are not possible, every action
- * is stamped with the user. That last clause is why users are never deleted —
- * only deactivated (AD-*: "Deactivation blocks login but preserves history").
- */
+/** A hospital employee (AC-01: one account each). Deactivated, never deleted, to keep history. */
 const UserSchema = new mongoose.Schema(
   {
     hospitalId: {
@@ -45,10 +39,7 @@ const UserSchema = new mongoose.Schema(
       index: true,
     },
 
-    /**
-     * The authoritative grant. Seeded from the role default at creation and
-     * re-seeded whenever the role changes, then tunable per person.
-     */
+    /** Authoritative grant; seeded from the role default on create and role change. */
     permissions: { type: [String], default: [] },
 
     // ---- Clinical identity (doctors and nurses) ----
@@ -57,26 +48,15 @@ const UserSchema = new mongoose.Schema(
     specialization: { type: String, default: "" },
     qualifications: { type: String, default: "" },
 
-    /**
-     * ICU is a separate grant from being a doctor or nurse. IP-04: "Access is
-     * restricted to authorised ICU personnel" — not to everyone clinical.
-     */
+    /** ICU access is a separate grant from the clinical role (IP-04). */
     icuAuthorized: { type: Boolean, default: false },
 
-    /**
-     * Wards a nurse works on (US-23: "patients assigned to them or their
-     * ward"). A patient allocated to the nurse by name is theirs wherever they
-     * lie; a ward allocation adds everyone admitted to those wards. Nurses only.
-     */
+    /** Nurses only (US-23): adds every patient admitted to these wards to the nurse's care. */
     wardIds: { type: [mongoose.Schema.Types.ObjectId], ref: "Ward", default: [] },
 
     // ---- Account state ----
     isActive: { type: Boolean, default: true, index: true },
-    /**
-     * Set when an administrator issues or resets a credential. The next login
-     * is allowed but every other route is refused until the password changes
-     * (AC-03: "First login after credential issue forces a change").
-     */
+    /** AC-03: set on credential issue/reset; blocks other routes until the password changes. */
     mustChangePassword: { type: Boolean, default: true },
     lastLoginAt: { type: Date, default: null },
     passwordChangedAt: { type: Date, default: null },
@@ -95,8 +75,7 @@ const UserSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-// Email and employee id are unique per hospital, not globally — the same person
-// may legitimately work at two hospitals on the platform.
+// Unique per hospital, not globally: one person may work at two hospitals.
 UserSchema.index(
   { hospitalId: 1, email: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false } },
@@ -106,13 +85,9 @@ UserSchema.index(
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 UserSchema.index({ hospitalId: 1, role: 1, isActive: 1 });
-// Sign-in looks an email up across every hospital, before the hospital is
-// known, so the per-hospital unique index cannot serve it. Without this each
-// login read every account on the platform.
+// Sign-in looks up email across hospitals, which the per-hospital index cannot serve.
 UserSchema.index({ email: 1 });
-// Sign-in by employee ID (US-01 "username"), across hospitals for the same
-// reason as email. Case-insensitive, matching how the ID is checked for clashes
-// when an account is created: "n-104" and "N-104" are one person.
+// Sign-in by employee ID (US-01) across hospitals; case-insensitive, like the clash check.
 export const EMPLOYEE_ID_COLLATION = Object.freeze({ locale: "en", strength: 2 });
 UserSchema.index({ employeeId: 1 }, { collation: EMPLOYEE_ID_COLLATION });
 
@@ -123,7 +98,6 @@ UserSchema.virtual("fullName").get(function fullName() {
 UserSchema.set("toJSON", { virtuals: true });
 UserSchema.set("toObject", { virtuals: true });
 
-/** Is the account currently locked out by failed logins? */
 UserSchema.methods.isLocked = function isLocked() {
   return Boolean(this.lockedUntil && this.lockedUntil.getTime() > Date.now());
 };

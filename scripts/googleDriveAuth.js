@@ -1,19 +1,14 @@
 /**
- * One-time helper: mints the Google Drive refresh token for the account that
- * receives the nightly backups. Adapted from the reference project.
+ * One-time helper: mints the Google Drive refresh token for the nightly-backup account.
  *
- * Once, in https://console.cloud.google.com, signed in as the backup account:
+ * In https://console.cloud.google.com, as the backup account:
  *   1. Create a project and enable the Google Drive API.
- *   2. OAuth consent screen → External → set Publishing status to "In
- *      production" (a token minted in "Testing" expires after 7 days; the
- *      drive.file scope needs no verification).
+ *   2. OAuth consent screen → External → "In production" (Testing tokens expire after 7 days).
  *   3. Credentials → OAuth client ID → Desktop app. Copy the ID and secret.
  *
  * Then:
  *   GOOGLE_DRIVE_CLIENT_ID=... GOOGLE_DRIVE_CLIENT_SECRET=... node scripts/googleDriveAuth.js
- *
- * Open the printed URL, approve as the backup account, and put the three
- * printed values in the API's environment on Render.
+ * Open the printed URL, approve, and put the three printed values in the Render environment.
  */
 import http from "node:http";
 import dotenv from "dotenv";

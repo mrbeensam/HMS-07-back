@@ -1,38 +1,10 @@
 /**
- * Emergency Severity Index, version 4 — the triage algorithm.
- *
- * ---------------------------------------------------------------------------
- * Why an algorithm and not a dropdown
- * ---------------------------------------------------------------------------
- * A dropdown of 1–5 asks a triage nurse to hold the whole ESI handbook in their
- * head at 3am with six people waiting. The published algorithm is four
- * questions in a fixed order, and asking them in that order is what makes two
- * nurses assign the same level to the same patient. So the screen asks the
- * questions, this file computes the level, and the nurse may override it — with
- * a reason, recorded beside the level the algorithm suggested.
- *
- * ---------------------------------------------------------------------------
- * The four decision points
- * ---------------------------------------------------------------------------
- *   A  Does this patient need an immediate life-saving intervention?    → 1
- *   B  High-risk situation, new confusion/lethargy, or severe pain?      → 2
- *   C  How many different resources will they need?   none → 5, one → 4
- *   D  Two or more resources: are the vital signs in the danger zone?
- *                                                      yes → consider 2, no → 3
- *
- * The order is the algorithm. A patient in severe pain who needs no resources
- * is a 2, not a 5 — decision B is asked before resources are counted.
+ * Emergency Severity Index v4 triage. Decision points in fixed order: A life-saving → 1;
+ * B high-risk/confused/severe pain → 2; C resources 0 → 5, 1 → 4; D danger-zone vitals → 2, else 3.
  */
 
-/**
- * Resource categories, per the handbook. Resources are counted by CATEGORY, not
- * by test: a blood count and an electrolyte panel are one resource ("labs").
- * A complex procedure counts as two.
- *
- * Not resources, and deliberately absent: history and examination, point-of-care
- * tests, a saline lock, oral medication, tetanus, a prescription, simple wound
- * care, crutches, splints, slings.
- */
+/** ESI resource categories, counted per category not per test. A complex procedure counts as two. */
+
 export const RESOURCES = Object.freeze({
   labs: { label: "Laboratory tests (blood, urine)", weight: 1 },
   ecg_xray: { label: "ECG or X-ray", weight: 1 },
@@ -49,12 +21,7 @@ export function countResources(keys = []) {
   return unique.reduce((n, k) => n + RESOURCES[k].weight, 0);
 }
 
-/**
- * Danger-zone vital signs for decision D, by age.
- *
- * Paediatric limits are the handbook's. Applying the adult pulse limit of 100
- * to a two-year-old would up-triage every well toddler in the department.
- */
+/** Danger-zone vital sign limits for decision D, by age (handbook paediatric limits). */
 export function dangerZoneLimits(ageYears) {
   if (ageYears === null || ageYears === undefined) return { pulse: 100, respiratoryRate: 20, label: "adult (age not recorded)" };
   if (ageYears < 0.25) return { pulse: 180, respiratoryRate: 50, label: "under 3 months" };
@@ -77,7 +44,7 @@ export function dangerZone({ vitals = {}, ageYears = null }) {
   if (rr !== null && rr > limits.respiratoryRate) found.push(`respiratory rate ${rr} (over ${limits.respiratoryRate} for ${limits.label})`);
   if (spo2 !== null && spo2 < 92) found.push(`oxygen saturation ${spo2}% (under 92%)`);
 
-  // Fever in the very young is its own danger sign in the handbook.
+  // Fever under 3 months is a danger sign in its own right.
   if (temp !== null && ageYears !== null && ageYears !== undefined) {
     if (ageYears < 28 / 365.25 && temp > 38.0) found.push(`temperature ${temp}°C in a neonate`);
     else if (ageYears < 0.25 && temp > 38.0) found.push(`temperature ${temp}°C under 3 months`);
@@ -87,12 +54,7 @@ export function dangerZone({ vitals = {}, ageYears = null }) {
   return { found, measured, limits };
 }
 
-/**
- * Compute the suggested ESI level.
- *
- * Returns the level, the decision point that settled it, and the reasons in
- * words — the reasons are what a nurse reads when deciding whether to agree.
- */
+/** Suggested ESI level with the deciding point and reasons in words. */
 export function computeEsi(input = {}) {
   const reasons = [];
 
@@ -131,7 +93,7 @@ export function computeEsi(input = {}) {
     return { level: 2, decisionPoint: "D", reasons, resourceCount, dangerZone: dz.found };
   }
   if (dz.measured === 0) {
-    // Not an assumption of normal vitals — a statement that they were not assessed.
+    // Not assumed normal: state that they were not assessed.
     reasons.push("Vital signs not recorded, so the danger zone was not assessed.");
   }
   return { level: 3, decisionPoint: "D", reasons, resourceCount, dangerZone: [] };
@@ -148,14 +110,7 @@ export const ESI_LABELS = Object.freeze({
   5: "Non-urgent",
 });
 
-/**
- * The board order.
- *
- * Untriaged arrivals first — an untriaged patient may be the ESI 1, and the
- * only way to find out is to triage them. Then by acuity. Then longest wait.
- * Never by arrival alone: arrival order is how the chest pain waits behind four
- * sprained ankles.
- */
+/** Board order: untriaged first, then by ESI level, then longest wait. */
 export function compareBoard(a, b) {
   const untriagedA = a.esiLevel ? 1 : 0;
   const untriagedB = b.esiLevel ? 1 : 0;

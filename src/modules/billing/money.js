@@ -1,14 +1,10 @@
 /**
- * Money, in paise.
- *
- * Every amount in billing is an integer number of paise from the moment it
- * enters this module until the moment it is shown. Floating-point rupees drift:
- * 3 × ₹33.33 with 5% tax, added up line by line and then as a total, disagree
- * by a paisa often enough that a receipt and its bill stop matching — and a
- * bill that does not add up is a bill a patient disputes.
+ * every billing amount is an integer number of paise; floating-point rupees drift
+ * by a paisa and make a receipt disagree with its bill.
  */
 
 /** Rupees to paise, rounding half up. `1.005` is 101 paise, not 100. */
+
 export function toPaise(rupees) {
   const n = Number(rupees);
   if (!Number.isFinite(n)) return NaN;
@@ -32,13 +28,7 @@ export function lineTotals({ quantity, unitPricePaise, taxRate = 0 }) {
   return { amountPaise, taxPaise };
 }
 
-/**
- * The bill's totals.
- *
- * A discount comes off the subtotal, and tax follows it proportionally: tax is
- * levied on what is actually charged. Applying the full tax and then
- * subtracting a discount would tax the patient on money they did not pay.
- */
+/** discount comes off the subtotal and tax is scaled proportionally, so tax follows what is charged. */
 export function computeTotals(lines, discountPaise = 0) {
   const subtotalPaise = lines.reduce((n, l) => n + (l.amountPaise || 0), 0);
   const taxBeforeDiscount = lines.reduce((n, l) => n + (l.taxPaise || 0), 0);
@@ -82,12 +72,7 @@ function belowThousand(n) {
   return [h ? `${ONES[h]} Hundred` : "", r ? belowHundred(r) : ""].filter(Boolean).join(" ");
 }
 
-/**
- * The amount in words, in the Indian system: crore, lakh, thousand.
- *
- * A receipt carries this because it is what is checked against the figure — a
- * "1,250" misread as "12,50" is caught by "One Thousand Two Hundred Fifty".
- */
+/** the amount in words, in the Indian system: crore, lakh, thousand. */
 export function amountInWords(paise) {
   const total = Math.round(Math.abs(paise));
   let rupees = Math.floor(total / 100);

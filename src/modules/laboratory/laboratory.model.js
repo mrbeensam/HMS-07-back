@@ -4,10 +4,8 @@ import { STAGES, CANCELLED } from "./labStages.js";
 
 const ObjectId = mongoose.Schema.Types.ObjectId;
 
-// ---------------------------------------------------------------------------
-// The catalogue
-// ---------------------------------------------------------------------------
 
+// ---- Catalogue ----
 const RangeSchema = new mongoose.Schema(
   {
     sex: { type: String, enum: ["any", "male", "female"], default: "any" },
@@ -16,7 +14,7 @@ const RangeSchema = new mongoose.Schema(
     ageMaxYears: { type: Number, default: null },
     low: { type: Number, default: null },
     high: { type: Number, default: null },
-    /** A band may carry its own panic values — a neonate's are not an adult's. */
+    /** Band-specific panic values (e.g. neonatal). */
     criticalLow: { type: Number, default: null },
     criticalHigh: { type: Number, default: null },
     text: { type: String, default: "" },
@@ -46,14 +44,7 @@ const ParameterSchema = new mongoose.Schema(
   { _id: false },
 );
 
-/**
- * A test the laboratory offers.
- *
- * Editable per hospital, because every laboratory validates its own reference
- * intervals against its own analysers. What an ORDER was run against is frozen
- * on the order itself — editing the catalogue tomorrow does not change what
- * yesterday's report meant.
- */
+/** Catalogue test, editable per hospital. Orders freeze their own copy of the definition. */
 const LabTestSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -72,11 +63,7 @@ const LabTestSchema = new mongoose.Schema(
       stat: { type: Number, default: 60 },
     },
 
-    /**
-     * Same test for the same patient inside this window triggers a duplicate
-     * warning. Repeat haemoglobins are often right; repeat HbA1cs a day apart
-     * almost never are — so it is per test, not global.
-     */
+    /** Per-test window for the duplicate-order warning; 0 disables it. */
     duplicateWindowHours: { type: Number, default: 24 },
 
     /** Charged to the patient. Snapshotted onto each order for billing (phase 7). */
@@ -96,10 +83,8 @@ LabTestSchema.index(
 );
 LabTestSchema.index({ hospitalId: 1, isActive: 1, category: 1, name: 1 });
 
-// ---------------------------------------------------------------------------
-// The order
-// ---------------------------------------------------------------------------
 
+// ---- Order ----
 const StageEventSchema = new mongoose.Schema(
   {
     from: { type: String, default: "" },
@@ -122,8 +107,7 @@ const ResultSchema = new mongoose.Schema(
     valueText: { type: String, default: "" },
     qualifier: { type: String, default: "" },
 
-    // Frozen at entry: the flag AND the range that produced it. A range edited
-    // next month must not rewrite what this report said.
+    // Flag and the range that produced it are frozen at entry.
     flag: { type: String, default: "none" },
     isCritical: { type: Boolean, default: false },
     isAbnormal: { type: Boolean, default: false },
@@ -162,10 +146,7 @@ const CommunicationSchema = new mongoose.Schema(
     /** The person the result was given to. */
     to: { type: String, required: true },
     method: { type: String, enum: ["phone", "in_person", "system"], default: "phone" },
-    /**
-     * Whether the receiver read the value back. Read-back is what catches a
-     * "6.5" heard as "5.6", and a critical call without it is not complete.
-     */
+    /** Whether the receiver read the value back; required for a complete critical call. */
     readBack: { type: Boolean, default: false },
     note: { type: String, default: "" },
     at: { type: Date, required: true },
@@ -175,14 +156,7 @@ const CommunicationSchema = new mongoose.Schema(
   { _id: false },
 );
 
-/**
- * One test for one patient.
- *
- * A doctor ordering "CBC, RFT and LFT" creates three orders sharing a
- * `groupNumber`. Each moves through its own stages — the CBC is often reported
- * while the LFT is still running, and one row per test is how the lab actually
- * works the queue.
- */
+/** One test for one patient. Tests ordered together share a `groupNumber` but progress separately. */
 const LabOrderSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -207,11 +181,7 @@ const LabOrderSchema = new mongoose.Schema(
     /** The test definition as ordered. The entry form and the flags use this. */
     parameters: { type: [ParameterSchema], default: [] },
 
-    /**
-     * Why. Required, because a result cannot be interpreted without the
-     * question it answers — and MR-03 gives the lab exactly this, in place of
-     * the diagnosis and treatment plan it does not get.
-     */
+    /** Required: the lab sees this instead of the diagnosis (MR-03). */
     clinicalIndication: { type: String, required: true },
     urgency: { type: String, enum: ["routine", "urgent", "stat"], default: "routine", index: true },
     targetMinutes: { type: Number, default: null },
@@ -317,27 +287,18 @@ LabOrderSchema.index({ hospitalId: 1, patientId: 1, testCode: 1, reportedAt: -1 
 LabOrderSchema.index({ hospitalId: 1, "critical.status": 1, "critical.lastEscalatedAt": 1 });
 // A doctor's own results.
 LabOrderSchema.index({ hospitalId: 1, doctorId: 1, status: 1, reportedAt: -1 });
-// A patient's tests by stage: what is still pending, on the record and the
-// consultation screen.
+// A patient's pending tests, for the record and consultation screen.
 LabOrderSchema.index({ hospitalId: 1, patientId: 1, status: 1, requestedAt: -1 });
 // The doctor's inbox, newest request first, across every status.
 LabOrderSchema.index({ hospitalId: 1, doctorId: 1, requestedAt: -1 });
-// The laboratory report's range.
-// isDeleted is in the key so the laboratory report's daily count reads the
-// index alone rather than every order of the year.
+// Laboratory report range; isDeleted in the key makes the daily count index-only.
 LabOrderSchema.index({ hospitalId: 1, requestedAt: 1, isDeleted: 1 });
-// A tube label scanned at the bench or the bedside. Partial: most orders have
-// no sample yet, and an index full of empty strings would help nobody.
+// Tube label scans. Partial, since most orders have no sample id yet.
 LabOrderSchema.index({ hospitalId: 1, sampleId: 1 }, { partialFilterExpression: { sampleId: { $gt: "" } } });
 
 /**
- * Defence in depth for section 7.3.
- *
- * The service already refuses to change a reported order's results or status,
- * using conditional updates. This catches the path nobody thought of — a
- * script, a future endpoint, a well-meaning migration — at the model, where it
- * cannot be forgotten. Acknowledging a critical result is still allowed; it
- * adds to the order without changing what the report said.
+ * Section 7.3 backstop: a reported order's results and status cannot change via save().
+ * Acknowledging a critical result is still allowed.
  */
 LabOrderSchema.post("init", function remember() {
   this.$locals.loadedStatus = this.status;

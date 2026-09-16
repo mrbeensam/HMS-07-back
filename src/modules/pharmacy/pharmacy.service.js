@@ -40,16 +40,7 @@ const PATIENT_FIELDS =
 const fullName = (u) => (u?.firstName ? `${u.firstName} ${u.lastName || ""}`.trim() : "");
 
 class PharmacyService {
-  /**
-   * PH-01: prescriptions waiting to be filled.
-   *
-   * Each row carries two things the pharmacist needs BEFORE opening it:
-   * whether the stock is there (PH-02), and whether the patient's allergy list
-   * has changed since the prescription was written. The second is the one that
-   * matters most — a prescription written against "no known allergies" and an
-   * allergy recorded the next morning is exactly the case the counter check
-   * exists for.
-   */
+  /** PH-01: prescriptions waiting to be filled, each with stock status and an allergy-change flag. */
   async queue({ hospitalId, urgency, search }) {
     requireHospital(hospitalId, "pharmacyService.queue");
     const query = { hospitalId, isDeleted: false, status: { $in: QUEUE_STATUSES } };
@@ -60,14 +51,7 @@ class PharmacyService {
       query.$or = [{ prescriptionNumber: rx }, { patientId: { $in: patientIds } }];
     }
 
-    /**
-     * Most urgent first, oldest first — read in that order and cut at 300.
-     *
-     * This used to take 300 waiting prescriptions in index order and sort
-     * those. Prescriptions nobody collects stay waiting, so after a year there
-     * are tens of thousands, and the 300 taken were the oldest routine ones:
-     * this morning's STAT was not on the screen at all.
-     */
+    // Read by urgency, oldest first, cutting at 300 — else stale routine rows crowd out today's stat.
     const prescriptions = [];
     for (const level of urgency ? [urgency] : ["stat", "urgent", "routine"]) {
       if (prescriptions.length >= QUEUE_LIMIT) break;
@@ -82,8 +66,7 @@ class PharmacyService {
     }
 
     const medicineIds = [...new Set(prescriptions.flatMap((p) => p.lines.map((l) => String(l.medicineId))))];
-    // `$type` states what the medicine index's partial filter requires, so the
-    // planner can use it instead of reading every stock item in the hospital.
+    // `$type` matches the medicine index's partial filter, so the planner can use that index.
     const items = await InventoryItemModel.find({ hospitalId, medicineId: { $in: medicineIds, $type: "objectId" }, isDeleted: false }).lean();
     const itemByMedicine = new Map(items.map((i) => [String(i.medicineId), i]));
     const { summary } = await inventoryService.stockSummary(hospitalId, { itemIds: items.map((i) => i._id) });
@@ -121,14 +104,7 @@ class PharmacyService {
     });
   }
 
-  /**
-   * Everything the dispensing screen shows, computed from live data.
-   *
-   * PH-02 availability against pharmacy stock, PH-03 the allergy list as it is
-   * NOW with a fingerprint the dispense must echo, PH-04 every batch with its
-   * expiry and whether it may be selected, and the suggested first-expiry-first
-   * allocation.
-   */
+  /** Dispensing screen data from live stock and allergies, with the fingerprint a dispense must echo. */
   async context(hospitalId, prescriptionId, session = null) {
     requireHospital(hospitalId, "pharmacyService.context");
 
@@ -169,13 +145,7 @@ class PharmacyService {
         ? availability({ usable: usableQty, needed: remaining ?? 0, reorderLevel: item.reorderLevel, expiredQuantity: expiredQty })
         : { status: "out_of_stock", label: "Not stocked", note: "This medicine has no stock item yet." };
 
-      /**
-       * A batch that expires before the course ends.
-       *
-       * Not refused — the patient may finish the course before the date — but
-       * shown, because a 30-day course handed over from a batch expiring in a
-       * week has the patient taking expired tablets for the last three weeks.
-       */
+      // Flagged, not refused: a batch expiring mid-course means expired doses for the rest of it.
       const courseEnds = line.durationDays ? addDays(today, line.durationDays) : null;
 
       const medicine = medicineById.get(String(line.medicineId));
@@ -219,18 +189,8 @@ class PharmacyService {
   }
 
   /**
-   * PH-03 to PH-06: hand the medicine over.
-   *
-   * Refused, each with its own code and sentence:
-   *  - without an allergy acknowledgement;
-   *  - when the allergy list changed after the screen was loaded;
-   *  - for a line whose serious allergy alert the prescriber never saw;
-   *  - from an expired batch, another item's batch, or more than a batch holds;
-   *  - for more than the prescribed course.
-   *
-   * Then, as one unit: stock deducted by conditional update, the prescription
-   * advanced, the dispensing record written with its batches and the
-   * acknowledgement, and the ledger entries last.
+   * PH-03..06: dispense. Refuses on missing allergy acknowledgement, changed allergies, unseen
+   * serious alerts, invalid batches or over-course quantity; then writes everything atomically.
    */
   async dispense(actor, prescriptionId, data) {
     const hospitalId = actor.hospitalId;

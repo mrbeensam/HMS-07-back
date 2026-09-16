@@ -1,10 +1,6 @@
 /**
- * Passwords that meet the length rule and are still the first ones tried.
- *
- * Credential-stuffing lists are topped by exactly these, and a hospital adds
- * its own favourites ("hospital@123", "welcome123" read aloud at induction).
- * Kept short on purpose: this is a floor under the length rule, not a breach
- * corpus, and it runs on every password change without a network call.
+ * Common passwords that pass the length rule. Short on purpose: a floor, not a breach corpus,
+ * checked offline on every password change.
  */
 const COMMON = new Set([
   "1234567890",
@@ -45,11 +41,8 @@ const COMMON = new Set([
 ]);
 
 /**
- * Why a new password is refused, or null when it is acceptable.
- *
- * Only for NEW passwords. A sign-in never runs this: an existing password that
- * predates a rule must still work, or tightening the rule locks staff out of
- * the record mid-shift.
+ * Why a new password is refused, or null if acceptable.
+ * Never run at sign-in, so tightening the rule does not lock staff out mid-shift.
  */
 export function passwordWeakness(password) {
   const value = String(password ?? "");

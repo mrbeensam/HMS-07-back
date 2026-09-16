@@ -1,41 +1,10 @@
 /**
- * Drug allergy groups and cross-reactivity.
- *
- * ---------------------------------------------------------------------------
- * What this is, and what it is not
- * ---------------------------------------------------------------------------
- * This is a deliberately small, conservative table covering the drug families
- * that account for most serious allergic reactions in an Indian hospital. It is
- * NOT a pharmacological database and does not pretend to be one.
- *
- * It exists because the alternative is worse. Without it, "allergic to
- * penicillin" fails to stop a prescription for amoxicillin — which is a
- * penicillin — and the interception that the whole safety layer is built around
- * never fires. A partial table that catches the common families is a large
- * improvement on string equality; a system that waits for a complete
- * pharmacological dataset catches nothing in the meantime.
- *
- * The table's limits are made visible rather than hidden: anything not matched
- * here still produces a `caution` from the fuzzy name check, and the alert says
- * plainly that the match was on the name alone.
- *
- * ---------------------------------------------------------------------------
- * Maintenance
- * ---------------------------------------------------------------------------
- * Adding a member to a group is safe and should be done freely. Adding a
- * CROSS-REACTIVITY edge is a clinical decision — each one below carries the
- * reasoning for why it is there and at what tier, because a cross-reactivity
- * warning that fires too often is one that gets dismissed, taking the real ones
- * with it.
+ * Drug allergy groups and cross-reactivity: a small conservative table, not a drug database.
+ * Adding members is safe; adding a cross-reactivity edge is a clinical decision.
  */
 
-/**
- * Group → the substances that belong to it.
- *
- * Names are stored lowercase and matched after normalisation, so "Amoxycillin",
- * "amoxicillin" and "AMOXICILLIN" all land in the same place — Indian
- * prescribing uses both spellings routinely.
- */
+/** Group → member substances, lowercase (both British/Indian spellings listed). */
+
 export const ALLERGY_GROUPS = Object.freeze({
   penicillin: [
     "penicillin",
@@ -157,26 +126,15 @@ export const ALLERGY_GROUPS = Object.freeze({
 });
 
 /**
- * Cross-reactivity between groups.
- *
- * Each edge carries a tier and a reason. The tier is the alert level raised
- * when the patient's allergy is in `from` and the prescription is in `to`.
- *
- * `urgent` rather than `critical` throughout, on purpose: a cross-reaction is a
- * possibility, not a certainty, and raising it at the same level as a direct
- * match would teach clinicians that critical alerts are often wrong. The one
- * thing that does upgrade a cross-reactivity alert is a prior ANAPHYLAXIS —
- * handled in the engine, not here.
+ * Cross-reactivity edges: allergy in `from`, prescription in `to` raises `tier`.
+ * Never `critical` here; prior anaphylaxis upgrades the alert in the engine.
  */
 export const CROSS_REACTIVITY = Object.freeze([
   {
     from: "penicillin",
     to: "cephalosporin",
     tier: "urgent",
-    // The classic figure of 10% is now understood to be a large overestimate;
-    // modern series put it closer to 2%, and lower again for later-generation
-    // cephalosporins. Worth a warning, not worth a hard stop — treating it as
-    // one has its own cost, because it pushes prescribers onto broader agents.
+    // Real rate is nearer 2% than the classic 10%: a warning, not a hard stop.
     reason: "Cephalosporins share a beta-lactam ring with penicillins",
   },
   {
@@ -189,16 +147,14 @@ export const CROSS_REACTIVITY = Object.freeze([
     from: "penicillin",
     to: "carbapenem",
     tier: "caution",
-    // Cross-reactivity here is low — around 1% — so this sits below the
-    // cephalosporin edge deliberately.
+    // Around 1%, so deliberately below the cephalosporin edge.
     reason: "Carbapenems are beta-lactams, though cross-reaction is uncommon",
   },
   {
     from: "nsaid",
     to: "salicylate",
     tier: "urgent",
-    // Genuine and mechanism-based: both inhibit COX-1, so a patient who
-    // reacted to one commonly reacts to the other.
+    // Mechanism-based: both inhibit COX-1.
     reason: "Aspirin and NSAIDs share the same COX-1 mechanism",
   },
   {
@@ -211,9 +167,7 @@ export const CROSS_REACTIVITY = Object.freeze([
     from: "anticonvulsant_aromatic",
     to: "anticonvulsant_aromatic",
     tier: "urgent",
-    // Aromatic anticonvulsants cross-react strongly, and the reactions
-    // involved are the severe cutaneous ones — worth flagging even though
-    // both drugs sit in the same group.
+    // Same-group edge: strong cross-reaction, including severe cutaneous reactions.
     reason: "Aromatic anticonvulsants cross-react, including in severe skin reactions",
   },
 ]);
@@ -226,13 +180,7 @@ for (const [group, members] of Object.entries(ALLERGY_GROUPS)) {
   }
 }
 
-/**
- * Normalises a substance name for comparison.
- *
- * Strips dosage, form and packaging noise, because an allergy is recorded as
- * whatever the patient said and a medicine is named as whatever the box says —
- * "Amoxicillin 500mg cap" and "amoxycillin" have to meet somewhere.
- */
+/** Normalise a substance name for comparison, stripping strength, form and packaging words. */
 export function normaliseSubstance(input) {
   return String(input || "")
     .toLowerCase()
@@ -252,12 +200,8 @@ export function groupFor(substance) {
   const direct = SUBSTANCE_TO_GROUP.get(n);
   if (direct) return direct;
 
-  // A recorded allergy is often a sentence, not a word: "penicillin injection",
-  // "sulpha drugs", "all painkillers". Look for a known member inside it.
-  //
-  // Longest members first, so "benzathine penicillin" is not matched as plain
-  // "penicillin" when both would hit — the more specific answer is the better
-  // one to show.
+  // Allergies are often phrases ("sulpha drugs"): find a known member inside,
+  // longest first so the most specific member wins.
   for (const [member, group] of [...SUBSTANCE_TO_GROUP.entries()].sort(
     (a, b) => b[0].length - a[0].length,
   )) {
@@ -278,7 +222,7 @@ export function membersOf(group) {
   return ALLERGY_GROUPS[group] ? [...ALLERGY_GROUPS[group]] : [];
 }
 
-/** Human-readable group name, for an alert a clinician reads under pressure. */
+/** Human-readable group names for alerts. */
 export const GROUP_LABELS = Object.freeze({
   penicillin: "penicillins",
   cephalosporin: "cephalosporins",

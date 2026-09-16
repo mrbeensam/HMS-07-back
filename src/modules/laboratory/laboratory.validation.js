@@ -5,8 +5,8 @@ import { STAGES } from "./labStages.js";
 const urgencySchema = z.enum(["routine", "urgent", "stat"]);
 const flagQuery = z.enum(["true", "false"]).optional();
 
-// ---- The catalogue ----------------------------------------------------------
 
+// ---- The catalogue ----------------------------------------------------------
 const rangeSchema = z.object({
   sex: z.enum(["any", "male", "female"]).default("any"),
   ageMinYears: z.number().min(0).max(150).default(0),
@@ -90,15 +90,14 @@ export const updateTestSchema = z.object({
       ...testBody,
       parameters: testBody.parameters.optional(),
     })
-    // The code is the identity old orders refer to. Renaming it would break the
-    // "prior results for the same test" link.
+    // Code is immutable: old orders use it to link prior results.
     .omit({ code: true })
     .partial(),
   query: empty,
 });
 
-// ---- LB-01: ordering --------------------------------------------------------
 
+// ---- LB-01: ordering --------------------------------------------------------
 export const orderSchema = z.object({
   body: z
     .object({
@@ -115,12 +114,7 @@ export const orderSchema = z.object({
       /** The doctor has seen the duplicate warning and is ordering anyway. */
       acknowledgeDuplicates: z.boolean().optional(),
     })
-    /**
-     * STRICT. LB-01: "No free-typing of patient identity." A client that sends
-     * a patient name alongside the id is refused, rather than having the name
-     * silently dropped — the second hides a client that believes it is
-     * identifying the patient by what somebody typed.
-     */
+    // Strict (LB-01): extra fields such as a typed patient name are refused, not silently dropped.
     .strict(),
   query: empty,
   params: empty,
@@ -134,8 +128,8 @@ export const cancelSchema = z.object({
   query: empty,
 });
 
-// ---- LB-02 / LB-03 ----------------------------------------------------------
 
+// ---- LB-02 / LB-03 ----------------------------------------------------------
 export const queueSchema = z.object({
   query: z.object({
     status: z.enum([...STAGES, "cancelled"]).optional(),
@@ -173,24 +167,20 @@ export const rejectSampleSchema = z.object({
   query: empty,
 });
 
-// ---- LB-04 ------------------------------------------------------------------
 
+// ---- LB-04 ------------------------------------------------------------------
 export const saveResultsSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
-    /**
-     * Values as typed, keyed by parameter code. Strings, deliberately: "<0.01"
-     * is a result, and parsing happens once, on the server, where an unreadable
-     * value is refused rather than coerced.
-     */
+    /** Raw values keyed by parameter code; strings allowed ("<0.01") and parsed server-side. */
     values: z.record(z.string().max(20), z.union([z.string().max(200), z.number(), z.null()])),
     labComment: z.string().trim().max(2000).optional(),
   }),
   query: empty,
 });
 
-// ---- LB-05 ------------------------------------------------------------------
 
+// ---- LB-05 ------------------------------------------------------------------
 export const acknowledgeCriticalSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({

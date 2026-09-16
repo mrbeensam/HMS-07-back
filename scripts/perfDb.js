@@ -1,20 +1,6 @@
 /**
- * The database the volume seed and the performance run share.
- *
- * An in-memory replica set — mongodb-memory-server, as the integration harness
- * uses — but with a fixed data directory and port, so a year of generated
- * hospital survives between `npm run perf:seed` and `npm run perf`. Seeding
- * several million documents takes minutes; re-generating them for every
- * measurement would make before/after comparisons slow enough that nobody runs
- * them.
- *
- * A replica set rather than a standalone for the same reason as the harness:
- * the services open transactions, and a standalone takes a different code path.
- *
- * Nothing here ever connects to anything but the mongod it started itself.
- * `pinEnv` sets every variable `src/config/env.js` reads BEFORE that module is
- * imported; dotenv never overrides a variable that is already set, so a local
- * `.env` pointing at a real cluster cannot leak into these processes.
+ * Local replica set (fixed dir and port) shared by perf:seed and perf, so the seed persists.
+ * Replica set because services use transactions.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -24,7 +10,7 @@ export const PERF_DB_DIR = process.env.PERF_DB_DIR || path.join(os.tmpdir(), "hm
 export const MANIFEST_PATH = `${PERF_DB_DIR}.manifest.json`;
 const PORT = Number(process.env.PERF_DB_PORT) || 28417;
 
-/** Refuses any URI that is not this machine. The last line of defence. */
+/** Refuses any non-local URI. */
 export function assertLocalUri(uri) {
   if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(String(uri))) {
     throw new Error(`Refusing to use a non-local database for performance work: ${uri}`);
@@ -32,6 +18,7 @@ export function assertLocalUri(uri) {
   return uri;
 }
 
+/** Sets env before src/config/env.js loads; dotenv will not override it, so .env cannot leak in. */
 export function pinEnv(uri, { nodeEnv = "test" } = {}) {
   assertLocalUri(uri);
   Object.assign(process.env, {
@@ -57,12 +44,8 @@ export function pinEnv(uri, { nodeEnv = "test" } = {}) {
 }
 
 /**
- * Start (or restart) the replica set on the shared data directory.
- *
- * `fresh` wipes it first. The WiredTiger cache is capped because the default —
- * half of RAM — assumes a dedicated server, and this runs beside an editor,
- * browsers and other test processes; the cap is also closer to what a
- * mid-tier managed cluster actually gives a database.
+ * Starts the replica set on the shared data directory; `fresh` wipes it first.
+ * WiredTiger cache is capped since the half-of-RAM default assumes a dedicated server.
  */
 export async function startPerfReplSet({ fresh = false, cacheSizeGB = Number(process.env.PERF_WT_CACHE_GB) || 1.5 } = {}) {
   const { MongoMemoryReplSet } = await import("mongodb-memory-server");

@@ -2,15 +2,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 2 gate — Flow 1 steps 1–4, plus the rules underneath them.
- *
- *   1. Receptionist searches before registering (RG-01)
- *   2. Registers a new patient, the system issues the ID (RG-02, RG-03)
- *   3. Books against a department, doctor and a genuinely free slot (AP-01)
- *   4. Marks the patient Arrived (AP-03)
- */
 
+/**
+ * Phase 2 gate: Flow 1 steps 1-4 (search, register, book a free slot, mark Arrived).
+ * Covers RG-01..04 and AP-01..04.
+ */
 let h;
 let admin;
 let reception;
@@ -18,14 +14,7 @@ let doctor;
 let deptId;
 let doctorId;
 
-/**
- * The next occurrence of a weekday, AS A CALENDAR DATE.
- *
- * Returns "YYYY-MM-DD" directly rather than a Date. Building a local Date and
- * calling toISOString() shifts it to UTC — in IST that turned "next Tuesday"
- * into the Monday string, and every roster lookup missed. The API takes
- * calendar dates for exactly this reason.
- */
+/** Next occurrence of a weekday as "YYYY-MM-DD"; toISOString() would shift it a day back in IST. */
 function nextWeekday(dow) {
   const now = new Date();
   let y = now.getFullYear();
@@ -44,7 +33,6 @@ function nextWeekday(dow) {
   throw new Error("could not find the next weekday");
 }
 
-/** The API already speaks calendar dates, so this is now the identity. */
 const iso = (d) => d;
 
 async function login(email, password, deviceId) {
@@ -138,10 +126,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
 
+// ---- Registration ----
 test("RG-02/RG-03: registering issues a patient ID the desk cannot choose", async () => {
   const body = ok(
     await h.api("POST", "/api/v1/patients", {
@@ -166,8 +152,7 @@ test("RG-02/RG-03: registering issues a patient ID the desk cannot choose", asyn
 });
 
 test("RG-02: a patient with no date of birth can still be registered by age", async () => {
-  // Very common. Forcing a date of birth produces a register full of 01-Jan
-  // entries that look precise and are not.
+  // Common case; forcing a DOB fills the register with falsely precise 01-Jan dates.
   const body = ok(
     await h.api("POST", "/api/v1/patients", {
       token: reception.accessToken,
@@ -213,10 +198,8 @@ test("an infant's age is given in months, not rounded to a year", async () => {
   assert.match(body.data.age, /month/);
 });
 
-// ---------------------------------------------------------------------------
-// RG-01 — duplicate detection
-// ---------------------------------------------------------------------------
 
+// ---- RG-01 — duplicate detection ----
 test("RG-01: the same person registering twice is refused until confirmed", async () => {
   const check = ok(
     await h.api("POST", "/api/v1/patients/check-duplicates", {
@@ -234,8 +217,7 @@ test("RG-01: the same person registering twice is refused until confirmed", asyn
   assert.ok(check.data.matches[0].reasons.includes("Same mobile number"));
   assert.ok(check.data.matches[0].patientId.startsWith("CGH-P"));
 
-  // The server enforces it independently of whether the client ran the check —
-  // two desks registering the same walk-in both saw a clean screen.
+  // Enforced server-side too, whether or not the client ran the check.
   const blocked = await h.api("POST", "/api/v1/patients", {
     token: reception.accessToken,
     body: {
@@ -270,8 +252,7 @@ test("RG-01: a human who has looked can override the duplicate warning", async (
 });
 
 test("RG-01: a family member on the same phone is NOT blocked", async () => {
-  // Blocking here would stop a hospital registering a wife on her husband's
-  // number, which is extremely common — and the workaround is a fake number.
+  // Shared family phones are common; blocking would push staff to enter fake numbers.
   const body = ok(
     await h.api("POST", "/api/v1/patients", {
       token: reception.accessToken,
@@ -288,10 +269,8 @@ test("RG-01: a family member on the same phone is NOT blocked", async () => {
   assert.ok(body.data.patientId);
 });
 
-// ---------------------------------------------------------------------------
-// RG-04 — search
-// ---------------------------------------------------------------------------
 
+// ---- RG-04 — search ----
 test("RG-04: one search box finds by name, by number and by patient ID", async () => {
   const token = reception.accessToken;
 
@@ -320,10 +299,8 @@ test("a patient can be opened by their quotable ID, for a wristband or a phone c
   assert.equal(body.data.patientId, pid);
 });
 
-// ---------------------------------------------------------------------------
-// The demographic / clinical boundary
-// ---------------------------------------------------------------------------
 
+// ---- The demographic / clinical boundary ----
 test("reception sees demographics and does NOT receive clinical fields at all", async () => {
   const list = ok(
     await h.api("GET", "/api/v1/patients?search=Sanjay", { token: reception.accessToken }),
@@ -332,8 +309,7 @@ test("reception sees demographics and does NOT receive clinical fields at all", 
 
   assert.ok(p.mobile, "demographics should be present");
   assert.ok(p.address);
-  // Not hidden in the UI — absent from the payload. A field that reached the
-  // device has already left the server.
+  // Absent from the payload, not just hidden in the UI.
   assert.equal(p.allergies, undefined);
   assert.equal(p.bloodGroup, undefined);
   assert.equal(p.chronicConditions, undefined);
@@ -443,10 +419,8 @@ test("MR-05: opening a clinical record is written to the audit trail", async () 
   assert.equal(entries[0].patientId, patientId);
 });
 
-// ---------------------------------------------------------------------------
-// The roster — where slots come from
-// ---------------------------------------------------------------------------
 
+// ---- The roster — where slots come from ----
 test("a doctor with no roster has no slots, and says so plainly", async () => {
   const date = iso(nextWeekday(2));
   const body = ok(
@@ -504,10 +478,8 @@ test("a day the doctor does not sit offers nothing", async () => {
   assert.equal(body.data.available, false);
 });
 
-// ---------------------------------------------------------------------------
-// AP-01 — booking
-// ---------------------------------------------------------------------------
 
+// ---- AP-01 — booking ----
 let bookedId;
 let patientOneId;
 
@@ -536,8 +508,7 @@ test("AP-01: an appointment books into a free slot", async () => {
   bookedId = body.data.id;
   assert.match(body.data.appointmentNumber, /^A\d{6}$/);
   assert.equal(body.data.status, "scheduled");
-  // The banner shape travels with the appointment, so the allergy is on screen
-  // wherever the appointment is.
+  // The appointment carries the patient banner, allergies included.
   assert.equal(body.data.patient.allergiesRecorded, true);
   assert.equal(body.data.patient.allergies[0].substance, "Penicillin");
 });
@@ -580,8 +551,7 @@ test("AP-01: a second patient cannot take the same slot", async () => {
   });
   assert.equal(res.status, 409);
   assert.equal(res.body.error.code, "SLOT_UNAVAILABLE");
-  // The alternatives come back with the refusal, so the desk can offer one
-  // without starting again.
+  // Free alternatives come back with the refusal.
   assert.ok(res.body.error.details.available.length > 0);
 });
 
@@ -631,10 +601,8 @@ test("the same patient cannot be booked with the same doctor twice in a day", as
   assert.equal(res.body.error.code, "DUPLICATE_APPOINTMENT");
 });
 
-// ---------------------------------------------------------------------------
-// AP-02 — reschedule and cancel
-// ---------------------------------------------------------------------------
 
+// ---- AP-02 — reschedule and cancel ----
 test("AP-02: rescheduling frees the old slot and keeps the trail", async () => {
   const date = iso(nextWeekday(2));
   const body = ok(
@@ -647,8 +615,7 @@ test("AP-02: rescheduling frees the old slot and keeps the trail", async () => {
   assert.equal(body.data.status, "scheduled");
   assert.equal(body.data.rescheduledFromId, bookedId);
 
-  // The original is cancelled, not edited — "this was moved twice" stays
-  // answerable.
+  // The original is cancelled, not edited, so the history is kept.
   const original = ok(
     await h.api("GET", `/api/v1/appointments/${bookedId}`, { token: reception.accessToken }),
   );
@@ -719,10 +686,8 @@ test("a cancelled appointment cannot be rescheduled", async () => {
   assert.equal(res.body.error.code, "APPOINTMENT_NOT_ACTIVE");
 });
 
-// ---------------------------------------------------------------------------
-// Leave
-// ---------------------------------------------------------------------------
 
+// ---- Leave ----
 test("whole-day leave closes the day and reports what it affects", async () => {
   const date = iso(nextWeekday(2));
 
@@ -734,9 +699,7 @@ test("whole-day leave closes the day and reports what it affects", async () => {
     201,
   );
 
-  // Existing bookings are NOT silently purged — a doctor going on leave with
-  // patients booked needs a human decision, and the count is how the desk
-  // learns there is one to make.
+  // Existing bookings are not purged; the count tells the desk they need handling.
   assert.ok(body.data.affectedAppointments >= 1);
 
   const avail = ok(
@@ -762,8 +725,7 @@ test("whole-day leave closes the day and reports what it affects", async () => {
   assert.equal(res.status, 409);
   assert.equal(res.body.error.code, "NO_CLINIC");
 
-  // Put it back for the tests that follow. Targets the leave specifically
-  // rather than whatever happens to be first in the list.
+  // Remove this leave entry for the tests that follow.
   const exceptions = ok(
     await h.api(`GET`, `/api/v1/appointments/exceptions?doctorId=${doctorId}`, {
       token: admin.accessToken,
@@ -816,10 +778,8 @@ test("a partial block removes only the hours it covers", async () => {
   assert.equal(avail.data.slots.find((s) => s.time === "10:00").available, true);
 });
 
-// ---------------------------------------------------------------------------
-// Flow 1 step 4 — the OPD queue
-// ---------------------------------------------------------------------------
 
+// ---- Flow 1 step 4 — the OPD queue ----
 test("FLOW 1 step 4: marking a patient Arrived issues a token", async () => {
   const body = ok(
     await h.api("POST", `/api/v1/appointments/${bookedId}/arrived`, {
@@ -837,8 +797,7 @@ test("FLOW 1 step 4: marking a patient Arrived issues a token", async () => {
 });
 
 test("a token is not burned by a booking that never arrives", async () => {
-  // Allocating at booking time would leave the waiting-room board skipping
-  // numbers whenever someone does not turn up.
+  // Tokens are issued on arrival so no-shows leave no gaps.
   const date = iso(nextWeekday(2));
   const booked = ok(
     await h.api("POST", "/api/v1/appointments", {
@@ -909,8 +868,6 @@ test("AP-04: a doctor sees their own schedule, scoped by their token", async () 
 });
 
 test("the appointment state machine refuses to run backwards", async () => {
-  // A completed visit cannot be re-opened, for the same reason a saved
-  // consultation cannot be edited.
   const res = await h.api("POST", `/api/v1/appointments/${bookedId}/arrived`, {
     token: reception.accessToken,
   });
@@ -918,10 +875,8 @@ test("the appointment state machine refuses to run backwards", async () => {
   assert.equal(res.body.error.code, "INVALID_TRANSITION");
 });
 
-// ---------------------------------------------------------------------------
-// Access
-// ---------------------------------------------------------------------------
 
+// ---- Access ----
 test("a doctor cannot register a patient or book an appointment", async () => {
   // Section 6.2: the doctor CANNOT register a new patient or edit demographics.
   const register = await h.api("POST", "/api/v1/patients", {

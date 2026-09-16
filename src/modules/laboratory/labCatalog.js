@@ -1,19 +1,6 @@
 /**
- * The standard test catalogue a new hospital starts from.
- *
- * Ranges are conventional adult and paediatric reference intervals in the units
- * most Indian laboratories report in (mg/dL for glucose and creatinine, mmol/L
- * for electrolytes). They are a STARTING POINT: every laboratory validates its
- * own intervals against its own analysers, and the catalogue is editable for
- * exactly that reason.
- *
- * Critical (panic) values follow commonly published critical-value lists. They
- * are deliberately the thresholds at which someone must be TOLD, not the edge
- * of normal.
- *
- * `labRanges.test.js` checks every range in this file for internal consistency
- * — low below high, panic values outside the normal range, no overlapping age
- * bands. A typo in a table like this one is otherwise completely silent.
+ * Default lab test catalogue for a new hospital (editable starting point; Indian lab units).
+ * Critical values are notify thresholds; `labRanges.test.js` checks the ranges for consistency.
  */
 
 const band = (sex, low, high, ageMinYears = 0, ageMaxYears = null, extra = {}) => ({
@@ -65,9 +52,7 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         "Haemoglobin",
         "g/dL",
         [
-          // A healthy newborn's haemoglobin sits above the adult panic value
-          // of 20. The neonatal band carries its own, or every normal baby on
-          // the postnatal ward pages a doctor.
+          // Newborn Hb normally exceeds the adult panic value of 20, so the neonatal band has its own.
           band("any", 14.0, 22.0, 0, 0.08, { criticalLow: 9.5, criticalHigh: 24.0 }),
           band("any", 9.5, 14.0, 0.08, 0.5),
           band("any", 10.5, 13.5, 0.5, 6),
@@ -182,8 +167,7 @@ export const STANDARD_LAB_TESTS = Object.freeze([
         "Creatinine",
         "mg/dL",
         [band("any", 0.2, 0.7, 0, 12), band("male", 0.7, 1.3, 12), band("female", 0.6, 1.1, 12)],
-        // A 30% rise inside the normal range is how acute kidney injury first
-        // shows. The delta check exists for this parameter more than any other.
+        // A 30% rise within the normal range is an early sign of acute kidney injury.
         { criticalHigh: 7.0, deltaPercent: 30, decimals: 2 },
       ),
       numeric("NA", "Sodium", "mmol/L", [band("any", 135, 145)], {

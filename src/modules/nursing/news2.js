@@ -1,43 +1,10 @@
 /**
- * NEWS2 — the National Early Warning Score, second edition.
- *
- * ---------------------------------------------------------------------------
- * Why this is here
- * ---------------------------------------------------------------------------
- * NU-02 asks for vitals to be recorded and NU-03 asks for abnormal readings to
- * be "noticed, not buried". Flagging a single out-of-range value does not
- * achieve that. Deterioration is almost never one dramatic number — it is a
- * respiratory rate creeping from 18 to 22, a systolic drifting from 118 to 104,
- * and a temperature that is still technically normal. Each reading passes its
- * own range check. Together they are a patient going into septic shock.
- *
- * NEWS2 exists precisely because humans are poor at integrating six mediocre
- * numbers under time pressure. It is the aggregate score that catches what the
- * individual flags miss.
- *
- * ---------------------------------------------------------------------------
- * Fidelity
- * ---------------------------------------------------------------------------
- * The thresholds below are NEWS2 as published, not an approximation. They are
- * written as explicit boundaries rather than clever arithmetic so that anyone
- * auditing this file can compare it line by line against the chart on the wall.
- *
- * Two things the implementation is careful about:
- *
- *  - SCALE 2. Patients with hypercapnic respiratory failure — chronic COPD
- *    retainers — have a different oxygen saturation scale, because for them a
- *    high saturation on oxygen is dangerous rather than reassuring. Using
- *    Scale 1 on those patients scores them as well when they are not. It must
- *    be prescribed by a clinician, never guessed, so it is an explicit flag.
- *
- *  - PARTIAL OBSERVATIONS. A score computed from four of the seven parameters
- *    is not a NEWS2 score and must not be presented as one. A nurse who sees
- *    "NEWS 2" does not know it was calculated without the respiratory rate. So
- *    incomplete sets return the parameters that are missing and refuse to claim
- *    a total.
+ * NEWS2 (National Early Warning Score 2), thresholds exactly as published.
+ * Scale 2 is an explicit clinical flag; incomplete sets report what is missing and no total.
  */
 
-/** ACVPU. Anything other than Alert scores 3 and is a significant finding. */
+/** ACVPU. Anything other than Alert scores 3. */
+
 export const CONSCIOUSNESS = Object.freeze({
   ALERT: "alert",
   CONFUSION: "confusion",
@@ -76,7 +43,7 @@ function scoreRespiratoryRate(rr) {
   return 3;
 }
 
-/** Oxygen saturation, Scale 1 — the default, for everyone without a Scale 2 order. */
+/** Oxygen saturation, Scale 1 (default). */
 function scoreSpo2Scale1(spo2) {
   if (spo2 <= 91) return 3;
   if (spo2 <= 93) return 2;
@@ -85,20 +52,15 @@ function scoreSpo2Scale1(spo2) {
 }
 
 /**
- * Oxygen saturation, Scale 2 — hypercapnic respiratory failure.
- *
- * The shape is genuinely different, not merely shifted: on this scale a
- * saturation of 96 WHILE ON OXYGEN scores 2, because for a CO2 retainer that is
- * a sign of over-oxygenation heading towards respiratory depression. On Scale 1
- * the same number scores 0. Applying the wrong scale scores a deteriorating
- * patient as well.
+ * Oxygen saturation, Scale 2 (hypercapnic respiratory failure).
+ * Not a shifted Scale 1: high saturation on oxygen scores upwards (over-oxygenation).
  */
 function scoreSpo2Scale2(spo2, onOxygen) {
   if (spo2 <= 83) return 3;
   if (spo2 <= 85) return 2;
   if (spo2 <= 87) return 1;
   if (spo2 <= 92) return 0;
-  // 93 and above depends entirely on whether they are on oxygen.
+  // 93 and above depends on whether they are on oxygen.
   if (!onOxygen) return 0;
   if (spo2 <= 94) return 1;
   if (spo2 <= 96) return 2;
@@ -134,13 +96,7 @@ function scoreTemperature(t) {
   return 2;
 }
 
-/**
- * The clinical response bands, as published.
- *
- * `monitoringFrequency` and `response` are carried through to the UI verbatim
- * rather than paraphrased, because a nurse acting on this needs the actual
- * escalation policy, not a summary of it.
- */
+/** Clinical response bands as published. `response` text is shown to the UI verbatim. */
 export const RISK_BANDS = Object.freeze({
   none: {
     key: "none",
@@ -156,14 +112,7 @@ export const RISK_BANDS = Object.freeze({
     monitoringFrequency: "Minimum 4–6 hourly",
     response: "A registered nurse should assess the patient and decide whether to increase monitoring.",
   },
-  /**
-   * A single parameter scoring 3 sits here even when the total is low.
-   *
-   * This band exists because one extreme value is itself worrying regardless of
-   * what the others say — a respiratory rate of 7 with everything else normal
-   * totals 3, which would otherwise read as "low" and be checked again in six
-   * hours.
-   */
+  // A single parameter scoring 3 lands here even when the total is low.
   lowMedium: {
     key: "lowMedium",
     label: "Low–medium",
@@ -205,19 +154,10 @@ export const RISK_BANDS = Object.freeze({
 export function calculateNews2(input) {
   const observations = input || {};
 
-  /**
-   * A value that cannot be read as a number is MISSING, not a bad reading.
-   *
-   * Without this, `Number("sixteen")` is NaN, every threshold comparison
-   * against it is false, and the value falls through to the last branch — 
-   * scoring 3. A typo in a text field would produce a confident high score for
-   * a well patient, or mask a sick one. Refusing to score it is the only safe
-   * answer.
-   */
+  // Non-numeric values count as missing: NaN fails every threshold and would score 3.
   const numeric = (v) => {
     if (v === undefined || v === null) return null;
-    // Trim FIRST. `Number("  ")` is 0, not NaN — so a field containing only
-    // whitespace would otherwise be recorded as a pulse of zero and score 3.
+    // Blank strings first: Number("  ") is 0, which would score as a real reading.
     if (typeof v === "string" && v.trim() === "") return null;
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
@@ -265,9 +205,7 @@ export function calculateNews2(input) {
     .filter(([, p]) => p.score === 3)
     .map(([key]) => PARAMETER_LABELS[key] || key);
 
-  // An incomplete set is NOT a NEWS2 score and is never presented as one. A
-  // nurse reading "NEWS 2" cannot tell it was computed without a respiratory
-  // rate, and would act on it as though it were complete.
+  // An incomplete set never reports a total.
   if (missing.length > 0) {
     return {
       complete: false,
@@ -298,14 +236,7 @@ export function calculateNews2(input) {
   };
 }
 
-/**
- * Map a total to its clinical response band.
- *
- * The single-parameter rule is applied BEFORE the low band, because a score of
- * 3 in one parameter outranks a low total. A respiratory rate of 7 with
- * everything else normal totals 3; treating that as "low, recheck in six hours"
- * is how a patient is found later rather than sooner.
- */
+/** Map a total to its response band. The single-parameter-3 rule must precede the low band. */
 export function bandFor(total, highestSingleScore = 0) {
   if (total >= 7) return RISK_BANDS.high;
   if (total >= 5) return RISK_BANDS.medium;
@@ -314,14 +245,7 @@ export function bandFor(total, highestSingleScore = 0) {
   return RISK_BANDS.none;
 }
 
-/**
- * Has the patient got worse since last time?
- *
- * A rise of 2 or more is the conventional trigger for a review even when the
- * absolute score is still unremarkable. A patient moving from 1 to 3 is not in
- * a worrying band, but they are going the wrong way, and that is exactly the
- * signal a shift change loses.
- */
+/** Trend against the previous complete score. A rise of 2 or more is significant. */
 export function compareToPrevious(current, previous) {
   if (!current?.complete || !previous?.complete) return null;
   const delta = current.total - previous.total;

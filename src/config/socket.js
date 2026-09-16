@@ -11,43 +11,31 @@ import {
 let io = null;
 
 /**
- * Establishes who a socket is, from the database — never from token claims.
- *
- * The claims said which hospital and role the token was minted for. A socket
- * trusting them kept joining a hospital's rooms after the account was
- * deactivated, its password reset, its session signed out, or its hospital
- * suspended — every check the HTTP API makes on each request. So the handshake
- * runs the same checks, and the rooms come from the record.
- *
- * An invalid handshake connects roomless rather than being refused: the client
- * reconnects on its own after a token refresh, and a hard refusal turns a
- * routine token expiry into a dead realtime channel. Roomless receives nothing.
+ * Resolves who a socket is from the database, never from token claims. An invalid
+ * handshake connects roomless rather than being refused, so an expiry is routine.
  */
 export async function authenticateSocket(socket, next) {
-  // Token travels in the handshake auth payload, never the query string —
-  // query strings land in access logs and proxy logs.
+  // token travels in the handshake auth payload, never the query string: query
+  // strings land in access and proxy logs
   const token = socket.handshake?.auth?.token;
   if (typeof token !== "string" || !token) return next();
   try {
     const payload = verifyAccessToken(token);
     const user = await resolveTokenUser(payload);
     await assertActiveHospital(user.hospitalId);
-    // A temporary credential opens nothing else, so it opens no rooms either.
+    // a temporary credential opens no rooms
     if (!user.mustChangePassword) {
       socket.data.userId = String(user._id);
       socket.data.hospitalId = String(user.hospitalId);
       socket.data.role = user.role;
     }
   } catch {
-    // Roomless, deliberately — see above.
+  // roomless, deliberately
   }
   next();
 }
 
-/**
- * The rooms a socket belongs to. Rooms are the access control: nothing is ever
- * broadcast globally, and there is no client event that joins a room.
- */
+/** Rooms are the access control: nothing is broadcast globally and no client event joins one. */
 export function roomsFor({ userId, hospitalId, role } = {}) {
   if (!userId || !hospitalId) return [];
   const rooms = [`user:${userId}`, `hospital:${hospitalId}`];
@@ -56,12 +44,8 @@ export function roomsFor({ userId, hospitalId, role } = {}) {
 }
 
 /**
- * Realtime channel.
- *
- * Events carry ids and nothing clinical. A role room reaches everyone holding
- * the role — including staff a restricted record would refuse — so the client
- * is told only that something changed and refetches through the API, where
- * every access rule applies.
+ * Realtime channel. Events carry ids and nothing clinical: a role room reaches
+ * staff a restricted record would refuse, so clients refetch through the API.
  */
 export function initSocket(httpServer) {
   const allowlist = parseAllowlist(env.CORS_ORIGIN);

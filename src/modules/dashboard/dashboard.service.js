@@ -21,19 +21,8 @@ import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers
 const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 
 /**
- * The dashboard is assembled from what the user may see, not filtered afterwards.
- *
- * AC-02: after login the dashboard is built from the role. Building it by
- * gathering every figure and then hiding some would mean the numbers a
- * receptionist must never see had already been computed and sent — the tile
- * would be absent from the screen and present in the response body.
- *
- * So each tile is behind its own permission check, and a user without the
- * permission costs no query at all.
- *
- * Every tile is a count. US-05 asks for total patients, today's appointments,
- * OPD and admitted patients beside the existing figures; none of them names a
- * patient, which is why administration may see them without the patient list.
+ * Role-based dashboard (AC-02, US-05). Each tile is computed only if permitted, never filtered
+ * afterwards. Tiles are counts and name no patient.
  */
 class DashboardService {
   async summary(user) {
@@ -67,9 +56,7 @@ class DashboardService {
       );
     }
 
-    // Today's appointments, and the OPD figures that come from them. A doctor
-    // sees their own day (AP-04: "sees only their own appointments"); the desk
-    // and administration see the hospital's.
+    // Today's appointments: a doctor sees only their own (AP-04); others see the hospital's.
     const ownDay = has(PERMISSIONS.CONSULTATION_MANAGE) && !has(PERMISSIONS.APPOINTMENTS_VIEW);
     if (
       has(PERMISSIONS.APPOINTMENTS_VIEW) ||
@@ -168,9 +155,7 @@ class DashboardService {
       );
     }
 
-    // The PRD's dashboard asks for "pending laboratory tests". The critical
-    // count sits beside it because a dashboard that says "12 pending" and not
-    // "1 critical result nobody has acknowledged" is showing the wrong number.
+    // Pending lab tests, plus unacknowledged critical results.
     if (has(PERMISSIONS.LAB_QUEUE_VIEW) || has(PERMISSIONS.LAB_REQUEST_CREATE)) {
       jobs.push(
         (async () => {
@@ -187,9 +172,7 @@ class DashboardService {
       );
     }
 
-    // Stock alerts for whoever holds stock. Expired-on-the-shelf is counted
-    // separately from low stock because it is a different problem with a
-    // different fix — and the one that ends with an expired box handed over.
+    // Stock alerts; expired-on-shelf is counted separately from low stock.
     if (has(PERMISSIONS.INVENTORY_VIEW) || has(PERMISSIONS.PHARMACY_STOCK_VIEW)) {
       jobs.push(
         (async () => {
@@ -237,10 +220,7 @@ class DashboardService {
     return {
       role: user.role,
       tiles,
-      // Modules not yet built, which the app shows as "coming" rather than as a
-      // shorter dashboard that looks like a permissions problem. Every module in
-      // the specification has shipped; the field stays, empty, so an older app
-      // build still reads it — and it must not claim finished work is missing.
+      // Unbuilt modules shown as "coming". All have shipped; kept empty for older app builds.
       pending: [],
     };
   }

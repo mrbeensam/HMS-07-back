@@ -18,7 +18,7 @@ import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers
 /** Statuses that still hold a slot. A cancellation frees it (AP-02). */
 const HOLDS_SLOT = ["scheduled", "arrived", "in_consultation"];
 
-/** Cheap and hot — every availability call needs it. */
+/** Hospital timezone cache; read on every availability call. */
 const tzCache = new Map();
 
 export async function hospitalTimezone(hospitalId) {
@@ -46,7 +46,7 @@ class RosterService {
       isDeleted: false,
     });
     if (!doctor) throw new AppError("Doctor not found", 404);
-    // Populated on every roster read; another hospital's id would show its name.
+    // Tenant-check: the department is populated on roster reads.
     if (data.departmentId && !(await DepartmentModel.exists({ _id: data.departmentId, hospitalId, isDeleted: false }))) {
       throw new AppError("Department not found", 404);
     }
@@ -92,13 +92,8 @@ class RosterService {
   }
 
   /**
-   * Record leave, a block, or an extra clinic.
-   *
-   * Deliberately does NOT cancel appointments that fall inside it. A doctor
-   * going on leave with patients already booked is a real situation that needs
-   * a human decision — move them, hand them to a colleague, or ring them — and
-   * silently cancelling would send patients away with no explanation and no
-   * record of who decided. The count is returned so the caller can act on it.
+   * Record leave, a block or an extra clinic. Existing appointments are not cancelled;
+   * the affected count is returned for a human to act on.
    */
   async createException(actor, data) {
     const hospitalId = actor.hospitalId;
@@ -142,7 +137,7 @@ class RosterService {
     if (doctorId) query.doctorId = doctorId;
     if (from || to) {
       query.date = {};
-      // String comparison is correct for YYYY-MM-DD and needs no conversion.
+      // String comparison is correct for YYYY-MM-DD.
       if (from) query.date.$gte = coerceCalendarDate(from, tz);
       if (to) query.date.$lte = coerceCalendarDate(to, tz);
     }
@@ -163,14 +158,8 @@ class RosterService {
   }
 
   /**
-   * AP-01: what can actually be booked, for one doctor on one date.
-   *
-   * The single source of truth for availability. The booking path calls this
-   * too rather than trusting what the client sends back, because the list the
-   * receptionist is looking at may be a minute old.
-   *
-   * Everything is computed in the HOSPITAL's timezone. "Today" and "already
-   * passed" mean what they mean in the building, not on the server.
+   * AP-01: bookable slots for one doctor on one date; the single source of availability.
+   * "Today" and "passed" are computed in the hospital's timezone, not the server's.
    */
   async availability({ hospitalId, doctorId, date, now = new Date() }) {
     requireHospital(hospitalId, "rosterService.availability");
@@ -243,12 +232,7 @@ class RosterService {
     return { doctor, date: calendarDate, ...result };
   }
 
-  /**
-   * Is this exact slot bookable right now?
-   *
-   * Re-derived rather than re-checked against whatever the client believed, so
-   * two receptionists clicking the same slot cannot both be told yes.
-   */
+  /** Throw unless this exact slot is bookable now. Re-derived server-side, not trusted from the client. */
   async assertSlotBookable({ hospitalId, doctorId, date, time, now = new Date() }) {
     const day = await this.availability({ hospitalId, doctorId, date, now });
 
@@ -280,13 +264,7 @@ class RosterService {
     return { slot, date: day.date };
   }
 
-  /**
-   * Which of these doctors has anything free on this date.
-   *
-   * Reception's actual question is "who can see this patient today", not "is
-   * Dr Iyer free at 11:15". Answering it in one call avoids the desk opening
-   * each doctor in turn while a queue builds behind the patient.
-   */
+  /** Free-slot summary per doctor on a date, in one call. */
   async doctorsWithAvailability({ hospitalId, departmentId, date, now = new Date() }) {
     requireHospital(hospitalId, "rosterService.doctorsWithAvailability");
 

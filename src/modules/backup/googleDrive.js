@@ -1,17 +1,11 @@
 import fs from "node:fs";
 import { env } from "../../config/env.js";
 
-/**
- * Minimal Google Drive v3 client for backups — plain REST over fetch, as in
- * the reference project, because the official client is a very large
- * dependency for the four calls needed (token refresh, folder, resumable
- * upload, prune).
- *
- * Auth: a refresh token for a dedicated backup account, minted once with
- * scripts/googleDriveAuth.js under the `drive.file` scope, so the app can see
- * only the files it created. The files are encrypted before they get here.
- */
 
+/**
+ * Minimal Google Drive v3 REST client for backups (upload, folder, prune).
+ * Auth: refresh token from scripts/googleDriveAuth.js with `drive.file` scope (own files only).
+ */
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD_API = "https://www.googleapis.com/upload/drive/v3";

@@ -1,13 +1,8 @@
 import mongoose from "mongoose";
 
 /**
- * Why a doctor's recommendation to admit (US-17) was closed without an
- * admission.
- *
- * A recommendation is otherwise open until an admission is made from it. The
- * desk needs a way to clear the ones that will never be — the patient refused,
- * went to another hospital — without deleting what the doctor recommended,
- * which stays on the signed consultation untouched.
+ * Closure of an admission recommendation (US-17) without admitting; the recommendation
+ * itself stays on the signed consultation.
  */
 export const CLOSURE_OUTCOMES = Object.freeze([
   "patient_declined",

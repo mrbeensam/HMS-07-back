@@ -5,21 +5,12 @@ import jwt from "jsonwebtoken";
 import nodemailer from "nodemailer";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 10 — the security gate.
- *
- * Every case here was tried against the running API, not asserted from
- * reading the code: tokens of the wrong kind or algorithm, sessions that were
- * signed out, replayed refresh tokens, suspended hospitals, enumeration through
- * the login picker and reset flow, every targeted rate limit, operator and
- * regex injection, mass assignment, security headers, error leakage, audit
- * immutability and the realtime handshake.
- *
- * Rate-limit tests send their own X-Forwarded-For. With one trusted proxy hop
- * that becomes `req.ip`, which gives each test its own buckets — and is itself
- * the behaviour under test in the trust-proxy case.
- */
 
+/**
+ * Phase 10 security gate against the running API: tokens, sessions, enumeration, rate limits,
+ * injection, mass assignment, headers, error leakage, audit immutability, realtime handshake.
+ * Rate-limit tests set X-Forwarded-For so each test gets its own buckets (one trusted proxy hop).
+ */
 let h;
 let models;
 let hospitalA;
@@ -84,16 +75,14 @@ async function freshUser(role = "nurse", hospital = hospitalA) {
   const email = `${role}-${uniq()}@sec.test`;
   const user = await seedUser(hospital, { role, email });
   const session = ok(await signIn(email, { deviceId: `device-${uniq()}` })).data;
-  // The stored document wins over the login payload's `user` DTO, which has
-  // `id` but no `_id`.
+  // Use the stored document: the login `user` DTO has `id` but no `_id`.
   return { ...session, user, email };
 }
 
 const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 
 before(async () => {
-  // Every email in this file is captured rather than sent — including the
-  // reset codes, which is how the reset tests read them.
+  // Capture all email (the reset tests read codes from it).
   process.env.SMTP_HOST = "smtp.invalid";
   process.env.SMTP_USER = "security-suite";
   mock.method(nodemailer, "createTransport", () => ({
@@ -126,10 +115,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ===========================================================================
-// Tokens: algorithm and kind
-// ===========================================================================
 
+// ---- Tokens: algorithm and kind ----
 test("an unsigned token (alg: none) is refused", async () => {
   const now = Math.floor(Date.now() / 1000);
   const forged = `${b64url({ alg: "none", typ: "JWT" })}.${b64url({
@@ -186,10 +173,8 @@ test("an expired access token, or a non-Bearer scheme, is refused", async () => 
   assert.equal(basic.status, 401);
 });
 
-// ===========================================================================
-// Sessions: rotation, reuse, revocation
-// ===========================================================================
 
+// ---- Sessions: rotation, reuse, revocation ----
 test("refresh rotates, and the token rotated away a moment ago is refused without ending the session", async () => {
   const u = await freshUser();
   const second = ok(await api("POST", "/auth/refresh", { body: { refreshToken: u.refreshToken } })).data;
@@ -268,8 +253,7 @@ test("signing in again on a revoked device does not revive a token from before t
   const u = await freshUser();
   const deviceId = (await models.SessionModel.findOne({ userId: u.user._id })).deviceId;
   await models.SessionModel.updateOne({ userId: u.user._id }, { revokedAt: new Date(), revokedReason: "test" });
-  // iat has one-second resolution; a sign-in in the same second would be
-  // indistinguishable from the token it must supersede.
+  // iat has one-second resolution; wait so the new sign-in is distinguishable.
   await new Promise((r) => setTimeout(r, 1100));
   ok(await signIn(u.email, { deviceId }));
 
@@ -347,10 +331,8 @@ test("a new password that is on the common list, or one repeated character, is r
   }
 });
 
-// ===========================================================================
-// Enumeration and the reset flow
-// ===========================================================================
 
+// ---- Enumeration and the reset flow ----
 test("the hospital picker names nothing without the password, and only what the password opens", async () => {
   const ip = "198.51.100.20";
   const hospitalB = await seedHospital(`PICK${seq}`);
@@ -439,10 +421,8 @@ test("an expired reset code is refused even when it is the right one", async () 
   assert.equal(res.body.error.code, "RESET_CODE_INVALID");
 });
 
-// ===========================================================================
-// Rate limits
-// ===========================================================================
 
+// ---- Rate limits ----
 test("sign-in is limited per account per address, without touching other accounts or addresses", async () => {
   const ip = "203.0.113.30";
   const email = `grind-${uniq()}@sec.test`;
@@ -511,10 +491,8 @@ test("the client IP in the audit trail is the one the proxy saw, not one the cal
   assert.equal(entry.ip, "198.51.100.7");
 });
 
-// ===========================================================================
-// Injection
-// ===========================================================================
 
+// ---- Injection ----
 test("operator objects in credential bodies are refused as malformed, never run as queries", async () => {
   const ip = "198.51.100.90";
   const probe = { email: { $gt: "" }, password: { $gt: "" }, deviceId: "injection-device" };
@@ -540,7 +518,7 @@ test("operator syntax in a query string is ignored, not parsed into a filter", a
 });
 
 test("search text is a literal, never a pattern: no regex errors, no match-everything", async () => {
-  // An unescaped "[" is a SyntaxError, which surfaced as a 500.
+  // An unescaped "[" would throw a regex SyntaxError (500).
   assert.equal((await api("GET", "/appointments?search=%5B", { token: reception.accessToken })).status, 200);
   assert.equal((await api("GET", "/appointments?search=(a%2B)%2B%24", { token: reception.accessToken })).status, 200);
 
@@ -584,10 +562,8 @@ test("names in emails are escaped: markup typed into a name or hospital name arr
   assert.ok(mail.html.includes("&lt;b&gt;Evil&lt;/b&gt; General"));
 });
 
-// ===========================================================================
-// Mass assignment
-// ===========================================================================
 
+// ---- Mass assignment ----
 test("creating a user ignores hospital, account-state and secret fields in the body", async () => {
   const otherHospital = await seedHospital(`MASS${seq}`);
   const email = `mass-${uniq()}@sec.test`;
@@ -647,10 +623,8 @@ test("registering a patient ignores tenant, restriction and identifier fields in
   assert.equal(stored.isDeleted, false);
 });
 
-// ===========================================================================
-// Headers, transport, errors
-// ===========================================================================
 
+// ---- Headers, transport, errors ----
 test("security headers: a deny-all CSP, nosniff, no framing, no server name, no HSTS off-production", async () => {
   const res = await fetch(`${h.baseUrl}/health`);
   assert.equal(res.headers.get("x-powered-by"), null);
@@ -698,10 +672,8 @@ test("a server fault in production says nothing about itself", async () => {
   }
 });
 
-// ===========================================================================
-// Audit trail
-// ===========================================================================
 
+// ---- Audit trail ----
 test("no mutation path reaches an audit entry — query, document, replace or bulk", async () => {
   const { AuditLogModel } = models;
   const entry = await AuditLogModel.create({ hospitalId: hospitalA._id, action: "test.immutable", description: "original" });
@@ -738,8 +710,7 @@ test("no route updates or deletes the audit trail", async () => {
   }
 });
 
-// Sign-in is audited for every role, so it exercises the write without
-// depending on which roles' reads count as record views.
+// Uses sign-in because it is audited for every role.
 test("a failed audit write does not fail the action it describes", async () => {
   const email = `auditgap-${uniq()}@sec.test`;
   await seedUser(hospitalA, { role: "nurse", email });
@@ -754,10 +725,8 @@ test("a failed audit write does not fail the action it describes", async () => {
   }
 });
 
-// ===========================================================================
-// Realtime
-// ===========================================================================
 
+// ---- Realtime ----
 async function handshake(token) {
   const { authenticateSocket, roomsFor } = await import("../../src/config/socket.js");
   const socket = { handshake: { auth: token === undefined ? {} : { token } }, data: {} };
@@ -773,8 +742,7 @@ test("a socket joins its own user, hospital and role rooms — taken from the re
     `user:${nurse.user.id}`,
   ].sort());
 
-  // A token whose claims name another hospital and a stronger role — what a
-  // stale token after a role change, or a claim-trusting bug, would carry.
+  // Token claims naming another hospital and a stronger role must be ignored.
   const elsewhere = await seedHospital(`SOCK${seq}`);
   const claims = jwt.sign(
     { sub: nurse.user.id, hos: elsewhere.id, role: "admin", use: "access" },

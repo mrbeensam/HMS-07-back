@@ -1,13 +1,7 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * One bed movement. Admission, transfer, discharge.
- *
- * Kept as a history rather than only a current bed, because "which bed was this
- * patient in on Tuesday night" is a question that gets asked — for infection
- * tracing, for billing a room charge, and after an incident.
- */
+/** One bed movement; the history serves infection tracing, room billing and incident review. */
 const BedMovementSchema = new mongoose.Schema(
   {
     bedId: { type: mongoose.Schema.Types.ObjectId, ref: "Bed", required: true },
@@ -26,14 +20,7 @@ const BedMovementSchema = new mongoose.Schema(
   { _id: true },
 );
 
-/**
- * An inpatient stay.
- *
- * IP-03 is the rule this model is shaped around: bed status follows the
- * patient automatically. Admission occupies, transfer moves, discharge frees.
- * Nothing here writes a bed's status directly — `bedService` does, and only
- * ever as a consequence of one of those three events.
- */
+/** An inpatient stay. Bed status follows admission, transfer and discharge via `bedService` (IP-03). */
 const AdmissionSchema = new mongoose.Schema(
   {
     hospitalId: {
@@ -100,11 +87,7 @@ const AdmissionSchema = new mongoose.Schema(
     },
 
     // ---- IP-05: discharge requires all three ------------------------------
-    /**
-     * A discharge without a summary is a patient sent home with nothing for
-     * the next clinician to read. The service refuses to complete one without
-     * all three of these.
-     */
+    /** The service requires summary, medication and follow-up to discharge. */
     dischargeSummary: { type: String, default: "" },
     dischargeMedication: { type: String, default: "" },
     followUpInstructions: { type: String, default: "" },
@@ -119,10 +102,7 @@ const AdmissionSchema = new mongoose.Schema(
       default: "",
     },
 
-    /**
-     * Nursing assignment for the current shift (NU-01).
-     * Reassigned each shift rather than held for the whole stay.
-     */
+    /** Nurse for the current shift (NU-01); reassigned each shift. */
     assignedNurseId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -130,11 +110,7 @@ const AdmissionSchema = new mongoose.Schema(
       index: true,
     },
 
-    /**
-     * NEWS2 Scale 2 must be PRESCRIBED, never inferred. It belongs to the
-     * patient's respiratory physiology, and applying it by guess scores a
-     * deteriorating patient as well.
-     */
+    /** NEWS2 Scale 2 must be explicitly ordered, never inferred. */
     useNews2Scale2: { type: Boolean, default: false },
     scale2OrderedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
 
@@ -164,13 +140,7 @@ AdmissionSchema.index({ hospitalId: 1, dischargedAt: 1 });
 // Which recommendations (US-17) have already become admissions.
 AdmissionSchema.index({ hospitalId: 1, consultationId: 1 });
 
-/**
- * One patient cannot be admitted twice at once.
- *
- * A partial unique index rather than a service check alone: two admission
- * requests arriving together would both pass a `findOne` and both write, and
- * the patient would occupy two beds.
- */
+/** One active admission per patient; a unique index because concurrent service checks both pass. */
 AdmissionSchema.index(
   { hospitalId: 1, patientId: 1 },
   { unique: true, partialFilterExpression: { status: "admitted", isDeleted: false } },

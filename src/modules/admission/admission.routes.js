@@ -21,13 +21,7 @@ router.use(authenticate);
 
 const MANAGE = requirePermission(PERMISSIONS.ADMISSION_MANAGE);
 
-/**
- * Reading the ward board is not the same as running it.
- *
- * A nurse must see every patient on their ward to do a drug round; only the
- * doctor and the admissions desk move people between beds. So the read is wider
- * than the write, and the write stays narrow.
- */
+/** Read access is wider than write: nurses see the ward board but cannot move patients. */
 const VIEW = requirePermission(
   PERMISSIONS.ADMISSION_MANAGE,
   PERMISSIONS.NURSING_PATIENTS_VIEW,
@@ -52,10 +46,7 @@ router.post("/", MANAGE, validateRequest(admitSchema), admissionController.admit
 router.get("/:id", VIEW, validateRequest(admissionIdParamSchema), admissionController.getById);
 
 router.post("/:id/transfer", MANAGE, validateRequest(transferSchema), admissionController.transfer);
-// Discharge carries its own grant. Spec 6.2 CAN "Admit, transfer and discharge";
-// 6.3 nurse CANNOT "Discharge a patient". Gating it on ADMISSION_MANAGE left
-// `discharge.manage` enforcing nothing, so revoking it from a doctor changed
-// nothing (Phase 10 permission sweep).
+// Discharge has its own permission (spec 6.2/6.3), so revoking `discharge.manage` takes effect.
 router.post(
   "/:id/discharge",
   requirePermission(PERMISSIONS.DISCHARGE_MANAGE),
@@ -63,11 +54,7 @@ router.post(
   admissionController.discharge,
 );
 
-/**
- * Nursing assignment is a charge nurse's job, so it sits on the nursing
- * permission rather than on ADMISSION_MANAGE — the doctor who admits the
- * patient is not the person who decides who is looking after them tonight.
- */
+// Nurse assignment is a charge nurse's job, so the nursing permission also allows it.
 router.post(
   "/:id/nurse",
   requirePermission(PERMISSIONS.NURSING_PATIENTS_VIEW, PERMISSIONS.ADMISSION_MANAGE),
@@ -75,15 +62,9 @@ router.post(
   admissionController.assignNurse,
 );
 
-/**
- * Scale 2 is a prescribing decision. See news2.js — using it on the wrong
- * patient makes a deteriorating one score as well, so it is restricted to
- * people who may prescribe rather than to anyone who may record observations.
- */
+// NEWS2 Scale 2 is a prescribing decision: misuse hides deterioration (see news2.js).
 router.post(
   "/:id/news2-scale",
-  // PRESCRIPTION_CREATE, not the non-existent PRESCRIPTION_MANAGE this once named
-  // (an undefined permission silently grants nothing). Spec 6.2 "Prescribe".
   requirePermission(PERMISSIONS.PRESCRIPTION_CREATE, PERMISSIONS.ADMISSION_MANAGE),
   validateRequest(news2ScaleSchema),
   admissionController.setNews2Scale,

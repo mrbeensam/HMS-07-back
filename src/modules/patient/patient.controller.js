@@ -10,13 +10,7 @@ import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 
-/**
- * Records that this user opened this patient's clinical record.
- *
- * MR-05 and AD-04: every view of the record is logged. Called on the paths that
- * actually expose clinical content — not on a demographic list, which would
- * bury the entries that matter under one per keystroke of a search box.
- */
+/** MR-05 / AD-04: audit a clinical record view. Only on paths exposing clinical content. */
 function auditRecordView(req, patient) {
   if (!userHasPermission(req.user, PERMISSIONS.RECORD_VIEW)) return;
   auditService.record(req, {
@@ -80,7 +74,7 @@ const patientController = {
     sendSuccess(res, { data: toPatientDto(patient, req.user) });
   }),
 
-  /** By the quotable identifier — a wristband scan, or a caller reading it out. */
+  /** Look up by the human-readable patient id. */
   getByPatientId: asyncHandler(async (req, res) => {
     const patient = await patientService.getByPatientId(
       req.validated.params.patientId,
@@ -91,24 +85,15 @@ const patientController = {
   }),
 
   /**
-   * A wristband or tube label, scanned — phase 9's closing of the
-   * identification loop: the record follows the physical patient, not the
-   * clinician's memory of which tab was open.
-   *
-   * Returns the identity band, not the record. Opening the record is a second,
-   * separately audited request, so a scan that lands on the wrong screen has
-   * exposed a name and an allergy strip and nothing more.
-   *
-   * The order id goes only to someone who can open a laboratory order. Anyone
-   * else scanning a tube is taken to the patient, which is what they need.
+   * Resolve a scanned wristband or specimen label to the identity banner (not the record).
+   * The order id is returned only to users who can open lab orders.
    */
   scan: asyncHandler(async (req, res) => {
     let result;
     try {
       result = await patientService.resolveScan(req.user.hospitalId, req.validated.params.code);
     } catch (err) {
-      // A code that matches nothing is recorded too. A run of misses — or a
-      // band from another hospital — is exactly what a reviewer wants to find.
+      // Audit misses too; repeated misses are worth reviewing.
       if (err?.code === "SCAN_NOT_FOUND") {
         auditService.record(req, {
           action: "patient.scan",
@@ -152,13 +137,7 @@ const patientController = {
     });
   }),
 
-  /**
-   * The identity band.
-   *
-   * Its own endpoint because every clinical screen needs it and none of them
-   * needs the whole record to draw it. Cheap enough to fetch on every screen,
-   * which is what keeps it always-present rather than sometimes-present.
-   */
+  /** Identity banner; a separate, cheap endpoint for every clinical screen. */
   banner: asyncHandler(async (req, res) => {
     const patient = await patientService.getById(
       req.validated.params.id,
@@ -197,8 +176,7 @@ const patientController = {
       entityType: "Patient",
       entityId: patient._id,
       patientId: patient._id,
-      // Spelled out, because "recorded none" and "never asked" are different
-      // clinical statements and the trail has to preserve which one happened.
+      // "No known allergies" is recorded explicitly, distinct from never asked.
       description: count
         ? `Recorded ${count} allerg${count === 1 ? "y" : "ies"} for ${patient.patientId}`
         : `Recorded that ${patient.patientId} has no known allergies`,

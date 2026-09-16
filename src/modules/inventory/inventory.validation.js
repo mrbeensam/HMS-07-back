@@ -12,8 +12,8 @@ const locationSchema = z.enum(LOCATIONS);
 const categorySchema = z.enum(["medicine", "consumable", "surgical", "equipment", "other"]);
 const wholeQuantity = z.number().int("Quantities are whole units").min(1).max(1_000_000);
 
-// ---- Items ------------------------------------------------------------------
 
+// ---- Items ------------------------------------------------------------------
 export const listItemsSchema = z.object({
   query: z.object({
     search: z.string().trim().max(80).optional(),
@@ -48,12 +48,8 @@ export const createItemSchema = z.object({
 });
 
 /**
- * STRICT, and with no quantity field anywhere.
- *
- * Section 7: "Stock moves only through recorded events … there is no manual
- * adjustment field." A request that tries to set `quantityOnHand` on an item
- * is refused as malformed rather than having the field quietly ignored — the
- * second would let a client believe it had corrected a count.
+ * Strict, with no quantity field: stock moves only through recorded events (section 7).
+ * Sending `quantityOnHand` is refused, not silently ignored.
  */
 export const updateItemSchema = z.object({
   params: z.object({ id: objectIdSchema }),
@@ -69,8 +65,8 @@ export const updateItemSchema = z.object({
   query: empty,
 });
 
-// ---- Suppliers --------------------------------------------------------------
 
+// ---- Suppliers --------------------------------------------------------------
 export const listSuppliersSchema = z.object({
   query: z.object({ search: z.string().trim().max(80).optional() }),
   body: empty,
@@ -95,8 +91,8 @@ export const createSupplierSchema = z.object({
   params: empty,
 });
 
-// ---- IN-01: receiving -------------------------------------------------------
 
+// ---- IN-01: receiving -------------------------------------------------------
 export const receiveSchema = z.object({
   body: z.object({
     location: locationSchema,
@@ -121,8 +117,8 @@ export const receiveSchema = z.object({
   params: empty,
 });
 
-// ---- IN-02: issuing ---------------------------------------------------------
 
+// ---- IN-02: issuing ---------------------------------------------------------
 export const issueSchema = z.object({
   body: z.object({
     fromLocation: locationSchema,
@@ -158,8 +154,8 @@ export const disposeSchema = z.object({
   params: empty,
 });
 
-// ---- IN-04 ------------------------------------------------------------------
 
+// ---- IN-04 ------------------------------------------------------------------
 export const movementsSchema = z.object({
   query: z.object({
     page: pageSchema,

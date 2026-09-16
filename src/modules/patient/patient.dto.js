@@ -1,15 +1,7 @@
 import { describeAge, ageInYears } from "./patient.model.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 
-/**
- * What reception and billing may see.
- *
- * Section 2 of the specification: the receptionist sees "demographic only", and
- * billing sees "charges only". Neither sees allergies, conditions or anything
- * clinical — so the clinical fields are not in this shape at all. Filtering them
- * out in the UI would mean they had already been computed, serialised and sent
- * to a device that must not have them.
- */
+/** Demographic view for reception and billing. Contains no clinical fields. */
 export function toPatientDemographicDto(p) {
   return {
     id: String(p._id),
@@ -51,11 +43,8 @@ export function toPatientDemographicDto(p) {
 }
 
 /**
- * The clinical view. Everything above, plus what a clinician needs.
- *
- * `allergiesRecorded` travels alongside the list precisely because an empty
- * list is ambiguous without it, and the banner renders the two cases
- * differently.
+ * Clinical view: demographics plus clinical fields. `allergiesRecorded` distinguishes
+ * "no allergies" from "never asked".
  */
 export function toPatientClinicalDto(p) {
   return {
@@ -77,13 +66,7 @@ export function toPatientClinicalDto(p) {
   };
 }
 
-/**
- * Picks the shape this user is entitled to.
- *
- * One call site rather than a decision repeated in every controller, so a new
- * endpoint cannot accidentally serve the clinical shape to reception by
- * forgetting the check.
- */
+/** The patient shape this user is entitled to. Controllers should always go through this. */
 export function toPatientDto(p, user) {
   return userHasPermission(user, PERMISSIONS.RECORD_VIEW)
     ? toPatientClinicalDto(p)
@@ -94,16 +77,7 @@ export function toPatientListDto(list, user) {
   return list.map((p) => toPatientDto(p, user));
 }
 
-/**
- * The identity band.
- *
- * Deliberately available to any role that may see the patient at all, INCLUDING
- * reception and pharmacy — the allergy strip is the one piece of clinical data
- * that must reach everyone who touches the patient, because its whole purpose
- * is to be impossible to miss. MR-04 makes this explicit for pharmacy;
- * extending it to the front desk costs nothing and means an allergy is on
- * screen from the moment the patient is identified.
- */
+/** Identity banner for every role that may see the patient, allergies included (MR-04). */
 export function toPatientBannerDto(p) {
   return {
     id: String(p._id),
@@ -123,7 +97,7 @@ export function toPatientBannerDto(p) {
   };
 }
 
-/** The shape a duplicate warning needs: enough to recognise a person by. */
+/** Duplicate-match candidate: enough to recognise the person. */
 export function toDuplicateMatchDto(match) {
   const c = match.candidate;
   return {

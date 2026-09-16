@@ -15,14 +15,7 @@ export function toAccessDto(access) {
 }
 
 const recordController = {
-  /**
-   * MR-01: the whole record — as much of it as this role may see.
-   *
-   * The scope is decided server-side and named in the response, so the client
-   * can say "you are seeing the nursing view" rather than leaving a clinician
-   * to wonder whether a section is empty or withheld. A record that looks
-   * complete but is not is worse than one that says what it is.
-   */
+  /** MR-01: the record as this role may see it; `scope` is returned so the client can label the view. */
   forPatient: asyncHandler(async (req, res) => {
     const record = await recordService.forPatient(req.user, req.validated.params.patientId);
 
@@ -32,8 +25,7 @@ const recordController = {
       entityType: "Patient",
       entityId: record.patient._id,
       patientId: record.patient._id,
-      // A read under emergency access is flagged on every view, not only on the
-      // grant — the reviewer needs to see what was opened, not just that it could be.
+      // Flag every read under emergency access, not just the grant.
       breakGlass: viaBreakGlass,
       reason: viaBreakGlass ? record.access.grant.reason : "",
       description: `${viaBreakGlass ? "EMERGENCY ACCESS: opened" : "Opened"} the medical record of ${record.patient.patientId} (${record.scope} view)`,

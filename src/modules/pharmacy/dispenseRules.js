@@ -1,25 +1,15 @@
 import crypto from "node:crypto";
 
-/**
- * Dispensing rules — what the counter may and may not do.
- *
- * Section 7: a prescription is "set by the doctor on save, then advanced only
- * by pharmacy", through Pending Dispensing, Partially Dispensed and Dispensed.
- * Section 6.5: the pharmacist cannot change the medicine or the dose, cannot
- * dispense an expired batch, and cannot dispense against an unacknowledged
- * allergy warning.
- */
 
+/**
+ * Dispensing rules (sections 6.5 and 7). No changing medicine or dose, no expired batches,
+ * no dispensing against an unacknowledged allergy warning.
+ */
 const norm = (s) => String(s ?? "").trim().toLowerCase();
 
 /**
- * A fingerprint of the allergy list as the pharmacist saw it.
- *
- * The dispensing screen loads it and must send it back with the
- * acknowledgement. If a colleague records a new allergy while the screen is
- * open, the fingerprints differ and the dispense is refused — "acknowledged"
- * then means acknowledged the list that is actually true, not the one that was
- * true when the page loaded ten minutes ago.
+ * Fingerprint of the allergy list the pharmacist saw. Sent back with the acknowledgement;
+ * a mismatch (allergy changed meanwhile) refuses the dispense.
  */
 export function allergyFingerprint(allergies = [], allergiesRecorded = false) {
   const parts = allergies.map((a) => `${norm(a.substance)}|${norm(a.severity)}`).sort();
@@ -38,13 +28,8 @@ export function remainingForLine(line) {
 }
 
 /**
- * The line after handing over `quantity` more.
- *
- * A line with a quantity cannot be over-dispensed: the doctor wrote a course,
- * and handing over more than it is a change to the prescription the pharmacist
- * is not allowed to make. A line WITHOUT a quantity — "as needed", no duration —
- * is closed by its first dispensing, because there is no course to be partway
- * through.
+ * The line after dispensing `quantity` more. Over-dispensing is refused; a line with no
+ * quantity (e.g. PRN) is closed by its first dispense.
  */
 export function applyDispense(line, quantity) {
   if (line.status === "cancelled") {
@@ -89,19 +74,8 @@ export function prescriptionStatusFrom(lines) {
 }
 
 /**
- * Serious allergy alerts at the counter that the PRESCRIBER never answered.
- *
- * `line.currentAlerts` is the allergy check re-run now, against the patient's
- * allergies as they stand today. Each critical finding is either:
- *
- *  - one the prescriber was shown and overrode with a reason — the pharmacist
- *    sees that reason and acknowledges it; or
- *  - one they never saw, because the allergy was recorded after the
- *    prescription was written, or the reason covers a different substance.
- *
- * The second kind blocks that line. The pharmacist cannot resolve it: they may
- * not change the medicine, and an allergy the prescriber has not considered is
- * a question only the prescriber can answer.
+ * Split current critical allergy alerts into those the prescriber overrode (acknowledgeable)
+ * and those they never saw, which block the line until the prescriber acts.
  */
 export function allergyConflicts(lines) {
   const blocked = [];

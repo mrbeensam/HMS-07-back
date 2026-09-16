@@ -1,16 +1,11 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Ward → Room → Bed.
- *
- * Three collections rather than one nested document, because a bed is
- * referenced from an admission, a transfer and a charge, and each of those
- * needs a stable id it can point at. A bed buried inside a ward document has no
- * such identity and could not be queried for availability without loading every
- * ward in the hospital.
- */
 
+/**
+ * Ward → Room → Bed models.
+ * Separate collections so admissions, transfers and charges can reference a stable bed id.
+ */
 const WardSchema = new mongoose.Schema(
   {
     hospitalId: {
@@ -29,11 +24,7 @@ const WardSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     code: { type: String, required: true, trim: true, uppercase: true },
 
-    /**
-     * ICU is a ward TYPE, not a separate module. IP-04 asks for a dedicated
-     * ICU workspace; that workspace is a filtered view over wards of this type,
-     * which keeps one bed model instead of two that drift apart.
-     */
+    /** ICU is a ward type; the IP-04 ICU workspace is a filtered view over it. */
     type: {
       type: String,
       enum: ["general", "icu", "hdu", "emergency", "maternity", "paediatric", "isolation", "private"],
@@ -120,10 +111,8 @@ const BedSchema = new mongoose.Schema(
     number: { type: String, required: true, trim: true },
 
     /**
-     * IP-03: bed status is a CONSEQUENCE, not an input. Admission occupies,
-     * transfer moves, discharge frees — all through `bedService`, which is the
-     * only writer of this field during a stay. An administrator may move a bed
-     * to or from `maintenance` while it is available, and nothing else.
+     * IP-03: written only by bedService on admit/transfer/discharge.
+     * Admins may only toggle `maintenance` on an available bed.
      */
     status: {
       type: String,

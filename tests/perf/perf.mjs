@@ -1,5 +1,6 @@
 /**
- * Hot-path latency under a year of hospital data.
+ * Hot-path latency gate over seeded hospital data: times sequential requests per path (p95 budgets)
+ * and explains every captured query; a budget breach, COLLSCAN or high docs/returned ratio fails.
  *
  *   npm run perf                               # against the seeded DB; seeds scale 0.05 if there is none
  *   npm run perf -- --label after --n 40       # samples per detail path; results saved under the label
@@ -7,24 +8,7 @@
  *   npm run perf -- --reseed --scale 0.2       # throw the data away and generate again
  *   npm run perf -- --only report              # paths whose name contains "report"
  *
- * Boots the real app in this process against the in-memory replica set kept by
- * scripts/perfDb.js, signs in as each role, warms every path up, then times N
- * sequential requests per path. Sequential on purpose: this measures what one
- * clinician waits for, not throughput.
- *
- * For every path it also captures each query the request actually sent —
- * through Mongoose's debug hook, so populates and aggregations are included
- * without being re-typed here and cannot drift from the service — and runs
- * `explain("executionStats")` on each. A COLLSCAN anywhere, or a paged query
- * examining more than 50 documents per document it returns, fails the run just
- * as a latency budget breach does.
- *
- * Budgets (p95, in-memory, single process): 150 ms for detail and list
- * endpoints, 400 ms for dashboard and record assembly and 30-day reports,
- * 2000 ms for 365-day reports. Login has its own 600 ms class: bcrypt at cost 12
- * spends roughly 350–450 ms of it on purpose on ordinary hardware, and a login
- * budget that failed on the password hash would push someone to lower the cost.
- * The queries a login sends are held to the same index rules as everything else.
+ * Login budget is 600 ms because bcrypt cost 12 is deliberately slow.
  */
 import fs from "node:fs";
 import { performance } from "node:perf_hooks";
@@ -62,14 +46,11 @@ function parseArgs(list) {
 
 const log = (...parts) => console.log(...parts);
 
-// ---------------------------------------------------------------------------
-// Database and app
-// ---------------------------------------------------------------------------
 
+// ---- Database and app ----
 let manifest = args.reseed ? null : readManifest();
 const db = await startPerfReplSet({ fresh: !manifest });
-// Production mode: request logging at info, as deployed. Debug-level logging of
-// every request through pino-pretty would be measured along with the API.
+// Production mode so debug request logging is not measured with the API.
 pinEnv(db.uri, { nodeEnv: process.env.PERF_NODE_ENV || "production" });
 
 const { connectDb, disconnectDb } = await import("../../src/config/db.js");
@@ -84,9 +65,7 @@ if (!manifest) {
   writeManifest(manifest);
 }
 
-// A database seeded before an index change gets the current schema's indexes,
-// and loses any the schema no longer declares, so before and after runs can
-// share one seed.
+// Sync indexes to the current schemas so before/after runs can share one seed.
 if (args["sync-indexes"] !== "false") {
   const started = performance.now();
   for (const model of Object.values(mongoose.models)) await model.syncIndexes();
@@ -101,10 +80,7 @@ const base = `http://127.0.0.1:${server.address().port}/api/v1`;
 let requestCounter = 0;
 /**
  * One request, timed to the last byte of the body.
- *
- * Each carries a distinct X-Forwarded-For. The per-IP rate limiter exists to
- * stop one client hammering the API, which is exactly what a benchmark is; a
- * hospital's real traffic arrives from hundreds of workstations.
+ * A distinct X-Forwarded-For per request keeps the per-IP rate limiter out of the way.
  */
 async function call(method, path, { token, body } = {}) {
   requestCounter += 1;
@@ -123,10 +99,8 @@ async function call(method, path, { token, body } = {}) {
   return { status: res.status, ms: performance.now() - started, bytes: text.length, text };
 }
 
-// ---------------------------------------------------------------------------
-// What is measured
-// ---------------------------------------------------------------------------
 
+// ---- What is measured ----
 const hospital = manifest.hospitals[0];
 const tokens = {};
 for (const role of ROLES) {
@@ -140,9 +114,7 @@ for (const role of ROLES) {
 const dateIn = (offsetDays = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + offsetDays * 86400000));
 const today = dateIn(0);
-// The day the seed treated as today — its fullest OPD day, with the first doctor's
-// whole clinic booked. The queue and schedule are measured against it even when
-// the seed is a few days old.
+// The seed's "today" (fullest OPD day); queue and schedule use it even if the seed is old.
 const seedDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(manifest.generatedAt));
 const q = (params) => `?${new URLSearchParams(params)}`;
 const lp = hospital.longPatient ?? { id: null, admissionId: null };
@@ -216,10 +188,8 @@ const PATHS = [
     return false;
   });
 
-// ---------------------------------------------------------------------------
-// Query capture and explain
-// ---------------------------------------------------------------------------
 
+// ---- Query capture and explain ----
 const READS = new Set(["find", "findOne", "countDocuments", "aggregate", "distinct"]);
 let captured = null;
 const capture = (collection, method, ...methodArgs) => {
@@ -280,12 +250,8 @@ function analyse(op, { plan, paged }, cls) {
   });
   const ratio = docs / Math.max(returned ?? 0, 1);
   const report = cls === "report30" || cls === "report365";
-  // Stricter than a COLLSCAN check alone. Every soft-deletable model has a
-  // single-field `isDeleted` index, so the planner can walk a whole collection
-  // through it and never report a COLLSCAN. An unpaged read examining far more
-  // than it returns is that scan; a count that fetches documents is one its
-  // index does not cover. Reports read date ranges by design and are held to
-  // the COLLSCAN rule only.
+  // The isDeleted index can hide a full scan from the COLLSCAN check, so also flag high ratios
+  // and fetching counts. Reports read date ranges by design and only get the COLLSCAN rule.
   const pagedBreach = Boolean(paged) && docs > RATIO_LIMIT && ratio > RATIO_LIMIT;
   const hiddenScan = !report && !paged && (op.method === "find" || op.method === "findOne") && docs > 1000 && ratio > RATIO_LIMIT;
   const fetchingCount = !report && op.method === "countDocuments" && docs > 10_000;
@@ -304,10 +270,8 @@ function analyse(op, { plan, paged }, cls) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Run
-// ---------------------------------------------------------------------------
 
+// ---- Run ----
 const percentile = (sorted, p) => sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)];
 const round = (n) => Math.round(n * 10) / 10;
 const results = [];
@@ -316,8 +280,7 @@ log(`\nScale ${manifest.scale} · ${manifest.totalDocuments?.toLocaleString() ??
 
 for (const p of PATHS) {
   const request = () => call(p.method ?? "GET", p.path, { token: p.role ? tokens[p.role] : undefined, body: p.body });
-  // One warm-up for reports: at full scale a year's report is seconds, and the
-  // first run already pulls its index pages into cache.
+  // One warm-up for reports: they are slow and one run already warms the cache.
   const warmups = p.cls === "report30" || p.cls === "report365" ? 1 : 3;
   for (let i = 0; i < warmups; i += 1) await request();
 
@@ -381,10 +344,8 @@ for (const p of PATHS) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Report
-// ---------------------------------------------------------------------------
 
+// ---- Report ----
 const stats = await mongoose.connection.db.stats({ scale: 1048576 });
 const serverStatus = await mongoose.connection.db.admin().command({ serverStatus: 1 });
 const summary = {

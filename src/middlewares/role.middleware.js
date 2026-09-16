@@ -1,10 +1,7 @@
 import { AppError } from "../utils/AppError.js";
 import { userHasPermission, ROLES, PERMISSIONS } from "../config/roles.js";
 
-/**
- * Role gate. Prefer `requirePermission` — a role check hard-codes an
- * organisational fact into a route, and hospitals reorganise.
- */
+/** Role gate. Prefer `requirePermission`: roles hard-code organisational structure. */
 function authorizeRoles(...roles) {
   return (req, _res, next) => {
     if (!req.user) return next(new AppError("Unauthorized", 401));
@@ -20,13 +17,8 @@ function requireAdmin(req, _res, next) {
 }
 
 /**
- * Permission gate. Passes if the user holds ANY of the listed permissions.
- *
- * Note what is deliberately missing: there is no `role === admin` short-circuit.
- * An administrator holds exactly the permissions on their record, and the
- * clinical ones are not among them. Section 6.8 of the spec says the
- * administrator cannot read patient clinical records, and an admin bypass here
- * would quietly make that line false on every route in the system.
+ * Passes if the user holds ANY listed permission. No admin bypass on purpose:
+ * admins must not read clinical records (spec 6.8).
  */
 function requirePermission(...permissions) {
   return (req, _res, next) => {
@@ -61,13 +53,7 @@ function requireAllPermissions(...permissions) {
   };
 }
 
-/**
- * ICU is a second lock on top of the clinical one.
- *
- * Being a doctor is not enough; the account must be flagged `icuAuthorized`.
- * IP-04 restricts the ICU workspace to authorised ICU personnel specifically,
- * which is a narrower set than "clinical staff".
- */
+/** ICU gate (IP-04): needs the ICU permission AND the account's `icuAuthorized` flag. */
 function requireIcuAccess(req, _res, next) {
   if (!req.user) return next(new AppError("Unauthorized", 401));
   if (!userHasPermission(req.user, PERMISSIONS.ICU_ACCESS) || !req.user.icuAuthorized) {

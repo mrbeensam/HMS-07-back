@@ -73,14 +73,7 @@ export function toBatchDto(b, today) {
   };
 }
 
-/**
- * A ledger entry.
- *
- * The patient is deliberately not in it. Store staff read the ledger and hold
- * no patient access at all; a dispense is traceable to its prescription number
- * and dispensing record, which clinical users can open, without the store
- * learning who took the morphine.
- */
+/** A ledger entry. No patient on purpose: store staff trace dispenses by prescription number only. */
 export function toMovementDto(m) {
   return {
     id: String(m._id),

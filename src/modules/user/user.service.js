@@ -16,33 +16,18 @@ import {
 } from "../../config/roles.js";
 import { sendWelcomeEmail, sendCredentialResetEmail } from "../../utils/emailService.js";
 
-/**
- * A readable temporary password.
- *
- * Avoids the characters people misread when a credential is copied off a screen
- * or read down a phone — no 0/O, no 1/l/I. An administrator issuing this is
- * usually reading it aloud to the person standing in front of them.
- */
+/** Readable temporary password; omits easily misread characters (0/O, 1/l/I). */
 function generateTempPassword() {
   const upper = "ABCDEFGHJKMNPQRSTUVWXYZ";
   const lower = "abcdefghijkmnpqrstuvwxyz";
   const digits = "23456789";
   const pick = (set, n) =>
     Array.from({ length: n }, () => set[crypto.randomInt(0, set.length)]).join("");
-  // Shuffled so the character classes are not always in the same positions.
   return `${pick(upper, 2)}${pick(lower, 6)}${pick(digits, 3)}-${pick(lower, 2)}`;
 }
 
 class UserService {
-  /**
-   * The escalation guard.
-   *
-   * An administrator may not grant a permission they do not themselves hold.
-   * Without this, any administrator could mint a second account carrying
-   * `record.view`, sign into it, and read clinical records — which is exactly
-   * the boundary the whole role model exists to draw. Section 6.8: "Cannot grant
-   * a permission beyond their own access level."
-   */
+  /** An admin cannot grant a permission they do not hold themselves (spec 6.8). */
   #assertMayGrant(actor, permissions) {
     const held = new Set(actor.permissions || []);
 
@@ -64,13 +49,7 @@ class UserService {
     }
   }
 
-  /**
-   * US-23 ward allocation, checked against this hospital's wards.
-   *
-   * Nurses only: a ward allocation widens whose chart the holder is treated as
-   * caring for (see breakglass.service careRelationship), and no other role
-   * charts on a ward.
-   */
+  /** US-23 ward allocation, nurses only; it widens care relationships (breakglass.service). */
   async #resolveWards(hospitalId, role, wardIds) {
     if (!Array.isArray(wardIds) || wardIds.length === 0) return [];
     if (role !== ROLES.NURSE) {
@@ -129,14 +108,8 @@ class UserService {
       if (!dept) throw new AppError("Department not found", 404);
     }
 
-    // The role's set first — this hospital's own, where it has configured one
-    // (US-04), else the standard set — then the administrator's adjustments on
-    // top (Flow 4 step 4), which run through the escalation guard.
-    //
-    // The role's set may itself exceed what this administrator holds — an
-    // admin creating a doctor is the normal case, and admins hold no clinical
-    // permissions. Creating a user AT a role is a different act from granting
-    // a permission à la carte, so the role's set is allowed through.
+    // Role defaults (hospital's own per US-04, else standard) bypass the escalation guard;
+    // explicit per-user permissions (Flow 4 step 4) go through it.
     let permissions = await permissionsForRole(hospitalId, data.role);
     if (Array.isArray(data.permissions)) {
       this.#assertValidPermissions(data.permissions);
@@ -164,8 +137,7 @@ class UserService {
       qualifications: data.qualifications || "",
       icuAuthorized: Boolean(data.icuAuthorized),
       wardIds,
-      // Flow 4 step 5: created Active with a temporary credential, and step 6
-      // forces a change on first sign-in.
+      // Flow 4 steps 5-6: active, with a forced password change on first sign-in.
       isActive: true,
       mustChangePassword: true,
     });
@@ -181,8 +153,7 @@ class UserService {
       tempPassword,
     });
 
-    // Returned so an administrator setting someone up in person can read it out
-    // rather than wait on email. It is never stored and never logged.
+    // Returned for in-person handover; never stored or logged.
     return { user, tempPassword };
   }
 
@@ -218,8 +189,7 @@ class UserService {
       }
     }
 
-    // AD-02: changing the role re-seeds the permission set, unless the caller is
-    // setting permissions explicitly in the same request.
+    // AD-02: a role change re-seeds permissions unless they are set in the same request.
     let roleChanged = false;
     if (patch.role && patch.role !== user.role) {
       if (!isValidRole(patch.role)) {
@@ -230,7 +200,7 @@ class UserService {
       if (!Array.isArray(patch.permissions)) {
         user.permissions = await permissionsForRole(hospitalId, patch.role);
       }
-      // A ward allocation belongs to the nursing role, not to the person.
+      // Ward allocations are cleared when leaving the nurse role.
       if (patch.role !== ROLES.NURSE && patch.wardIds === undefined) user.wardIds = [];
     }
 
@@ -276,12 +246,7 @@ class UserService {
     return { user, roleChanged };
   }
 
-  /**
-   * Deactivate. Never delete.
-   *
-   * Also kills every live session, so "access revoked" means revoked now rather
-   * than whenever their refresh token happens to lapse.
-   */
+  /** Deactivate (never delete) and revoke every live session immediately. */
   async deactivate(actor, id) {
     if (String(id) === String(actor.id)) {
       throw new AppError("You cannot deactivate your own account", 400, {
@@ -296,8 +261,7 @@ class UserService {
     });
     if (!user) throw new AppError("User not found", 404);
 
-    // A hospital that deactivates its last administrator locks itself out of
-    // its own configuration, with no self-service route back in.
+    // Keep at least one active admin, or the hospital locks itself out.
     if (user.role === ROLES.ADMIN && user.isActive) {
       const admins = await userRepository.countByRole(actor.hospitalId, ROLES.ADMIN);
       if (admins <= 1) {

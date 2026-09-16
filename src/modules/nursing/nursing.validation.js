@@ -9,22 +9,15 @@ import {
   empty,
 } from "../../utils/validationPrimitives.js";
 
-/**
- * The two fields a write charted offline carries. Both optional: an online
- * write sends neither and is filed at the server's time. See offlineWrites.js.
- */
+/** Offline-charted writes carry these; online writes omit them. See offlineWrites.js. */
 const offlineFields = {
   clientOpId: clientOpIdSchema,
   takenAt: z.coerce.date().optional(),
 };
 
 /**
- * Ranges are PHYSIOLOGICAL LIMITS, not normal ranges.
- *
- * A respiratory rate of 6 is a peri-arrest patient and must be recordable; 600
- * is a typo and must not be. Rejecting alarming-but-real values would make the
- * form unusable exactly when it matters most, so every bound here is set at
- * what is survivable rather than at what is reassuring.
+ * Bounds are PHYSIOLOGICAL LIMITS, not normal ranges: alarming-but-real values (RR 6)
+ * must be recordable; only impossible typos (RR 600) are rejected.
  */
 const observationFields = {
   respiratoryRate: z.number().int().min(2).max(90).nullable().optional(),
@@ -52,11 +45,7 @@ export const recordObservationSchema = z.object({
       admissionId: objectIdSchema.optional(),
       patientId: objectIdSchema.optional(),
       source: z.enum(["ward", "opd", "emergency", "theatre"]).optional(),
-      /**
-       * A nurse's stated worry. It escalates on its own — see decideEscalation.
-       * Note there is no `escalationRequired` field a client can set: whether
-       * this observation escalates is decided from the score, never sent.
-       */
+      /** Nurse concern escalates on its own; escalation itself is never client-settable. */
       clinicalConcern: z.string().trim().max(500).optional(),
       ...observationFields,
       ...offlineFields,
@@ -153,11 +142,7 @@ export const handoverSchema = z.object({
     admissionId: objectIdSchema,
     fromShift: z.enum(["morning", "evening", "night"]),
     toShift: z.enum(["morning", "evening", "night"]),
-    /**
-     * Each SBAR part is separately required. One free-text box with a suggested
-     * layout is what SBAR replaced — the structure is what stops the
-     * recommendation being left out at the end of a long shift.
-     */
+    /** Each SBAR part is required separately so none (especially the recommendation) is skipped. */
     situation: z.string().trim().min(5, "Situation: why is this patient here right now?"),
     background: z.string().trim().min(5, "Background: what led to this?"),
     assessment: z.string().trim().min(5, "Assessment: what do you think is going on?"),

@@ -8,11 +8,8 @@ import {
   RISK_BANDS,
 } from "./news2.js";
 
-/**
- * These assertions are checked against the published NEWS2 chart, boundary by
- * boundary. An off-by-one here is not a rounding error — it is a patient in the
- * wrong escalation band.
- */
+
+// Thresholds checked against the published NEWS2 chart.
 
 /** A completely normal adult. */
 const normal = {
@@ -33,10 +30,8 @@ test("a well patient scores zero and needs only routine observation", () => {
   assert.equal(r.band.tier, "normal");
 });
 
-// ---------------------------------------------------------------------------
-// Boundaries — every threshold, from both sides
-// ---------------------------------------------------------------------------
 
+// ---- Boundaries ----
 test("respiratory rate thresholds", () => {
   const at = (rr) => calculateNews2({ ...normal, respiratoryRate: rr }).parameters.respiratoryRate.score;
   assert.equal(at(8), 3);
@@ -69,7 +64,6 @@ test("systolic blood pressure thresholds, including the high end", () => {
   assert.equal(at(110), 1);
   assert.equal(at(111), 0);
   assert.equal(at(219), 0);
-  // The top end scores too — severe hypertension is not a normal finding.
   assert.equal(at(220), 3);
 });
 
@@ -113,13 +107,10 @@ test("being on oxygen scores 2 in itself", () => {
   assert.equal(calculateNews2({ ...normal, onOxygen: false }).parameters.onOxygen.score, 0);
 });
 
-// ---------------------------------------------------------------------------
-// Scale 2 — the one that is dangerous to get wrong
-// ---------------------------------------------------------------------------
 
+// ---- Scale 2 ----
 test("Scale 2 scores a high saturation ON OXYGEN as a problem", () => {
-  // For a CO2 retainer, 96% on oxygen is over-oxygenation heading towards
-  // respiratory depression. On Scale 1 the same number is a perfect score.
+  // For a CO2 retainer, 96% on oxygen is over-oxygenation.
   const scale1 = calculateNews2({ ...normal, spo2: 96, onOxygen: true });
   const scale2 = calculateNews2({ ...normal, spo2: 96, onOxygen: true, useScale2: true });
 
@@ -138,10 +129,10 @@ test("Scale 2 thresholds", () => {
   assert.equal(at(87, false), 1);
   assert.equal(at(88, false), 0);
   assert.equal(at(92, false), 0);
-  // On air, anything at or above 93 is fine.
+  // On air, 93 and above scores 0.
   assert.equal(at(93, false), 0);
   assert.equal(at(99, false), 0);
-  // On oxygen, the same numbers climb.
+  // On oxygen, the same values score.
   assert.equal(at(93, true), 1);
   assert.equal(at(94, true), 1);
   assert.equal(at(95, true), 2);
@@ -150,14 +141,11 @@ test("Scale 2 thresholds", () => {
 });
 
 test("Scale 1 is the default — Scale 2 must be asked for", () => {
-  // Applying Scale 2 by accident scores a deteriorating patient as well.
   assert.equal(calculateNews2(normal).scale, 1);
 });
 
-// ---------------------------------------------------------------------------
-// Bands and the single-parameter rule
-// ---------------------------------------------------------------------------
 
+// ---- Bands and the single-parameter rule ----
 test("band boundaries", () => {
   assert.equal(bandFor(0, 0).key, "none");
   assert.equal(bandFor(1, 1).key, "low");
@@ -168,12 +156,8 @@ test("band boundaries", () => {
   assert.equal(bandFor(20, 3).key, "high");
 });
 
-/**
- * The rule that catches the patient a plain total would miss.
- */
 test("one extreme parameter outranks a low total", () => {
-  // Respiratory rate 7, everything else perfect. Total is 3 — which as a plain
-  // total reads "low, recheck in six hours". It is not low.
+  // A single parameter scoring 3 lifts a total of 3 above the "low" band.
   const r = calculateNews2({ ...normal, respiratoryRate: 7 });
   assert.equal(r.total, 3);
   assert.equal(r.band.key, "lowMedium");
@@ -183,7 +167,6 @@ test("one extreme parameter outranks a low total", () => {
 });
 
 test("a total of 3 spread across three parameters stays low", () => {
-  // Three ones is genuinely different from a single three, and the bands say so.
   const r = calculateNews2({
     ...normal,
     respiratoryRate: 21, // 2
@@ -194,10 +177,7 @@ test("a total of 3 spread across three parameters stays low", () => {
   assert.deepEqual(r.redFlagParameters, []);
 });
 
-/**
- * The case this whole module exists for: six mediocre numbers that each pass
- * their own range check.
- */
+// Individually unremarkable values that add up to a high score.
 test("THE CASE: early sepsis, where every single value looks survivable", () => {
   const r = calculateNews2({
     respiratoryRate: 22, // 2 — "a bit fast"
@@ -213,7 +193,7 @@ test("THE CASE: early sepsis, where every single value looks survivable", () => 
   assert.equal(r.band.key, "high");
   assert.equal(r.band.tier, "critical");
   assert.match(r.band.response, /Emergency assessment/);
-  // And not one parameter on its own would have triggered anything.
+  // No single parameter is a red flag.
   assert.deepEqual(r.redFlagParameters, []);
 });
 
@@ -232,14 +212,8 @@ test("a peri-arrest patient scores at the top", () => {
   assert.equal(r.redFlagParameters.length, 6);
 });
 
-// ---------------------------------------------------------------------------
-// Incomplete observations
-// ---------------------------------------------------------------------------
 
-/**
- * A score computed from four of seven parameters is not a NEWS2 score. A nurse
- * reading "NEWS 2" cannot tell the respiratory rate was never taken.
- */
+// ---- Incomplete observations ----
 test("an incomplete set refuses to produce a total", () => {
   const r = calculateNews2({ respiratoryRate: 16, spo2: 98, pulse: 72 });
   assert.equal(r.complete, false);
@@ -249,7 +223,7 @@ test("an incomplete set refuses to produce a total", () => {
   assert.ok(r.missing.includes("temperatureC"));
   assert.ok(r.missing.includes("consciousness"));
   assert.ok(r.missing.includes("onOxygen"));
-  // It still says what it could score, clearly labelled as partial.
+  // A partial total is still reported, labelled as partial.
   assert.equal(typeof r.partialTotal, "number");
   assert.ok(r.missingLabels.includes("blood pressure"));
 });
@@ -278,13 +252,9 @@ test("malformed input never throws", () => {
   assert.doesNotThrow(() => calculateNews2({ respiratoryRate: "sixteen" }));
 });
 
-// ---------------------------------------------------------------------------
-// Trend
-// ---------------------------------------------------------------------------
 
+// ---- Trend ----
 test("a rise of two or more is flagged even inside a calm band", () => {
-  // 1 to 3 is not a worrying band. It is a worrying direction, and that is the
-  // signal a shift change loses.
   const before = calculateNews2({ ...normal, pulse: 95 }); // 1
   const after = calculateNews2({ ...normal, pulse: 95, respiratoryRate: 22 }); // 3
 
@@ -324,11 +294,7 @@ test("every band carries the monitoring frequency and response verbatim", () => 
   }
 });
 
-/**
- * A value that cannot be read as a number must not fall through the thresholds
- * and land on 3. A typo would otherwise produce a confident high score for a
- * well patient — or, in the other direction, mask a sick one.
- */
+// Non-numeric values must not fall through the thresholds to a score of 3.
 test("an unreadable value counts as MISSING, never as a score of 3", () => {
   const r = calculateNews2({ ...normal, respiratoryRate: "sixteen" });
   assert.equal(r.complete, false, "the set must not claim to be complete");

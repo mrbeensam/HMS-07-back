@@ -30,36 +30,14 @@ import {
   escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Stock: what the hospital holds, where, and every movement of it.
- *
- * ---------------------------------------------------------------------------
- * The rule the whole module is shaped by
- * ---------------------------------------------------------------------------
- * Section 7: "Stock moves only through recorded events. Dispensing and issuing
- * deduct automatically; there is no manual adjustment field."
- *
- * So there is no endpoint that sets a quantity. Receipts add, issues and
- * dispensing subtract, disposal removes expired or damaged stock with a
- * reason — and every one of them writes a ledger entry in the same unit of
- * work as the quantity change. A count that disagrees with the ledger is a bug,
- * not a correction someone made.
- *
- * Quantities change by CONDITIONAL atomic updates: a deduction only matches a
- * batch that still holds enough and has not expired. Two pharmacists taking the
- * last ten tablets at once get one success and one clear refusal, never a
- * batch at minus ten.
- */
 
+/**
+ * Stock: batches per location, changed only by recorded ledger movements (no manual set).
+ * Deductions are conditional atomic updates, so concurrent takes cannot go negative.
+ */
 export const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 
-/**
- * Where this user may move stock.
- *
- * Store staff work both locations — they receive centrally and transfer to the
- * pharmacy. Pharmacy staff receive and dispose only within the pharmacy
- * (section 6.5: "record stock received"), and cannot touch the main store.
- */
+/** Locations this user may move stock in: store staff both, pharmacy staff pharmacy only. */
 export function allowedLocations(user) {
   if (userHasPermission(user, PERMISSIONS.INVENTORY_MANAGE)) return [...LOCATIONS];
   if (userHasPermission(user, PERMISSIONS.PHARMACY_DISPENSE)) return ["pharmacy"];
@@ -67,13 +45,8 @@ export function allowedLocations(user) {
 }
 
 /**
- * Run `work` as one unit.
- *
- * With transactions, everything commits or nothing does. Without them (a
- * standalone mongod), each stock change registers its own undo, and a failure
- * part-way runs them in reverse. Ledger entries are written LAST in every
- * operation, so the undo never has to remove one — the ledger never records a
- * movement that did not happen.
+ * Run `work` in a transaction, or on a standalone mongod with registered undos run in reverse.
+ * Ledger entries must be written last so an undo never has to remove one.
  */
 export async function runAtomically(work) {
   if (txSupported()) {
@@ -105,10 +78,10 @@ async function todayFor(hospitalId) {
 }
 
 class InventoryService {
+
   // =========================================================================
   // Suppliers
   // =========================================================================
-
   async listSuppliers(hospitalId, { search } = {}) {
     requireHospital(hospitalId, "inventoryService.listSuppliers");
     const query = { hospitalId, isDeleted: false, isActive: true };
@@ -128,10 +101,10 @@ class InventoryService {
     }
   }
 
+
   // =========================================================================
   // Items
   // =========================================================================
-
   async createItem(hospitalId, data, { canPrice = false } = {}) {
     requireHospital(hospitalId, "inventoryService.createItem");
 
@@ -174,13 +147,7 @@ class InventoryService {
     return item;
   }
 
-  /**
-   * Stock per item and location, relative to today.
-   *
-   * Usable and expired are counted separately and never added together.
-   * "Stock on hand: 60" where 50 expired last month is the number that gets a
-   * box promised to a patient.
-   */
+  /** Stock per item and location relative to today. Usable and expired are never summed. */
   async stockSummary(hospitalId, { itemIds = null, today = null } = {}) {
     requireHospital(hospitalId, "inventoryService.stockSummary");
     const day = today || (await todayFor(hospitalId));
@@ -273,19 +240,14 @@ class InventoryService {
     return { item, batches, movements, today };
   }
 
+
   // =========================================================================
   // IN-01: receiving stock
   // =========================================================================
 
   /**
-   * Stock received against a supplier and invoice.
-   *
-   * Three things are refused that a register would silently accept:
-   *  - a batch that is ALREADY expired on arrival;
-   *  - an expiry that cannot be read ("03/27");
-   *  - a batch number already held with a DIFFERENT expiry. That is either a
-   *    typo or two different batches sharing a number, and both end with the
-   *    wrong expiry on a box.
+   * Stock received against a supplier and invoice. Refuses expired batches, unreadable
+   * expiries, and a batch number already held with a different expiry.
    */
   async receive(actor, data, locations) {
     const hospitalId = actor.hospitalId;
@@ -409,17 +371,14 @@ class InventoryService {
     return { reference, movements: result, warnings };
   }
 
+
   // =========================================================================
   // IN-02: issuing stock
   // =========================================================================
 
   /**
-   * Stock issued to a department, or transferred to the pharmacy.
-   *
-   * "Issuing more than available is blocked" is enforced twice: by checking
-   * the chosen batches first, for a readable refusal, and by the conditional
-   * update itself, which is what actually holds when two people issue the
-   * last box at once.
+   * Stock issued to a department, or transferred to the pharmacy. Over-issue is checked
+   * up front for a readable error; the conditional update is what holds under races.
    */
   async issue(actor, data, locations) {
     const hospitalId = actor.hospitalId;
@@ -551,13 +510,7 @@ class InventoryService {
     return { reference, movements };
   }
 
-  /**
-   * Expired or damaged stock taken out of the count, with a reason.
-   *
-   * Not an adjustment: it can only REMOVE, only from a real batch, and only
-   * with a recorded reason. Without it, expired stock would sit in the count
-   * for ever, and "12 on hand" would keep including boxes nobody may use.
-   */
+  /** Remove expired or damaged stock from a batch, with a reason. Can only decrease. */
   async dispose(actor, data, locations) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "inventoryService.dispose");
@@ -616,12 +569,7 @@ class InventoryService {
     });
   }
 
-  /**
-   * The deduction every outgoing movement uses.
-   *
-   * The filter carries both conditions — enough on hand, not expired — so the
-   * rules hold at the moment of the write, not just when they were checked.
-   */
+  /** Shared deduction. The filter requires enough on hand and not expired at write time. */
   async deduct({ hospitalId, batchId, quantity, today, session = null }) {
     const updated = await StockBatchModel.findOneAndUpdate(
       { _id: batchId, hospitalId, quantityOnHand: { $gte: quantity }, expiryDate: { $gte: today } },
@@ -644,18 +592,12 @@ class InventoryService {
     return updated;
   }
 
+
   // =========================================================================
   // IN-03 / IN-04
   // =========================================================================
 
-  /**
-   * Low stock, expiring stock and expired stock still on the shelf.
-   *
-   * An item counts as low when it is at or below its reorder level. An item
-   * with no reorder level counts only once it has actually run out after being
-   * stocked — otherwise every catalogue entry never ordered would sit on the
-   * alert list and the real shortages would drown in it.
-   */
+  /** Low stock, expiring stock and expired stock still on the shelf. */
   async lowStock(hospitalId) {
     requireHospital(hospitalId, "inventoryService.lowStock");
     const { low, today } = await this.#lowItems(hospitalId);
@@ -678,16 +620,10 @@ class InventoryService {
   }
 
   /**
-   * Items at or below their reorder level.
-   *
-   * Every batch in the hospital is summarised in one aggregation rather than
-   * filtered by an `$in` of every item id — for a full catalogue that list is
-   * thousands long and costs more to match than the batches it narrows.
+   * Items at or below their reorder level. With no reorder level, only items that were
+   * stocked and have run out. Summarises all batches rather than a huge `$in` of item ids.
    */
   async #lowItems(hospitalId) {
-    // Three reads that do not depend on each other, side by side: on a full
-    // catalogue each is tens of milliseconds, and in sequence they were the
-    // whole of the low-stock screen's wait.
     const [items, { summary, today }, stocked] = await Promise.all([
       InventoryItemModel.find({ hospitalId, isDeleted: false, isActive: true })
         .select("code name category medicineId unit reorderLevel unitPrice isActive")
@@ -719,8 +655,7 @@ class InventoryService {
     if (batchId) query.batchId = batchId;
     if (type) query.type = type;
     if (reference) query.reference = reference;
-    // Counted to 10,000: an exact total of a year's ledger walked hundreds of
-    // thousands of keys on every page turn. See runPagedQuery.
+    // Count capped at 10,000; an exact total over the full ledger is too slow per page.
     return await runPagedQuery({ model: StockMovementModel, query, page, limit: limit || 50, sortBy: "at", sortDir: "desc", countLimit: 10_000, lean: true });
   }
 
@@ -731,11 +666,7 @@ class InventoryService {
       .session(session);
   }
 
-  /**
-   * The dashboard tiles: counts, without loading and populating the lists the
-   * low-stock screen shows. Expiring and expired are exact counts, where the
-   * lists stop at 200.
-   */
+  /** Dashboard tile counts. Exact, unlike the lists capped at 200. */
   async pendingCounts(hospitalId) {
     requireHospital(hospitalId, "inventoryService.pendingCounts");
     const { low, today } = await this.#lowItems(hospitalId);

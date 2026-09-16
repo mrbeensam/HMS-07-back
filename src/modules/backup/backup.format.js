@@ -1,25 +1,10 @@
 import crypto from "node:crypto";
 
-/**
- * The backup file format.
- *
- *   "HMSBAK1\n" | salt (16) | iv (12) | AES-256-GCM( gzip( lines ) ) | tag (16)
- *
- * The lines are canonical Extended JSON, one document per line, tagged with
- * its collection — the same types mongoimport preserves (ObjectId, Date,
- * Decimal) — bracketed by a header line and a manifest line of counts.
- *
- * Encrypted because a full backup is every patient record the hospital holds,
- * and every password hash; a copy that is merely hard to find is not
- * protected. GCM rather than CBC so a damaged or altered file is refused
- * outright instead of restoring garbage — see backup.restore.js, which checks
- * the whole file before writing a single document.
- *
- * The key is derived from a passphrase (BACKUP_ENCRYPTION_KEY) with scrypt and
- * a per-file salt, so the same passphrase never produces the same key twice
- * and the passphrase is never stored beside the data.
- */
 
+/**
+ * Backup file format: "HMSBAK1\n" | salt(16) | iv(12) | AES-256-GCM(gzip(EJSON lines)) | tag(16).
+ * GCM so tampered files are refused; key from scrypt(BACKUP_ENCRYPTION_KEY, per-file salt).
+ */
 export const MAGIC = Buffer.from("HMSBAK1\n", "latin1");
 export const SALT_BYTES = 16;
 export const IV_BYTES = 12;

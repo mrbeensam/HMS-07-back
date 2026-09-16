@@ -10,7 +10,7 @@ import {
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/** Fields a draft consultation accepts. Nothing else is writable, ever. */
+/** The only fields writable on a draft consultation. */
 const EDITABLE = [
   "chiefComplaint",
   "historyOfPresentIllness",
@@ -27,16 +27,8 @@ const EDITABLE = [
 
 class ConsultationService {
   /**
-   * Open a consultation.
-   *
-   * Starts as a DRAFT. A doctor mid-consultation is interrupted constantly, and
-   * losing a half-written note is worse than allowing a mutable window before
-   * signing. Nothing downstream — no prescription, no lab request — can attach
-   * to an unsigned consultation, so the window costs nothing clinically.
-   *
-   * Re-opening the same appointment returns the existing draft rather than
-   * making a second one. Two consultations for one visit is how a record ends
-   * up with the history in one and the diagnosis in the other.
+   * Open a consultation as a draft. Re-opening the same appointment returns the existing
+   * consultation rather than creating a second.
    */
   async open(actor, { patientId, appointmentId, admissionId, type }) {
     const hospitalId = actor.hospitalId;
@@ -49,8 +41,7 @@ class ConsultationService {
     });
     if (!patient) throw new AppError("Patient not found", 404);
 
-    // Both are stored on the note and followed later. Checked against this
-    // hospital, or a note could be filed against another hospital's visit.
+    // Tenant-check linked ids stored on the note.
     if (appointmentId && !(await AppointmentModel.exists({ _id: appointmentId, hospitalId, isDeleted: false }))) {
       throw new AppError("Appointment not found", 404);
     }
@@ -79,9 +70,7 @@ class ConsultationService {
       type: type || (admissionId ? "ward_round" : "opd"),
     });
 
-    // Flow 1 step 5-6: the patient moves to In Consultation and leaves the
-    // waiting queue. Driven from here rather than by the front desk, because
-    // the doctor opening the note is the moment it actually happens.
+    // Flow 1 steps 5-6: opening the note moves the appointment to In Consultation.
     if (appointmentId) {
       const appointment = await AppointmentModel.findOne({
         _id: appointmentId,
@@ -110,14 +99,7 @@ class ConsultationService {
     return consultation;
   }
 
-  /**
-   * Update a draft.
-   *
-   * Refuses outright once signed. OP-06 is not a soft rule — a saved
-   * consultation becomes part of the permanent record, and the question anyone
-   * asks of it afterwards is what the clinician knew at the time. An edit
-   * destroys the only evidence of that.
-   */
+  /** Update a draft. Signed consultations are immutable (OP-06). */
   async updateDraft(actor, id, patch) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "consultationService.updateDraft");
@@ -151,12 +133,7 @@ class ConsultationService {
     return consultation;
   }
 
-  /**
-   * Sign it. The record locks here.
-   *
-   * A consultation with nothing in it is not a consultation — signing an empty
-   * note would put a permanent, unamendable blank in the patient's history.
-   */
+  /** Sign and lock the consultation. Empty notes cannot be signed. */
   async sign(actor, id) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "consultationService.sign");
@@ -212,13 +189,7 @@ class ConsultationService {
     return consultation;
   }
 
-  /**
-   * OP-06: a correction is a new note, never an edit.
-   *
-   * Deliberately available to any clinician who may record consultations, not
-   * only the original author — a colleague who spots an error on a ward round
-   * at 2am must be able to say so, and the addendum carries their name.
-   */
+  /** OP-06: add a correction as an addendum. Any clinician may add one, not only the author. */
   async addAddendum(actor, id, { text, reason }) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "consultationService.addAddendum");
@@ -277,7 +248,7 @@ class ConsultationService {
     });
   }
 
-  /** A doctor's unfinished notes. Nobody should go home with one open. */
+  /** A doctor's unsigned drafts. */
   async myDrafts(actor) {
     requireHospital(actor.hospitalId, "consultationService.myDrafts");
     return await ConsultationModel.find({

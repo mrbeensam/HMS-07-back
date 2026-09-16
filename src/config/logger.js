@@ -3,12 +3,8 @@ import { env } from "./env.js";
 import { REDACT_PATHS, REDACT_CENSOR } from "./logRedaction.js";
 
 /**
- * One logger for the process.
- *
- * In a hospital deployment the log is a clinical-safety artefact as much as an
- * ops one — it is how you reconstruct who saw what and when. The audit trail
- * (immutable, in Mongo) is the real record; this is the operational companion.
- * Nothing patient-identifying should be logged here on purpose.
+ * The one logger for the process. The audit trail in Mongo is the real record;
+ * nothing patient-identifying belongs here.
  */
 const logger = pino({
   level: env.isProd ? "info" : "debug",

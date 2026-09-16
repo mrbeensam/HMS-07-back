@@ -1,17 +1,13 @@
 /**
- * One seeding worker: validates and inserts batches through the models.
- *
- * See the Writer in seedVolume.js for why this runs off the main thread. Each
- * worker has its own connection and its own copy of the models; batches
- * arrive BSON-encoded so ObjectIds and Dates survive the thread boundary.
+ * Seeding worker for seedVolume.js: inserts batches through the models on its own connection.
+ * Batches arrive BSON-encoded so ObjectIds and Dates survive the thread boundary.
  */
 import { parentPort, workerData } from "node:worker_threads";
 import mongoose from "mongoose";
 
 import { pinEnv } from "./perfDb.js";
 
-// Production mode only so the logger skips its pretty-printing transport thread;
-// a worker logs nothing.
+// Production mode so the logger skips its pretty-print transport thread.
 pinEnv(workerData.uri, { nodeEnv: "production" });
 // Indexes are built once, after the data is in — see seedVolume.
 mongoose.set("autoIndex", false);

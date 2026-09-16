@@ -1,12 +1,6 @@
 import mongoose from "mongoose";
 
-/**
- * Atomic sequence generator, scoped per hospital.
- *
- * Patient IDs, admission numbers, invoice numbers and lab accession numbers all
- * need to be gapless-ish, unique and human-quotable. A findOneAndUpdate with
- * $inc is the only way to get that without a transaction.
- */
+/** Atomic per-hospital sequences for human-readable ids (patients, admissions, invoices, samples). */
 const CounterSchema = new mongoose.Schema(
   {
     hospitalId: {
@@ -26,20 +20,8 @@ CounterSchema.index({ hospitalId: 1, key: 1 }, { unique: true });
 const CounterModel = mongoose.model("Counter", CounterSchema);
 
 /**
- * Next value for `key` in this hospital.
- *
- * Runs inside the caller's session when one is given, so an admission number
- * allocated in a transaction that later aborts is rolled back with it.
- *
- * The retry is not defensive padding. An upsert against a unique index is not
- * atomic with respect to the insert it may perform: when two callers race on a
- * key that does not exist yet — two reception desks registering the first
- * patient of the day, which is exactly when this happens — both miss the
- * document, both attempt the insert, and one loses with E11000. The row exists
- * by then, so the retry finds it and takes the ordinary $inc path.
- *
- * Retrying is safe because the operation is a pure increment: the loser has
- * written nothing, and nothing has been handed out.
+ * Next value for `key`, in the caller's session if given. Retries E11000: two upserts racing
+ * on a new key both try to insert, and the loser can safely $inc the row that now exists.
  */
 export async function nextSequence(hospitalId, key, session = null) {
   const opts = { new: true, upsert: true, setDefaultsOnInsert: true };
@@ -55,9 +37,7 @@ export async function nextSequence(hospitalId, key, session = null) {
       return doc.seq;
     } catch (err) {
       const isDuplicate = err?.code === 11000;
-      // Inside a transaction the session is poisoned by the write conflict and
-      // must be retried by the caller as a whole — silently re-running here
-      // would operate on an aborted session.
+      // In a transaction the session is aborted; the caller must retry the whole transaction.
       if (!isDuplicate || session || attempt === 2) throw err;
     }
   }
@@ -65,11 +45,7 @@ export async function nextSequence(hospitalId, key, session = null) {
   throw new Error(`nextSequence: exhausted retries for ${key}`);
 }
 
-/**
- * A padded, prefixed identifier — `OPD-000123`, `IPD-000045`.
- * Width 6 gives a million per key per hospital before it grows a digit, and it
- * grows gracefully rather than wrapping.
- */
+/** Prefixed, zero-padded id, e.g. `OPD-000123`. Grows past six digits rather than wrapping. */
 export async function nextFormattedId(hospitalId, key, prefix, session = null) {
   const seq = await nextSequence(hospitalId, key, session);
   return `${prefix}-${String(seq).padStart(6, "0")}`;

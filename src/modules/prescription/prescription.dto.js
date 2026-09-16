@@ -62,14 +62,7 @@ export function toPrescriptionDto(p) {
       quantity: l.quantity ?? null,
       dispensedQuantity: l.dispensedQuantity || 0,
       status: l.status,
-      /**
-       * Travels to the pharmacy on purpose.
-       *
-       * PH-03 asks for allergies at the moment of dispensing; this is stronger
-       * — the pharmacist sees the exact alert the prescriber was shown and the
-       * reason they gave for proceeding. An override reason without the alert
-       * beside it is not reviewable.
-       */
+      /** Sent to pharmacy on purpose: the pharmacist sees the prescriber's alert beside the override reason. */
       safetyAlerts: l.safetyAlerts || [],
       overrideReason: l.overrideReason || "",
       overriddenByName: l.overriddenByName || "",
@@ -95,11 +88,8 @@ export function toPrescriptionListDto(list) {
 }
 
 /**
- * The safety result, as the prescribing screen consumes it.
- *
- * `blocked` and `requiresOverrideReason` are the server's verdict, not a
- * suggestion — the create endpoint refuses on the same conditions. Sending them
- * means the client and server cannot disagree about what needs a reason.
+ * Safety check result for the prescribing screen.
+ * `blocked`/`requiresOverrideReason` match what the create endpoint enforces.
  */
 export function toSafetyDto(result) {
   return {

@@ -35,11 +35,8 @@ const NODE_ENV = optional("NODE_ENV", "development");
 const isProd = NODE_ENV === "production";
 
 /**
- * The only place `process.env` is read. Everything else imports `env`.
- *
- * Required vars fail the boot rather than the first request — a hospital finding
- * out at 9am that the JWT secret was never set is a worse outcome than a
- * container that refuses to start.
+ * The only place `process.env` is read; everything else imports `env`. Required
+ * vars fail the boot rather than the first request.
  */
 const env = Object.freeze({
   NODE_ENV,
@@ -66,8 +63,7 @@ const env = Object.freeze({
   BCRYPT_ROUNDS: num("BCRYPT_ROUNDS", 12),
 
   // ---- Clinical safety ----
-  // A critical lab value that nobody has acknowledged escalates. This is the
-  // window before it does.
+  // window before an unacknowledged critical lab value escalates
   CRITICAL_RESULT_ESCALATE_MINUTES: num("CRITICAL_RESULT_ESCALATE_MINUTES", 30),
 
   // ---- Email ----
@@ -88,14 +84,14 @@ const env = Object.freeze({
   SUBSCRIPTION_GRACE_DAYS: num("SUBSCRIPTION_GRACE_DAYS", 7),
 
   // ---- Backups (docs/BACKUPS.md) ----
-  // Nightly backups run only when a passphrase is set: a backup holds every
-  // patient record, and is never written unencrypted.
+  // nightly backups run only when a passphrase is set: a dump holds every patient
+  // record and is never written unencrypted
   BACKUP_ENCRYPTION_KEY: optional("BACKUP_ENCRYPTION_KEY", ""),
   BACKUP_CRON: optional("BACKUP_CRON", "0 21 * * *"),
   BACKUP_RETENTION_DAYS: num("BACKUP_RETENTION_DAYS", 30),
-  // Failure alerts only. The backup itself is never emailed.
+  // failure alerts only; the backup itself is never emailed
   BACKUP_EMAIL: optional("BACKUP_EMAIL", ""),
-  // Destinations, in order of preference: Google Drive, then a local directory.
+  // destinations, in order of preference: google drive, then a local directory
   GOOGLE_DRIVE_CLIENT_ID: optional("GOOGLE_DRIVE_CLIENT_ID", ""),
   GOOGLE_DRIVE_CLIENT_SECRET: optional("GOOGLE_DRIVE_CLIENT_SECRET", ""),
   GOOGLE_DRIVE_REFRESH_TOKEN: optional("GOOGLE_DRIVE_REFRESH_TOKEN", ""),
@@ -103,16 +99,13 @@ const env = Object.freeze({
   BACKUP_DIR: optional("BACKUP_DIR", ""),
 
   // ---- Network ----
-  // Proxies between the internet and this process. Render puts one load
-  // balancer in front of a web service. Wrong in either direction breaks the
-  // rate limiters and the audit trail's client IP — see app.js.
+  // proxy hops in front of this process; wrong either way breaks the rate limiters
+  // and the audit trail's client IP (see app.js)
   TRUST_PROXY_HOPS: count("TRUST_PROXY_HOPS", 1),
 });
 
-// Three token kinds, three secrets. A shared value would let one kind verify as
-// another wherever the `use` claim is not checked, now or in some future route,
-// so production refuses to boot on it rather than relying on every verify
-// remembering.
+// three token kinds, three secrets: a shared value would let one kind verify as
+// another wherever the `use` claim is not checked
 if (
   isProd &&
   new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.JWT_ADMIN_SECRET]).size !== 3

@@ -5,18 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PERMISSION_VALUES, ROLES } from "./roles.js";
 
-/**
- * The client keeps its own copy of the permission catalogue so it can decide
- * what to draw. Two copies of anything drift, and when these two drift the
- * symptom is a menu item that leads to a 403 — or worse, a permission the
- * server enforces that the UI never offers, so a role silently loses a
- * capability nobody notices for a month.
- *
- * So the build reads the client's file and fails on disagreement. Skipped
- * rather than failed when the app is not checked out beside the API, because
- * the API must stay buildable on its own.
- */
 
+/**
+ * Fails when the client's copy of the permission and role catalogue drifts from the server's
+ * (menu items that 403, or capabilities the UI never offers).
+ * Skipped when the app is not checked out beside the API, so the API still builds alone.
+ */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FRONT = path.resolve(here, "../../../11-9-26-HMS-front/src/shared/permissions.ts");
 const available = fs.existsSync(FRONT);

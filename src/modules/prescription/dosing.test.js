@@ -2,12 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dosesPerDay, courseQuantity } from "./prescription.service.js";
 
-/**
- * Getting this wrong means the pharmacy short-supplies a course, or hands out a
- * month of a drug meant for five days. Both happen silently — the label just
- * says a number.
- */
 
+/** Unit tests for frequency parsing and course quantities; errors here silently mis-supply medicines. */
 test("the Indian morning-afternoon-night notation parses", () => {
   assert.equal(dosesPerDay("1-0-1"), 2);
   assert.equal(dosesPerDay("1-1-1"), 3);
@@ -45,11 +41,7 @@ test("plain English parses", () => {
   assert.equal(dosesPerDay("at night"), 1);
 });
 
-/**
- * The ordering trap. Every one of these contains the word "daily", so a
- * once-a-day rule tested first claims all of them — dispensing a half, third or
- * quarter of the course with a label that looks perfectly correct.
- */
+/** Ordering trap: all contain "daily", so a once-a-day rule checked first would claim them. */
 test("a multi-dose frequency is not swallowed by the word 'daily'", () => {
   assert.equal(dosesPerDay("twice daily"), 2);
   assert.equal(dosesPerDay("three times daily"), 3);
@@ -65,10 +57,7 @@ test("interval dosing parses", () => {
   assert.equal(dosesPerDay("q4h"), 6);
 });
 
-/**
- * The important negative case. "As needed" has no honest daily figure, and
- * inventing one would print a quantity on a label the prescriber never meant.
- */
+/** PRN has no daily figure; guessing one would print an unintended quantity. */
 test("as-needed dosing returns null rather than a guess", () => {
   assert.equal(dosesPerDay("SOS"), null);
   assert.equal(dosesPerDay("PRN"), null);

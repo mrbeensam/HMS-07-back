@@ -8,15 +8,8 @@ import { EJSON } from "bson";
 import { EXCLUDED_COLLECTIONS, deriveKey, newHeader } from "./backup.format.js";
 
 /**
- * Streams every collection of `db` into an encrypted backup file.
- *
- * Collection by collection through a cursor, compressed and encrypted on the
- * way out, so memory stays flat however large the hospital's history is.
- *
- * Not a point-in-time snapshot: collections are read one after another from a
- * live database, so a bill written mid-export can appear without the payment
- * written a moment later. Each document restores intact; take an Atlas
- * snapshot as well when cross-collection consistency matters (docs/BACKUPS.md).
+ * Streams every collection of `db` into a gzipped, encrypted backup file with flat memory use.
+ * Not a point-in-time snapshot; add an Atlas snapshot for cross-collection consistency.
  *
  * @returns {{ collections: { name: string, count: number }[], exportedAt: string }}
  */

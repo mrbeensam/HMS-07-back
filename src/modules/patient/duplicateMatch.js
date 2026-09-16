@@ -1,29 +1,12 @@
 /**
- * Duplicate detection for patient registration (RG-01).
- *
- * The rule the specification sets is that a duplicate check on name, phone and
- * date of birth runs before a new record can be saved, and that likely matches
- * are surfaced. What it does not say — and what decides whether the feature
- * works — is how hard to push.
- *
- * Two failure modes, and they are not symmetrical:
- *
- *   Too loose  → duplicate records. The patient's history splits in half, and
- *                the half the doctor is not looking at contains the allergy.
- *   Too strict → reception is blocked from registering a genuinely new patient
- *                who happens to share a name with an existing one. In a busy
- *                OPD they will work around it, and the workaround is a
- *                misspelled name — which creates the duplicate anyway.
- *
- * So this scores rather than decides, and hands the judgement to the person at
- * the desk, who can see the patient. Above `BLOCK_THRESHOLD` they must
- * explicitly confirm it is someone different; below it they are shown the
- * near-misses and left alone.
+ * Duplicate detection for patient registration (RG-01). Scores candidates rather than
+ * deciding: at or above BLOCK_THRESHOLD the desk must confirm a new patient.
  */
 
 /** Same phone and same name: almost certainly the same person. */
+
 export const BLOCK_THRESHOLD = 80;
-/** Worth showing. Below this, not worth interrupting for. */
+/** Minimum score to show a candidate. */
 export const SURFACE_THRESHOLD = 40;
 
 const SCORE = Object.freeze({
@@ -38,21 +21,8 @@ const SCORE = Object.freeze({
   SAME_ADDRESS_PIN: 6,
   ABHA_MATCH: 100,
   /**
-   * Phone AND name together — the actual signature of a duplicate record.
-   *
-   * Added as an explicit combination rather than by inflating either weight on
-   * its own, because the two carry completely different meanings apart:
-   *
-   *   same phone, different name → a family member sharing a number, which is
-   *     the norm in an Indian hospital and must NOT be blocked;
-   *   same name, different phone → a namesake, also common and also not a
-   *     duplicate;
-   *   same phone AND near-identical name → one person, typed twice.
-   *
-   * Inflating the phone weight to catch the third case would catch the first
-   * as well, and reception would be blocked every time a wife registers on her
-   * husband's number. They would work around it by inventing a phone number,
-   * and the hospital would lose the ability to contact either of them.
+   * Bonus for phone and name together. Kept separate from the phone weight because
+   * families commonly share a number and must not be blocked on phone alone.
    */
   PHONE_AND_NAME: 12,
 });
@@ -67,13 +37,7 @@ const normalise = (s) =>
 /** Last 10 digits, so +91 and 0 prefixes compare equal. */
 export const normalisePhone = (s) => String(s || "").replace(/\D/g, "").slice(-10);
 
-/**
- * Levenshtein distance, capped.
- *
- * Names in an Indian hospital arrive transliterated by whoever is typing —
- * Sanjay/Sanjai, Krishnan/Krishnun, Fatima/Fathima. An exact-match-only check
- * misses the duplicates that actually happen.
- */
+/** Levenshtein distance on normalised names, to catch transliteration variants (Sanjay/Sanjai). */
 export function editDistance(a, b) {
   const s = normalise(a);
   const t = normalise(b);
@@ -117,19 +81,12 @@ function sameDay(a, b) {
   );
 }
 
-/**
- * Score one candidate against the details being registered.
- *
- * Returns `{ score, reasons }` — the reasons matter as much as the number. A
- * receptionist told "possible duplicate" will click past it; one told "same
- * mobile number and same name" will look at the screen.
- */
+/** Score one candidate against the incoming details. Returns `{ score, reasons }`. */
 export function scoreCandidate(incoming, candidate) {
   let score = 0;
   const reasons = [];
 
-  // An ABHA number is a national health identifier. If it matches, this is the
-  // same person and nothing else needs weighing.
+  // A matching ABHA (national health id) is conclusive.
   if (incoming.abhaNumber && candidate.abhaNumber && incoming.abhaNumber === candidate.abhaNumber) {
     return { score: SCORE.ABHA_MATCH, reasons: ["Same ABHA number"] };
   }
@@ -165,7 +122,7 @@ export function scoreCandidate(incoming, candidate) {
     reasons.push("Same first name");
   }
 
-  // The two together mean something neither means alone. See PHONE_AND_NAME.
+  // See PHONE_AND_NAME.
   if (phoneMatched && nameMatched) {
     score += SCORE.PHONE_AND_NAME;
   }
@@ -186,8 +143,7 @@ export function scoreCandidate(incoming, candidate) {
     reasons.push("About the same age");
   }
 
-  // Only ever a tie-breaker. Half the population shares a gender, so on its own
-  // it would drag unrelated records over the surfacing line.
+  // Tie-breaker only; never scores on its own.
   if (incoming.gender && candidate.gender && incoming.gender === candidate.gender && score > 0) {
     score += SCORE.SAME_GENDER;
   }
@@ -202,10 +158,7 @@ export function scoreCandidate(incoming, candidate) {
   return { score: Math.min(100, score), reasons };
 }
 
-/**
- * Rank candidates, and say whether registration should be blocked pending
- * confirmation.
- */
+/** Rank candidates and say whether registration needs confirmation. */
 export function findDuplicates(incoming, candidates) {
   const scored = candidates
     .map((c) => {

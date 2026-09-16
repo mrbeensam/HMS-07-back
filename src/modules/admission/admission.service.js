@@ -16,28 +16,13 @@ import {
   requireHospital,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Admission, transfer and discharge.
- *
- * ---------------------------------------------------------------------------
- * The rule this module exists to keep
- * ---------------------------------------------------------------------------
- * IP-03: bed status is a CONSEQUENCE, not an input. Admission occupies a bed,
- * transfer moves it, discharge frees it — and nothing else ever writes a bed's
- * status while a patient is in it.
- *
- * Each of those three operations writes several documents that must move
- * together. A bed marked Occupied against an admission that failed to save is a
- * patient the ward cannot find; a bed left Occupied after a discharge is a bed
- * the hospital cannot admit into. So each runs in a transaction where the
- * deployment supports one, and with compensating cleanup where it does not.
- */
 
 /**
- * How long a doctor's recommendation to admit waits at the desk before it
- * drops off the list. A fortnight-old recommendation for a patient who never
- * came back is not a request any more; it is still on the signed consultation.
+ * Admission, transfer and discharge. Only these write bed status (IP-03); each runs in a
+ * transaction when supported, else with compensating cleanup.
  */
+
+/** Days a recommendation to admit stays on the admission desk list. */
 const REQUEST_WINDOW_DAYS = 14;
 
 const REQUEST_PATIENT_FIELDS =
@@ -53,8 +38,7 @@ function allocationFilter(actor) {
 
 /** Claim a free bed. The findOneAndUpdate IS the lock. */
 async function occupyBed({ bedId, hospitalId, patientId, admissionId, session }) {
-  // Conditional on the bed still being available. Two admissions racing for the
-  // last bed both read "available"; only one of these updates matches.
+  // Conditional on "available": of two racing admissions, only one matches.
   const bed = await BedModel.findOneAndUpdate(
     { _id: bedId, hospitalId, isDeleted: false, isActive: true, status: "available" },
     { status: "occupied", currentPatientId: patientId, currentAdmissionId: admissionId },
@@ -62,7 +46,7 @@ async function occupyBed({ bedId, hospitalId, patientId, admissionId, session })
   );
 
   if (!bed) {
-    // Work out WHY, so the ward is told something useful rather than "failed".
+    // Work out why, for a useful error.
     const actual = await BedModel.findOne({ _id: bedId, hospitalId }).session(session ?? null);
     if (!actual) throw new AppError("Bed not found", 404);
     if (!actual.isActive || actual.isDeleted) {
@@ -95,13 +79,7 @@ async function releaseBed({ bedId, hospitalId, session }) {
 }
 
 class AdmissionService {
-  /**
-   * IP-01: admit a patient to a department, ward, room and bed.
-   *
-   * Everything below happens together or not at all: the bed is claimed, the
-   * admission is written, and the patient's status changes. A partial result
-   * here is a patient who is admitted somewhere nobody can find.
-   */
+  /** IP-01: admit to a bed. Bed claim, admission and patient status change together. */
   async admit(actor, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "admissionService.admit");
@@ -123,8 +101,7 @@ class AdmissionService {
     if (!patient) throw new AppError("Patient not found", 404);
     if (!doctor) throw new AppError("Admitting doctor not found", 404);
     if (!bed) throw new AppError("Bed not found", 404);
-    // Stored on the admission and populated when it is read, so an unchecked id
-    // from another hospital would show that hospital's department here.
+    // Tenant-check ids that are later populated.
     if (data.departmentId && !(await DepartmentModel.exists({ _id: data.departmentId, hospitalId, isDeleted: false }))) {
       throw new AppError("Department not found", 404);
     }
@@ -145,8 +122,7 @@ class AdmissionService {
       });
     }
 
-    // A single-sex ward is a real constraint, not a preference. Caught here
-    // with a clear reason rather than discovered by the ward at handover.
+    // Single-sex wards are enforced.
     const ward = bed.wardId;
     if (ward?.gender && ward.gender !== "mixed" && ward.gender !== patient.gender) {
       throw new AppError(
@@ -226,8 +202,7 @@ class AdmissionService {
       }
     }
 
-    // No transactions available. Claim the bed FIRST — it is the contended
-    // resource — then write the admission, and hand the bed back if that fails.
+    // No transactions: claim the contended bed first, release it if the admission fails.
     const tempId = new mongoose.Types.ObjectId();
     await occupyBed({
       bedId: bed._id,
@@ -245,13 +220,7 @@ class AdmissionService {
     }
   }
 
-  /**
-   * IP-03: transfer moves the bed.
-   *
-   * Two beds change together — the old one is freed and the new one taken. A
-   * partial result leaves the hospital either one bed short or with a patient
-   * apparently in two places.
-   */
+  /** IP-03: transfer to another bed. The new bed is taken and the old one freed together. */
   async transfer(actor, admissionId, { bedId, reason }) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "admissionService.transfer");
@@ -293,8 +262,7 @@ class AdmissionService {
     const now = new Date();
 
     const move = async (session) => {
-      // Take the new bed FIRST. If it has gone, the patient stays where they
-      // are rather than ending up with no bed at all.
+      // Take the new bed first, so a failure leaves the patient in the old one.
       await occupyBed({
         bedId: newBed._id,
         hospitalId,
@@ -343,14 +311,7 @@ class AdmissionService {
     return await move(null);
   }
 
-  /**
-   * IP-05: discharge.
-   *
-   * Refuses without a summary, discharge medication and follow-up instructions.
-   * That is the specification's rule and it is a good one — a discharge without
-   * those three is a patient sent home with nothing the next clinician can read
-   * and nothing the patient can follow.
-   */
+  /** IP-05: discharge. Requires a summary, discharge medication and follow-up instructions. */
   async discharge(actor, admissionId, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "admissionService.discharge");
@@ -402,7 +363,7 @@ class AdmissionService {
       admission.bedId = null;
       await admission.save(session ? { session } : {});
 
-      // IP-03: discharge frees the bed. Nobody types this.
+      // IP-03: discharge frees the bed.
       if (bedId) await releaseBed({ bedId, hospitalId, session });
 
       await patientService.setStatus(
@@ -464,10 +425,7 @@ class AdmissionService {
     if (nurseId) query.assignedNurseId = nurseId;
     if (patientId) query.patientId = patientId;
 
-    // The ICU workspace (IP-04) is a filtered view over wards of that type,
-    // not a separate module — one bed model, one admission model. `acuity` is
-    // the useful form: a unit's sickest patients are spread across its ICU and
-    // its HDU, and the intensivist wants both on one board.
+    // IP-04 ICU workspace is a ward-type filter; acuity "critical" covers ICU and HDU.
     const types = acuity === "critical" ? ["icu", "hdu"] : wardType ? [wardType] : null;
     if (types) {
       const wards = await WardModel.find({
@@ -483,8 +441,7 @@ class AdmissionService {
       query,
       page,
       limit: limit || 100,
-      // Sickest first. A ward list ordered by admission date buries the patient
-      // who is deteriorating behind four who are comfortable.
+      // Sickest first.
       sortBy: "latestNews2Score",
       sortDir: "desc",
       populate: [
@@ -523,16 +480,12 @@ class AdmissionService {
     });
   }
 
+
   // ---- US-17: recommendations to admit, at the admission desk --------------
 
   /**
-   * Signed consultations that recommended admission and have not become one.
-   *
-   * Open until one of: an admission is made from the consultation; the
-   * patient is admitted by any route after the recommendation (or is in a bed
-   * already); the desk closes it with a reason; or it passes the window. Only
-   * the newest recommendation per patient is listed — two doctors recommending
-   * the same patient is one bed to find, not two.
+   * Open recommendations to admit: not admitted since, not closed, within the window.
+   * Only the newest per patient is listed.
    */
   async #openRequests(hospitalId, { populate = false } = {}) {
     requireHospital(hospitalId, "admissionService.openRequests");
@@ -661,12 +614,7 @@ class AdmissionService {
     return admission;
   }
 
-  /**
-   * Scale 2 is a clinical order, not a setting.
-   *
-   * Restricted to prescribers because applying it to the wrong patient scores a
-   * deteriorating one as well — see the NEWS2 module.
-   */
+  /** NEWS2 Scale 2 is a clinical order, so it is restricted to prescribers. */
   async setNews2Scale(actor, admissionId, useScale2) {
     const admission = await AdmissionModel.findOneAndUpdate(
       { _id: admissionId, hospitalId: actor.hospitalId, status: "admitted", isDeleted: false },

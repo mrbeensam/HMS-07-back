@@ -23,23 +23,13 @@ import {
   escapeRegex,
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * Everything below works in the HOSPITAL's calendar and clock.
- *
- * `scheduledDate` + `scheduledTime` are what the booking says; `scheduledAt` is
- * derived from them for ordering. Queries filter on the date STRING, so a query
- * for "Tuesday" cannot drift across a timezone boundary — which it did, once,
- * and turned a 10:00 clinic into a 15:30 one.
- */
 
+/**
+ * All dates are in the hospital's timezone. Queries filter on the `scheduledDate` string, not
+ * `scheduledAt` (derived, for ordering), so days cannot drift across timezones.
+ */
 class AppointmentService {
-  /**
-   * AP-01: book against a patient, department, doctor and a free slot.
-   *
-   * The slot check runs server-side against freshly derived availability, not
-   * against whatever the client thought was free. Two receptionists clicking
-   * the same slot a second apart both saw it green.
-   */
+  /** AP-01: book a free slot. Availability is re-derived server-side, not trusted from the client. */
   async book(actor, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "appointmentService.book");
@@ -49,8 +39,7 @@ class AppointmentService {
       hospitalId,
       isDeleted: false,
     });
-    // AP-01: "Patient must already be registered." Booking against a name typed
-    // into a box is how a visit ends up attached to nobody.
+    // AP-01: the patient must already be registered.
     if (!patient) throw new AppError("Register the patient first", 404, {
       code: "PATIENT_NOT_FOUND",
     });
@@ -76,8 +65,7 @@ class AppointmentService {
       time: data.time,
     });
 
-    // The same patient twice with the same doctor on the same day is a
-    // double-booking by mistake far more often than it is intentional.
+    // Same patient, doctor and day is almost always an accidental double-booking.
     const sameDay = await AppointmentModel.findOne({
       hospitalId,
       patientId: data.patientId,
@@ -123,9 +111,7 @@ class AppointmentService {
         clientOpId: data.clientOpId || null,
       });
 
-      // Section 7.1: an appointment moves the patient to Scheduled — but only
-      // from Registered. Someone currently admitted stays Admitted; a follow-up
-      // booked from the ward must not take them off the inpatient list.
+      // Section 7.1: only Registered moves to Scheduled; an admitted patient stays Admitted.
       if (patient.status === "registered") {
         await patientService.setStatus(patient._id, hospitalId, "scheduled");
       }
@@ -144,14 +130,7 @@ class AppointmentService {
     }
   }
 
-  /**
-   * A walk-in.
-   *
-   * Registered as an appointment for now, bypassing the slot check — the
-   * patient is physically present and the alternative is turning them away
-   * because the roster is full. Flagged `walk_in` so the distinction survives
-   * into reporting, and marked Arrived immediately because they are.
-   */
+  /** Walk-in: skips the slot check, flagged `walk_in` for reporting, and marked Arrived at once. */
   async walkIn(actor, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "appointmentService.walkIn");
@@ -204,29 +183,19 @@ class AppointmentService {
     return appointment;
   }
 
-  /**
-   * Next queue token for the day. Resets each morning — in the HOSPITAL's
-   * morning, not the server's, or a night shift gets yesterday's numbers.
-   */
+  /** Next queue token; resets daily by the hospital's calendar date, not the server's. */
   async #nextToken(hospitalId, calendarDate) {
     return await nextSequence(hospitalId, `token:${calendarDate}`);
   }
 
-  /** Populated on every appointment read; another hospital's id would show its name. */
+  /** Tenant check: the department is populated on reads, so a foreign id would leak its name. */
   async #assertDepartment(hospitalId, departmentId) {
     if (departmentId && !(await DepartmentModel.exists({ _id: departmentId, hospitalId, isDeleted: false }))) {
       throw new AppError("Department not found", 404);
     }
   }
 
-  /**
-   * AP-02: reschedule.
-   *
-   * Cancels the original and creates a linked replacement rather than editing
-   * the time in place. An edit would erase the fact that the patient was
-   * originally offered Tuesday — which is exactly what someone asks about when
-   * a complaint arrives.
-   */
+  /** AP-02: cancel the original and create a linked replacement, preserving the history. */
   async reschedule(actor, id, data) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "appointmentService.reschedule");
@@ -252,8 +221,6 @@ class AppointmentService {
     const scheduledDate = coerceCalendarDate(data.date, tz);
     if (!scheduledDate) throw new AppError("Enter a valid date", 400);
 
-    // Re-checked against live availability, so a reschedule cannot land on a
-    // slot someone took while the receptionist was on the phone.
     const { slot } = await rosterService.assertSlotBookable({
       hospitalId,
       doctorId,
@@ -328,16 +295,10 @@ class AppointmentService {
     }
   }
 
-  /**
-   * Put the patient back to a state their remaining appointments justify.
-   *
-   * Without this, cancelling the only appointment leaves the patient stuck at
-   * Scheduled forever, and the front desk sees a status that describes nothing.
-   */
+  /** Reset patient status to Scheduled or Registered based on remaining active appointments. */
   async #settlePatientStatus(patientId, hospitalId) {
     const patient = await PatientModel.findOne({ _id: patientId, hospitalId });
-    // Admitted and discharged are owned by the IPD flow; an outpatient
-    // cancellation has no business touching them.
+    // Admitted/discharged are owned by the IPD flow.
     if (!patient || ["admitted", "discharged"].includes(patient.status)) return;
 
     const stillActive = await AppointmentModel.countDocuments({
@@ -354,12 +315,7 @@ class AppointmentService {
     );
   }
 
-  /**
-   * Flow 1 step 4: mark the patient present and give them a token.
-   *
-   * The token is allocated here rather than at booking, so a no-show does not
-   * burn a number and leave the waiting-room board skipping.
-   */
+  /** Flow 1 step 4: mark arrived and allocate a token (not at booking, so no-shows skip no numbers). */
   async markArrived(actor, id) {
     const hospitalId = actor.hospitalId;
     const appointment = await AppointmentModel.findOne({
@@ -465,9 +421,7 @@ class AppointmentService {
     if (departmentId) query.departmentId = departmentId;
     if (status) query.status = Array.isArray(status) ? { $in: status } : status;
 
-    // Filtered on the calendar date STRING. "Show me Tuesday" is a question
-    // about the hospital's calendar, and an instant range would answer it
-    // differently depending on where the server is.
+    // Filter on the calendar date string so results do not depend on the server's timezone.
     const tz = await hospitalTimezone(hospitalId);
     if (date) {
       query.scheduledDate = coerceCalendarDate(date, tz);
@@ -478,8 +432,7 @@ class AppointmentService {
     }
 
     if (search) {
-      // Escaped like every other search box. This one alone compiled the typed
-      // text as a pattern, so "(a+)+$" from the booking screen was a ReDoS.
+      // Escaped to prevent ReDoS from user-typed patterns.
       query.appointmentNumber = new RegExp(escapeRegex(String(search).trim()), "i");
     }
 
@@ -512,13 +465,7 @@ class AppointmentService {
     return appointment;
   }
 
-  /**
-   * AP-03: today's queue.
-   *
-   * Ordered to match the waiting room: whoever is with the doctor, then the
-   * people waiting in token order, then those expected later, then the closed
-   * entries. See the RANK table below for why this is not a database sort.
-   */
+  /** AP-03: the day's queue, ordered as the waiting room: in consultation, arrived, scheduled, closed. */
   async queue({ hospitalId, doctorId, departmentId, date = null }) {
     requireHospital(hospitalId, "appointmentService.queue");
 
@@ -538,17 +485,7 @@ class AppointmentService {
       .populate("departmentId", "name code")
       .lean({ virtuals: false });
 
-    /**
-     * Order the board the way the waiting room is actually arranged.
-     *
-     * A plain `sort({ tokenNumber: 1 })` puts NULLS FIRST in Mongo, so every
-     * patient who has not arrived yet floats above the people physically
-     * sitting there waiting — which is the opposite of what the board is for.
-     *
-     * Sorted here rather than in the query because a day's queue is bounded
-     * (a few hundred at most) and the rule is a readable list rather than an
-     * aggregation pipeline nobody will want to change later.
-     */
+    // Sorted in memory: Mongo sorts null tokenNumber first, which would put not-yet-arrived on top.
     const RANK = {
       in_consultation: 0, // with the doctor now — top of the board
       arrived: 1, // waiting, in token order
@@ -585,14 +522,7 @@ class AppointmentService {
     return await this.queue({ hospitalId, doctorId, date });
   }
 
-  /**
-   * Appointments that never happened and were never closed off.
-   *
-   * A scheduled appointment whose day has passed is not "scheduled" in any
-   * useful sense, and leaving it that way quietly inflates tomorrow's numbers.
-   * Returned for review rather than auto-closed — a clerk deciding "they came
-   * but we forgot to tick it" is a different outcome from a genuine no-show.
-   */
+  /** Past appointments still marked scheduled, returned for manual review rather than auto-closed. */
   async staleScheduled(hospitalId, before = null) {
     requireHospital(hospitalId, "appointmentService.staleScheduled");
     const tz = await hospitalTimezone(hospitalId);

@@ -1,9 +1,6 @@
 /**
  * The only error class services throw.
- *
- * `code` is a machine-readable string the client can branch on — the front end
- * needs to tell "wrong password" from "account deactivated" from "your shift
- * ended" without string-matching a message that may be reworded.
+ * `code` is a stable machine-readable string, so clients never match on message text.
  */
 class AppError extends Error {
   constructor(message, statusCode, { details, code } = {}) {

@@ -33,14 +33,7 @@ export const transferSchema = z.object({
   query: empty,
 });
 
-/**
- * IP-05.
- *
- * The three required fields are enforced here AND in the service. Here so the
- * clinician is told before they submit; there because validation only guards
- * this one route, and a discharge that slips through another path is a patient
- * sent home with nothing written down.
- */
+/** IP-05 discharge. The three required fields are also enforced in the service, for other paths. */
 export const dischargeSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
@@ -95,10 +88,7 @@ export const assignNurseSchema = z.object({
   query: empty,
 });
 
-/**
- * Closing a recommendation without admitting asks for a sentence, as every
- * other decision not to act on a clinician's instruction does here.
- */
+/** Closing a recommendation without admitting requires a note. */
 export const closeRequestSchema = z.object({
   params: z.object({ consultationId: objectIdSchema }),
   body: z.object({
@@ -112,10 +102,7 @@ export const news2ScaleSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
     useScale2: z.boolean(),
-    /**
-     * Scale 2 changes how a saturation is scored, so switching it on without a
-     * stated indication is a silent change to how sick the patient looks.
-     */
+    /** Why Scale 2 is used; it changes how saturation is scored. */
     indication: z.string().trim().max(300).optional(),
   }),
   query: empty,

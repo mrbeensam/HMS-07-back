@@ -24,12 +24,8 @@ export const emailSchema = () =>
   z.string().trim().toLowerCase().email("Enter a valid email address");
 
 /**
- * Ten characters, not eight. These accounts reach a clinical record; the
- * marginal annoyance is worth it. Length alone passes "Password@123", so the
- * worst of the common list is refused as well — see passwordPolicy.js.
- *
- * The cap stops a megabyte "password" being handed to bcrypt, and bcrypt reads
- * only the first 72 bytes anyway.
+ * At least 10 characters plus the common-password check (passwordPolicy.js). The max stops huge
+ * inputs reaching bcrypt, which reads only 72 bytes.
  */
 export const newPasswordSchema = z
   .string()
@@ -60,20 +56,13 @@ export const pastOrPresentDateSchema = z.coerce
     message: "That date is in the future",
   });
 
-/**
- * Idempotency key for a write replayed from a device that was offline.
- * Generated client-side before the first attempt, so an online try that dies on
- * the wire and its queued replay are the same operation server-side.
- */
+/** Client-generated idempotency key, so a failed attempt and its offline replay dedupe. */
 export const clientOpIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,64}$/, "Not a valid operation id")
   .optional();
 
-/**
- * ABHA (Ayushman Bharat Health Account) number — 14 digits, usually written
- * in 4-4-4-2 groups. Optional everywhere: a patient without one still gets care.
- */
+/** ABHA number: 14 digits, hyphens optional and stripped. */
 export const abhaNumberSchema = z
   .string()
   .trim()
@@ -100,19 +89,15 @@ export const bloodGroupSchema = z.enum([
 export const genderSchema = z.enum(["male", "female", "other"]);
 
 /**
- * A calendar date in the hospital's own timezone, as "YYYY-MM-DD".
- *
- * Deliberately NOT `z.coerce.date()`. Coercing "2026-09-15" produces UTC
- * midnight, which in any western zone is the previous day — so a clinic booked
- * for Tuesday would be looked up against Monday's roster. A date here is a
- * calendar fact and stays a string until the hospital's timezone is known.
+ * Hospital-local "YYYY-MM-DD", kept as a string. Not `z.coerce.date()`, which gives UTC midnight
+ * and can shift the day.
  */
 export const calendarDateSchema = z
   .string()
   .trim()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date as YYYY-MM-DD");
 
-/** A wall-clock time on the ward or in clinic, as "HH:mm". Same reasoning. */
+/** Hospital-local wall-clock time as "HH:mm", kept as a string. */
 export const wallTimeSchema = z
   .string()
   .trim()

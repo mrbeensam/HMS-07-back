@@ -2,19 +2,11 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 7 gate — billing and payments.
- *
- *   BL-01  charges compile from source records without re-entry
- *   BL-02  OPD and completed-admission bills: itemised, tax, total, draft first
- *   BL-03  cash, card, UPI, transfer, cheque; partial payment updates the balance
- *   BL-04  a receipt for every payment
- *   BL-05  outstanding bills with patient, amount and age
- *   6.6    billing cannot reach clinical detail, change rates, or discount
- *          without someone else's recorded approval
- *   7      a finalised bill accepts payment but not changes to its charges
- */
 
+/**
+ * Billing integration tests (BL-01 to BL-05, spec 6.6 and 7): charge compilation, drafts,
+ * discounts needing approval, payments/receipts, outstanding list, locked finalised bills.
+ */
 let h;
 let admin;
 let doctor;
@@ -175,10 +167,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// Section 6.6: billing sees charges only
-// ---------------------------------------------------------------------------
 
+// ---- Section 6.6: billing sees charges only ----
 test("section 6.6: billing staff cannot open any clinical record", async () => {
   const cbc = (await (await import("../../src/modules/laboratory/laboratory.model.js")).LabOrderModel.findOne({ testCode: "CBC" }));
   const blocked = [
@@ -211,10 +201,8 @@ test("section 6.3: a doctor never sees the bills", async () => {
   assert.equal((await api("GET", "/billing/outstanding", doctor.accessToken)).status, 403);
 });
 
-// ---------------------------------------------------------------------------
-// BL-01: compilation
-// ---------------------------------------------------------------------------
 
+// ---- BL-01: compilation ----
 test("BL-01: charges compile from the consultation, the test and the dispensed medicines", async () => {
   const res = await api("GET", `/billing/preview/${anita}`, billing.accessToken);
   const preview = ok(res).data;
@@ -252,10 +240,8 @@ test("section 7: a bill request that carries its own amounts is refused", async 
   assert.equal(res.status, 400);
 });
 
-// ---------------------------------------------------------------------------
-// BL-02: the draft
-// ---------------------------------------------------------------------------
 
+// ---- BL-02: the draft ----
 test("BL-02: an OPD bill is generated as a draft, itemised, with its total", async () => {
   const body = ok(await api("POST", "/billing/bills", billing.accessToken, { patientId: anita, billType: "opd" }), 201).data;
   opdBill = body;
@@ -322,10 +308,8 @@ test("a charge removed from a draft is recorded and released for another bill", 
   assert.ok(preview.opd.lines.some((l) => l.description.startsWith("Glycomet")), "the released charge is billable again");
 });
 
-// ---------------------------------------------------------------------------
-// Section 6.6: discounts need someone else's approval
-// ---------------------------------------------------------------------------
 
+// ---- Section 6.6: discounts need someone else's approval ----
 test("a discount request needs a reason", async () => {
   const res = await api("POST", `/billing/bills/${opdBill.id}/discount`, billing.accessToken, { amount: 200, reason: "ok" });
   assert.equal(res.status, 400);
@@ -374,10 +358,8 @@ test("changing the charges after approval sends the discount back for a decision
   assert.equal(approved.total, 670);
 });
 
-// ---------------------------------------------------------------------------
-// Section 7: finalised
-// ---------------------------------------------------------------------------
 
+// ---- Section 7: finalised ----
 test("BL-02: finalising fixes the bill and marks its sources billed", async () => {
   const body = ok(await api("POST", `/billing/bills/${opdBill.id}/finalise`, billing.accessToken)).data;
   assert.equal(body.status, "finalised");
@@ -410,10 +392,8 @@ test("section 7, defence in depth: the model refuses to change a finalised bill'
   await assert.rejects(() => doc.save(), /accepts payment but not changes to its charges/);
 });
 
-// ---------------------------------------------------------------------------
-// BL-03 / BL-04: payments and receipts
-// ---------------------------------------------------------------------------
 
+// ---- BL-03 / BL-04: payments and receipts ----
 let cashPayment;
 
 test("BL-03: card, cheque and overpayment are checked before anything is recorded", async () => {
@@ -484,10 +464,8 @@ test("a payment is voided with a reason, never deleted, and the balance returns"
   await assert.rejects(() => PaymentModel.deleteOne({ _id: upi.id }), /cannot be deleted/);
 });
 
-// ---------------------------------------------------------------------------
-// BL-05
-// ---------------------------------------------------------------------------
 
+// ---- BL-05 ----
 test("BL-05: outstanding bills show patient, amount and age, for billing and administration", async () => {
   const body = ok(await api("GET", "/billing/outstanding", billing.accessToken)).data;
   const row = body.rows.find((r) => r.billNumber === opdBill.billNumber);
@@ -501,10 +479,8 @@ test("BL-05: outstanding bills show patient, amount and age, for billing and adm
   assert.equal((await api("GET", "/billing/outstanding", reception.accessToken)).status, 403);
 });
 
-// ---------------------------------------------------------------------------
-// BL-02: the inpatient bill
-// ---------------------------------------------------------------------------
 
+// ---- BL-02: the inpatient bill ----
 let admissionId;
 
 test("(setup) Bhavna is admitted to the ward, moved to ICU, and a test is reported", async () => {
@@ -590,10 +566,8 @@ test("a cancelled draft releases its charges, and two clerks cannot both bill th
   assert.equal(live.length, 1);
 });
 
-// ---------------------------------------------------------------------------
-// Dashboard and audit
-// ---------------------------------------------------------------------------
 
+// ---- Dashboard and audit ----
 test("the billing dashboard shows drafts, outstanding and today's collection", async () => {
   const tiles = ok(await api("GET", "/dashboard/summary", billing.accessToken)).data.tiles;
   assert.ok(tiles.billing.draftBills >= 1);

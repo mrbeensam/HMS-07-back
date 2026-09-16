@@ -26,14 +26,7 @@ function location(a) {
   };
 }
 
-/**
- * The ward board's row.
- *
- * Deliberately carries the NEWS2 band alongside the score. A number on its own
- * asks every reader to remember the thresholds; the band carries the escalation
- * policy with it, so a nurse three hours into a night shift reads "High —
- * continuous monitoring" rather than "7" and a memory of a chart.
- */
+/** Ward board early-warning cell: NEWS2 score plus its band, so readers need not recall thresholds. */
 function earlyWarning(a) {
   if (a.latestNews2Score === null || a.latestNews2Score === undefined) {
     return {
@@ -42,8 +35,7 @@ function earlyWarning(a) {
       label: "No observations",
       tier: "caution",
       recordedAt: null,
-      // Not an omission the board should treat as calm. A patient with no
-      // observations is a patient nobody has looked at.
+      // No observations means nobody has looked: treat as overdue, not calm.
       overdue: true,
     };
   }
@@ -59,11 +51,7 @@ function earlyWarning(a) {
     monitoringFrequency: band?.monitoringFrequency || "",
     response: band?.response || "",
     recordedAt: at,
-    /**
-     * Overdue against the band's own frequency, not a fixed interval. A high
-     * score needs continuous monitoring; four hours without an observation on
-     * that patient is a different thing from four hours on a routine one.
-     */
+    // Overdue against the band's monitoring frequency, not a fixed interval.
     overdue: hoursSince === null ? true : hoursSince > overdueAfterHours(a.latestNews2Band),
   };
 }
@@ -111,14 +99,7 @@ const CLOSURE_LABELS = {
 
 export const closureLabel = (outcome) => CLOSURE_LABELS[outcome] || outcome;
 
-/**
- * A recommendation to admit, as the admission desk sees it (US-17).
- *
- * The reason and diagnosis are clinical content. For a restricted record they
- * are left out — the name and allergies are not restricted, so the desk can
- * still find the patient a bed, and the doctor admitting opens the record
- * through the usual gate.
- */
+/** Admission recommendation for the desk (US-17); reason and diagnosis omitted for restricted records. */
 export function toAdmissionRequestDto(c) {
   const p = c.patientId;
   const restricted = Boolean(p?.accessRestricted);

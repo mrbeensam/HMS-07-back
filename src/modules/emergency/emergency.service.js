@@ -19,12 +19,8 @@ const minutesSince = (from, now) => (from ? Math.max(0, Math.round((now - new Da
 
 class EmergencyService {
   /**
-   * An arrival — or an ambulance on its way.
-   *
-   * An unidentified patient is registered with a placeholder name carrying the
-   * visit number, so two unidentified men brought in the same night are never
-   * the same record. The duplicate check is deliberately NOT run: its whole
-   * purpose is to match on identity, and there is none yet.
+   * Registers an arrival or an expected ambulance. Unidentified patients get a placeholder name
+   * with the visit number so they never merge; the duplicate check is deliberately skipped.
    */
   async register(actor, data) {
     const hospitalId = actor.hospitalId;
@@ -54,7 +50,7 @@ class EmergencyService {
         gender: data.unidentified.gender,
         approximateAgeYears: data.unidentified.approximateAgeYears ?? null,
         ageIsApproximate: true,
-        // Not a real number. Kept obviously fake so nobody rings it.
+        // Deliberately fake placeholder number.
         mobile: "0000000000",
         status: "arrived",
         registeredBy: actor.id,
@@ -100,7 +96,7 @@ class EmergencyService {
     }
   }
 
-  /** The pre-alerted ambulance is at the door. The clock starts now. */
+  /** Marks an expected ambulance as arrived; the wait clock starts now. */
   async arrive(actor, id) {
     const visit = await this.#load(actor.hospitalId, id);
     if (visit.status !== "expected") {
@@ -113,11 +109,8 @@ class EmergencyService {
   }
 
   /**
-   * Triage, or re-triage.
-   *
-   * The level in force is the nurse's. If it differs from what the algorithm
-   * computed, a reason is required and both levels are kept — an override
-   * without the suggestion beside it cannot be reviewed.
+   * Triage or re-triage. The nurse's level wins; overriding the ESI suggestion needs a reason,
+   * and both levels are kept for review.
    */
   async triage(actor, id, { answers = {}, vitals = {}, esiLevel, overrideReason }) {
     const visit = await this.#load(actor.hospitalId, id);
@@ -175,11 +168,7 @@ class EmergencyService {
     return visit;
   }
 
-  /**
-   * A doctor takes the patient. Records door-to-doctor time and opens an
-   * emergency consultation, so the notes, prescriptions and tests that follow
-   * attach to the same record as everything else.
-   */
+  /** Doctor takes the patient: records door-to-doctor time and opens an emergency consultation. */
   async startTreatment(actor, id) {
     const visit = await this.#load(actor.hospitalId, id);
     this.#requireActive(visit);
@@ -195,7 +184,7 @@ class EmergencyService {
         const consultation = await consultationService.open(actor, { patientId: visit.patientId, type: "emergency" });
         visit.consultationId = consultation._id;
       } catch (err) {
-        // Treatment is never held up by paperwork. The doctor can open the note from the record.
+        // Never block treatment on this; the note can be opened from the record later.
         logger.warn({ err: err.message, visit: visit.visitNumber }, "Could not open an emergency consultation");
       }
     }
@@ -223,7 +212,7 @@ class EmergencyService {
     return visit;
   }
 
-  /** Left before a doctor saw them. A number the department is judged on, so it is recorded, not deleted. */
+  /** Left before a doctor saw them; recorded (not deleted) because it is a department metric. */
   async leftWithoutBeingSeen(actor, id, note) {
     const visit = await this.#load(actor.hospitalId, id);
     this.#requireActive(visit);
@@ -243,7 +232,6 @@ class EmergencyService {
     return visit;
   }
 
-  /** The department board. */
   async board(hospitalId, now = new Date()) {
     requireHospital(hospitalId, "emergencyService.board");
     const visits = await EmergencyVisitModel.find({ hospitalId, status: { $in: ACTIVE } })

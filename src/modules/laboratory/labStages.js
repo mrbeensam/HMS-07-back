@@ -1,26 +1,6 @@
 /**
- * The lab test lifecycle — section 7.3.
- *
- *   Requested → Sample Collected → In Progress → Completed → Reported
- *
- * "Forward only. A reported result cannot be returned to an earlier state."
- *
- * ---------------------------------------------------------------------------
- * Two things beyond the letter of the rule, both deliberate
- * ---------------------------------------------------------------------------
- *
- * 1. NO SKIPPING. Forward only is not enough on its own: a test marked
- *    Completed straight from Requested has no record that a sample was ever
- *    taken, by whom, or when. That missing link is the chain of custody, and it
- *    is the first thing asked after a wrong-blood-in-tube incident. So each step
- *    is one stage at a time.
- *
- * 2. ONE SANCTIONED STEP BACK, BEFORE ANY RESULT EXISTS. A haemolysed or
- *    clotted sample has to be taken again. Refusing that would push the lab to
- *    run a bad sample, or to cancel and re-order, which loses the clinical
- *    indication and restarts the turnaround clock. So a sample may be REJECTED
- *    from Sample Collected or In Progress, back to Requested, with a reason that
- *    stays on the order. Completed and Reported can never go back.
+ * Lab test lifecycle (section 7.3): forward one stage at a time, no skipping (chain of custody).
+ * Only a sample rejection may step back to Requested, and only before results exist.
  */
 
 export const STAGES = Object.freeze([
@@ -113,21 +93,14 @@ export function resultsEditable(status) {
   return status === "in_progress";
 }
 
-// ---- The queue -------------------------------------------------------------
 
+// ---- The queue -------------------------------------------------------------
 export const URGENCY_RANK = Object.freeze({ stat: 0, urgent: 1, routine: 2 });
 
-/**
- * Turnaround targets when a test does not set its own, in minutes from request
- * to report. The queue uses these to show what is late, not just what is old.
- */
+/** Default turnaround targets in minutes from request to report. */
 export const DEFAULT_TARGET_MINUTES = Object.freeze({ stat: 60, urgent: 240, routine: 1440 });
 
-/**
- * LB-02: urgent requests sort first. Within an urgency, oldest first — a queue
- * sorted newest-first is a queue where the routine test from yesterday morning
- * never reaches the top.
- */
+/** LB-02 queue order: by urgency, then oldest first. */
 export function compareQueue(a, b) {
   const ua = URGENCY_RANK[a.urgency] ?? 9;
   const ub = URGENCY_RANK[b.urgency] ?? 9;

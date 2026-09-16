@@ -2,19 +2,12 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 9 — wristband and specimen scanning.
- *
- *   - a bare hospital number and the versioned payload both find the patient;
- *   - a specimen payload finds the order the tube belongs to, in THIS hospital,
- *     when another hospital has issued the very same sample number;
- *   - a code from another hospital is not found, and says so the same way as a
- *     code that exists nowhere;
- *   - anything that is not a code this system prints is refused as malformed;
- *   - a rejected tube's old label no longer scans to the order;
- *   - every scan is audited, misses included.
- */
 
+/**
+ * Phase 9 — wristband and specimen scanning: bare and versioned codes resolve
+ * inside the caller's own hospital when two hospitals share a sample number,
+ * anything else is refused as malformed or not found, and every scan is audited.
+ */
 let h;
 const cgh = {};
 const ogh = {};
@@ -199,9 +192,8 @@ test("a role with no patient contact cannot scan", async () => {
   assert.equal(res.status, 403);
 });
 
-// Both can find a patient by name. Neither gets the band — it carries the
-// allergy strip, which section 20 keeps off billing, and administration reads
-// no clinical detail at all.
+// both can find a patient by name; neither gets the band, which carries the
+// allergy strip section 20 keeps off billing and administration.
 test("billing and administration cannot scan a wristband", async () => {
   for (const user of [cgh.billing, cgh.admin]) {
     const res = await scan(cgh.patient.patientId, user.accessToken);

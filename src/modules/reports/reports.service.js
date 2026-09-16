@@ -21,46 +21,13 @@ import { inventoryService } from "../inventory/inventory.service.js";
 import { EmergencyVisitModel } from "../emergency/emergency.model.js";
 import { ESI_LABELS, ESI_TARGET_MINUTES } from "../emergency/esi.js";
 
-/**
- * AD-03: reports on hospital activity, filterable by date and department.
- *
- * ---------------------------------------------------------------------------
- * Counts, never people
- * ---------------------------------------------------------------------------
- * The administrator "cannot read patient clinical records". A report that
- * listed "admissions: Anita Case, pneumonia" would be the record by another
- * door. So every report here is aggregate — counts, rates, times, amounts —
- * and no row identifies a patient.
- *
- * ---------------------------------------------------------------------------
- * Who runs which
- * ---------------------------------------------------------------------------
- * Screen 5.5: "ADM — scoped reports for BIL, INV". Administration runs all of
- * them; billing staff run the billing report; store staff run the inventory
- * report.
- *
- * ---------------------------------------------------------------------------
- * What "department" means in each
- * ---------------------------------------------------------------------------
- * Every report takes a department, and each says in its `departmentBasis` what
- * the filter means for it — a patient registration has no department of its
- * own, so the filter there is "registered, and seen in this department". A
- * filter whose meaning is unstated is one whose numbers get misread.
- */
 
 /**
- * ---------------------------------------------------------------------------
- * Aggregated where the data is
- * ---------------------------------------------------------------------------
- * The high-volume reports count, sum and bucket by day in MongoDB, after an
- * indexed `$match` on the tenant and the date range, and bring back only the
- * groups — plus the raw minutes a median needs. They used to load every record
- * in the range into the API and count there: a year of OPD activity was a
- * quarter of a million appointments and over a minute per run.
- *
- * Aggregation pipelines are not cast by Mongoose, so every id in a `$match`
- * is an ObjectId here, never the string the request carried.
+ * AD-03 activity reports by date and department. Aggregate only: no row identifies a patient,
+ * since admins cannot read clinical records. Admin runs all; billing and inventory are scoped.
  */
+
+// Aggregation pipelines are not cast by Mongoose, so ids in `$match` must be ObjectIds.
 const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 const round1 = (n) => (n === null || n === undefined ? null : Math.round(n * 10) / 10);
 const rupees = (paise) => Math.round(paise) / 100;
@@ -141,10 +108,7 @@ class ReportsService {
     return { $gte: range.fromInstant, $lt: range.toInstantExclusive };
   }
 
-  /**
-   * The range as up to twelve consecutive, non-overlapping pieces, for a report
-   * that reads a long range side by side. A month or less is one piece.
-   */
+  /** Split the range into up to 12 non-overlapping slices for parallel reads; a month or less is one. */
   #slices(range, maxParts = 12) {
     const from = range.fromInstant.getTime();
     const to = range.toInstantExclusive.getTime();
@@ -349,12 +313,7 @@ class ReportsService {
   }
 
   // ---- Bed occupancy --------------------------------------------------------
-  /**
-   * Occupied bed-hours over available bed-hours, per ward.
-   *
-   * Computed from bed movements, so a patient moved from a ward to ICU mid-range
-   * counts against each ward only for the time they were in it.
-   */
+  /** Occupied over available bed-hours per ward, from bed movements so transfers split correctly. */
   async #bedOccupancy({ hospitalId, range, departmentId }) {
     const wq = { hospitalId, isDeleted: false };
     if (departmentId) wq.departmentId = departmentId;
@@ -429,17 +388,7 @@ class ReportsService {
     const q = { hospitalId: toObjectId(hospitalId), isDeleted: false, requestedAt: this.#inRange(range) };
     if (departmentId) q.departmentId = departmentId;
 
-    /**
-     * A long range, read in slices side by side.
-     *
-     * What this report costs is fetching the orders. Each carries its test
-     * definition and its results, and a year is well over a hundred thousand of
-     * them; a single pass fetches them one after another on one thread. The
-     * same pass over a dozen slices of the range runs on as many threads as the
-     * database has. The slices add up exactly — counts and sums add, a day
-     * that straddles two slices adds — and turnaround times are gathered and
-     * ranked here, so the medians are exact, not estimated.
-     */
+    // Range read in parallel slices for speed. Results merge exactly; medians are computed here.
     const slices = await Promise.all(
       this.#slices(range).map((part) =>
         LabOrderModel.aggregate([
@@ -539,8 +488,7 @@ class ReportsService {
 
     const dq = { hospitalId: tenant, dispensedAt: this.#inRange(range) };
     if (doctorIds) {
-      // Ids only, and only prescriptions written before the range ended — none
-      // written later can have been dispensed inside it.
+      // Only prescriptions written before the range ended can have been dispensed in it.
       dq.prescriptionId = {
         $in: await PrescriptionModel.distinct("_id", {
           hospitalId,
@@ -621,10 +569,7 @@ class ReportsService {
     ];
 
     if (departmentId) {
-      // A bill's department is its admission's, or else its consultation's —
-      // stamped on the bill when it is generated (billing/billDepartment.js),
-      // so this is an index range. Worked out here instead, it cost two lookups
-      // per bill: ten seconds for a year of one department.
+      // departmentId is stamped on the bill at generation (billing/billDepartment.js).
       pipeline[0].$match.departmentId = departmentId;
     }
 
@@ -693,10 +638,7 @@ class ReportsService {
     }
     const value = { $multiply: [{ $abs: "$quantityChange" }, { $ifNull: ["$unitCost", 0] }] };
 
-    // Separate passes in parallel rather than one $facet (see the laboratory
-    // report). The totals and the daily count read the covering indexes alone;
-    // the department breakdown only ever counts issues, so it reads issues
-    // from the type index instead of the whole year's movements.
+    // Parallel passes rather than one $facet, so each can use its own covering index.
     const [byType, byDepartment, byDay, alerts] = await Promise.all([
       StockMovementModel.aggregate([
         { $match: q },
@@ -714,7 +656,7 @@ class ReportsService {
     const of = (type) => movements.byType.find((t) => t._id === type) ?? { count: 0, units: 0, value: 0 };
     const byDept = new Map();
     for (const g of movements.byDepartment) {
-      // Blank and missing department names are one row, as before.
+      // Blank and missing department names share one row.
       const k = g._id || "—";
       const row = byDept.get(k) ?? { department: k, issues: 0, units: 0, value: 0 };
       row.issues += g.issues;
@@ -750,16 +692,8 @@ class ReportsService {
 
   // ---- Doctor activity ------------------------------------------------------
   /**
-   * US-39: what each doctor did in the range.
-   *
-   * Attribution follows the record, not the rota: a consultation belongs to
-   * the doctor who wrote it, a prescription or test to the doctor who ordered
-   * it, an admission or discharge to the consultant on it, an emergency
-   * attendance to the doctor it was assigned to. Doctors on the staff list with
-   * nothing in the range are still listed — an idle row is information too.
-   *
-   * It names doctors and never a patient. It is administration's report, as
-   * section 5.5 gives every activity report.
+   * US-39: activity per doctor, attributed by the record (author, orderer, consultant, assignee).
+   * Active doctors with no activity are still listed.
    */
   async #doctorActivity({ hospitalId, timeZone, range, departmentId }) {
     const tenant = toObjectId(hospitalId);
@@ -833,8 +767,7 @@ class ReportsService {
     add(discharges, "discharges");
     add(emergency, "emergency");
 
-    // Names for doctors who did something in the range but have since left
-    // the department filter's staff list (inactive, moved, role changed).
+    // Names for active-in-range doctors no longer on the staff list (inactive, moved, role changed).
     const known = new Map(staff.map((d) => [String(d._id), d]));
     const missing = [...rows.keys()].filter((id) => !known.has(id));
     if (missing.length) {

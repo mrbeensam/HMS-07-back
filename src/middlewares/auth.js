@@ -7,13 +7,7 @@ import { userRepository } from "../modules/user/user.repository.js";
 import { HospitalModel } from "../modules/hospital/hospital.model.js";
 import { SessionModel } from "../modules/auth/session.model.js";
 
-/**
- * Verifies an access token's signature, algorithm and purpose.
- *
- * `use` is REQUIRED, not merely checked when present. A token without it is
- * not one this API minted as an access token, and "absent means fine" is how a
- * refresh or platform-admin token signed under a reused secret would pass.
- */
+/** Verify signature, algorithm and purpose. `use` is required so other token types cannot pass. */
 function verifyAccessToken(token) {
   const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: [JWT_ALGORITHM] });
   if (payload?.use !== TOKEN_USE.ACCESS || typeof payload.sub !== "string") {
@@ -22,12 +16,7 @@ function verifyAccessToken(token) {
   return payload;
 }
 
-/**
- * The live account behind a verified access token, or a refusal.
- *
- * Shared by HTTP and Socket.IO, so a token that no longer opens the API cannot
- * still open a realtime channel.
- */
+/** Live account behind a verified access token. Shared by HTTP and Socket.IO. */
 async function resolveTokenUser(payload) {
   const user = await userRepository.findById(payload.sub);
   if (!user || user.isDeleted) throw new AppError("Unauthorized", 401);
@@ -35,16 +24,8 @@ async function resolveTokenUser(payload) {
     throw new AppError("This account has been deactivated", 403, { code: "ACCOUNT_DISABLED" });
   }
 
-  // A password reset issued after this token was minted invalidates it.
-  // Otherwise resetting a compromised account leaves the attacker's existing
-  // token working for up to fifteen more minutes.
-  //
-  // Compared at SECOND granularity, which is the resolution `iat` actually
-  // has. Comparing the stored millisecond timestamp against `iat * 1000`
-  // instead looks right and locks people out: a token minted at 10:00:00.900
-  // carries iat 10:00:00, so a password changed at 10:00:00.100 — a moment
-  // BEFORE the token existed — reads as newer than it. The user changes their
-  // password, signs in, is told their password changed, and loops.
+  // A password change after the token was minted invalidates it. Compare in whole seconds,
+  // as `iat` has no milliseconds; comparing ms would lock out tokens minted just after.
   if (
     user.passwordChangedAt &&
     payload.iat &&
@@ -53,17 +34,8 @@ async function resolveTokenUser(payload) {
     throw new AppError("Your password changed. Sign in again.", 401, { code: "PASSWORD_CHANGED" });
   }
 
-  // The session the token was issued under must still be live. Without this,
-  // signing out — or pulling a lost tablet from "where am I signed in" — ended
-  // the refresh token and left the access token working until it expired, so
-  // the device that was "signed out" kept reading records for fifteen minutes.
-  //
-  // `startedAt` catches the one case `revokedAt` cannot: a revoked device row
-  // is reused when that device signs in again, and a token from BEFORE the
-  // revocation must not come back to life with it.
-  //
-  // Tokens minted before sessions were stamped carry no `sid` and expire on
-  // their own within one access-token lifetime of this shipping.
+  // The token's session must still be live, so signing out ends the access token too.
+  // `startedAt` rejects older tokens when a revoked device row is reused by a new sign-in.
   if (payload.sid) {
     const session = await SessionModel.findOne({ _id: payload.sid, userId: user._id })
       .select("revokedAt expiresAt startedAt")
@@ -86,12 +58,7 @@ async function resolveTokenUser(payload) {
   return user;
 }
 
-/**
- * The hospital a request acts for, if it may act at all.
- *
- * Checked per request rather than at login only: a hospital suspended mid-shift
- * should stop accepting new clinical records immediately.
- */
+/** The request's hospital, if approved and active. Checked per request so suspension is immediate. */
 async function assertActiveHospital(hospitalId) {
   const hospital = await HospitalModel.findById(hospitalId).select(
     "approvalStatus isActive isDeleted name sessionIdleMinutes",
@@ -109,16 +76,8 @@ async function assertActiveHospital(hospitalId) {
 }
 
 /**
- * Authenticates the bearer token and attaches `req.user`.
- *
- * The user record is re-read from Mongo on every request rather than trusted
- * from the token claims. That costs a lookup, and buys the one property this
- * system cannot do without: a permission revoked at 14:00 is gone at 14:00, not
- * whenever the 15-minute access token happens to expire. When an administrator
- * pulls someone's access to the clinical record, they expect it to be pulled.
- *
- * `hospitalId` likewise comes from the record, not the claim — it is the root of
- * every tenant-scoped query downstream.
+ * Authenticate the bearer token and attach `req.user`. The user is re-read on every request so
+ * revoked permissions take effect at once; `hospitalId` comes from the record, not the claim.
  */
 async function authenticate(req, _res, next) {
   try {
@@ -146,24 +105,14 @@ async function authenticate(req, _res, next) {
     };
     next();
   } catch (err) {
-    // A refusal with its own code (deactivated, password changed, session
-    // signed out) travels as-is so the client can say why. Anything else — a
-    // bad signature, an expired token, a wrong algorithm — is a plain 401 that
-    // says nothing about which check failed.
+    // Coded refusals pass through; any other failure is a plain 401 that reveals nothing.
     if (err instanceof AppError) return next(err);
     if (!env.isProd) logger.debug({ err: err.message }, "Authentication error");
     next(new AppError("Unauthorized", 401));
   }
 }
 
-/**
- * Blocks every route except the password change itself while a credential is
- * still the temporary one an administrator issued.
- *
- * Mounted after `authenticate` on the main router, with the profile password
- * route exempt. Without it, "must change password" is a suggestion the client
- * can skip by navigating away.
- */
+/** Blocks all routes but the password change while a temporary password is in use. */
 function requirePasswordChanged(req, _res, next) {
   if (req.user?.mustChangePassword) {
     return next(

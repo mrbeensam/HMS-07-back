@@ -1,16 +1,6 @@
 /**
- * Slot arithmetic.
- *
- * Pure, and kept out of the service on purpose: "which slots exist on Tuesday
- * for a doctor who is on leave until noon and already has three bookings" is
- * the kind of question that is miserable to debug against a database and
- * trivial to test as a function.
- *
- * Everything here works in WALL-CLOCK terms — a calendar date "2026-09-15" and
- * times "HH:mm" — never in instants. A roster row says "10:00 on Tuesdays",
- * which is a fact about a building, and converting it to an instant anywhere
- * other than at the very edge of the system is how a 10:00 clinic becomes a
- * 15:30 one on a UTC server. See `utils/hospitalTime.js`.
+ * Pure slot arithmetic in wall-clock terms ("YYYY-MM-DD", "HH:mm"), never instants.
+ * See `utils/hospitalTime.js`.
  */
 
 import { wallTimeToMinutes, minutesToWallTime, dayOfWeekFor } from "../../utils/hospitalTime.js";
@@ -19,13 +9,7 @@ export const toMinutes = wallTimeToMinutes;
 export const toHHMM = minutesToWallTime;
 export { dayOfWeekFor };
 
-/**
- * Expand one session into its slots.
- *
- * The last slot must END by `endTime`, so a 10:00–11:00 session at 15 minutes
- * yields four slots and not five. Running a slot past the close of clinic is
- * how a doctor ends up with a patient booked after they have left.
- */
+/** Expand one session into slots. The last slot must end by `endTime`. */
 export function expandSession({ startTime, endTime, slotMinutes = 15, slotCapacity = 1 }) {
   const start = toMinutes(startTime);
   const end = toMinutes(endTime);
@@ -51,13 +35,7 @@ export function overlaps(aStart, aEnd, bStart, bEnd) {
 }
 
 /**
- * Every slot a doctor has on one date, with why each is unavailable.
- *
- * Unavailable slots are RETURNED, not filtered out. The reason is the same one
- * behind showing occupied beds: "11:15 is taken" lets reception offer 11:30,
- * whereas a list with 11:15 quietly missing makes them wonder whether the
- * system is working. It also means a patient asking "can I have 11:15?" gets an
- * answer rather than a blank look.
+ * Every slot a doctor has on one date. Unavailable slots are returned with a reason.
  *
  * @param date        calendar date, "YYYY-MM-DD" in the hospital's zone
  * @param rosterRows  roster rows for this doctor on this weekday
@@ -76,9 +54,7 @@ export function buildDaySlots({
 }) {
   const isToday = todayDate !== null && date === todayDate;
 
-  // A whole-day leave removes the day outright. Stated once here rather than
-  // checked per slot, so the answer to "why is there nothing on Thursday" is a
-  // single reason rather than forty identical ones.
+  // Whole-day leave returns one reason for the day, not one per slot.
   const wholeDayLeave = exceptions.find(
     (e) => e.type === "leave" && !e.startTime && !e.endTime,
   );
@@ -95,8 +71,7 @@ export function buildDaySlots({
       location: r.location || "",
       source: "roster",
     })),
-    // An `extra` exception adds a session on a day the roster does not cover —
-    // a Saturday clinic, a catch-up list after leave.
+    // `extra` exceptions add sessions outside the roster.
     ...exceptions
       .filter((e) => e.type === "extra" && e.startTime && e.endTime)
       .map((e) => ({
@@ -122,8 +97,7 @@ export function buildDaySlots({
     }))
     .filter((b) => b.start !== null && b.end !== null);
 
-  // Bookings are counted per slot start. Capacity is a property of the slot, so
-  // a token clinic with capacity 4 shows "2 of 4 taken" rather than "taken".
+  // Bookings counted per slot start, compared against slot capacity.
   const bookedByMinute = new Map();
   for (const b of bookings) {
     bookedByMinute.set(b.startMinutes, (bookedByMinute.get(b.startMinutes) || 0) + 1);
@@ -134,8 +108,7 @@ export function buildDaySlots({
 
   for (const session of sessions) {
     for (const slot of expandSession(session)) {
-      // Overlapping roster rows (a doctor listed in two clinics) must not
-      // produce the same time twice.
+      // Overlapping roster rows must not produce the same time twice.
       if (seen.has(slot.minutes)) continue;
       seen.add(slot.minutes);
 
@@ -171,14 +144,7 @@ export function buildDaySlots({
   return { available: anyFree, reason: anyFree ? null : "Fully booked", slots };
 }
 
-/**
- * Is this exact time bookable?
- *
- * The check the booking path runs. Deliberately re-derived from the same
- * function that produced the list rather than trusting what the client sends
- * back, because the list the client is looking at may be a minute old and
- * somebody else may have taken the slot in between.
- */
+/** Find the slot at an exact time. Booking re-derives slots server-side; the client list may be stale. */
 export function findSlot(daySlots, hhmm) {
   const minutes = toMinutes(hhmm);
   if (minutes === null) return null;

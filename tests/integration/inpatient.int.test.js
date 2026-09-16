@@ -2,22 +2,12 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 4 gate — the inpatient ward.
- *
- *   IP-01  admit to a bed, and only to a free one
- *   IP-03  bed status is a CONSEQUENCE: admit occupies, transfer moves,
- *          discharge frees, and nothing else writes it
- *   IP-04  the ICU workspace is a filtered view, sickest first
- *   IP-05  a discharge without summary, medication and follow-up is refused
- *   NU-01  a nurse's own patients for the shift
- *   NU-02  observations recorded and scored
- *   NU-03  deterioration escalates by itself, and cannot be closed by whoever
- *          raised it
- *   NU-04  the drug round, and the double-dose guard at shift change
- *   NU-05  SBAR handover
- */
 
+/**
+ * Phase 4 gate: inpatient ward (IP-01, IP-03..05) and nursing (NU-01..05).
+ * Bed status only follows admit/transfer/discharge; NEWS2 escalation; drug round; SBAR handover.
+ * Run with `node --test` against the in-memory harness.
+ */
 let h;
 let admin;
 let doctor;
@@ -234,10 +224,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// IP-01 / IP-03 — admission occupies a bed
-// ---------------------------------------------------------------------------
 
+// ---- IP-01 / IP-03: admission occupies a bed ----
 let admissionA;
 
 test("IP-01: admitting a patient occupies the bed, without anyone typing that", async () => {
@@ -273,13 +261,7 @@ test("IP-01: the patient's own status follows the admission", async () => {
   assert.equal(patient.status, "admitted");
 });
 
-/**
- * The race this guards.
- *
- * Two admissions arriving together for the last bed both read "available". The
- * conditional update means only one of them wins — the other is told to pick
- * another bed rather than silently placing a second patient in the same bed.
- */
+// Guards the race of two admits for the last bed: the conditional update lets only one win.
 test("IP-03: an occupied bed cannot be admitted into twice", async () => {
   const res = await h.api("POST", "/api/v1/admissions", {
     token: doctor.accessToken,
@@ -311,12 +293,7 @@ test("IP-03: the bed the failed admission targeted is still free", async () => {
   assert.equal(bed.status, "available");
 });
 
-/**
- * IP-03 in its strongest form: there is no route that edits a bed into
- * `occupied`. If one existed, the ward could mark a bed full by hand and the
- * board would disagree with the admission list — which is how a patient ends up
- * in a bed the system says is empty.
- */
+// A hand-set status would let the bed board disagree with the admission list.
 test("IP-03: an administrator cannot set a bed to occupied by hand", async () => {
   const res = await h.api("PATCH", `/api/v1/beds/${beds[2].id}/status`, {
     token: admin.accessToken,
@@ -336,10 +313,8 @@ test("IP-03: nor can an administrator free an occupied bed by hand", async () =>
   assert.equal(bed.status, "occupied");
 });
 
-// ---------------------------------------------------------------------------
-// NU-02 / NU-03 — observations, scoring and escalation
-// ---------------------------------------------------------------------------
 
+// ---- NU-02 / NU-03: observations, scoring and escalation ----
 test("NU-02: a normal set of observations scores zero and does not escalate", async () => {
   const body = ok(
     await h.api("POST", "/api/v1/nursing/observations", {
@@ -364,15 +339,7 @@ test("NU-02: a normal set of observations scores zero and does not escalate", as
   assert.equal(body.escalation.required, false);
 });
 
-/**
- * THE CASE this phase exists for.
- *
- * Six values, none of them dramatic. A respiratory rate of 22 is "a bit fast".
- * A systolic of 98 is "fine, she's small". A temperature of 38.2 is "a low
- * grade fever". Checked one at a time, every one of them passes. Together they
- * are 7 — high risk, emergency assessment — and this is the patient who is
- * found in arrest at 4am on wards that check ranges instead of scoring.
- */
+// Each value passes a range check on its own; together they score NEWS2 7 (high risk).
 test("NU-03: six survivable-looking values add up to an emergency", async () => {
   const body = ok(
     await h.api("POST", "/api/v1/nursing/observations", {
@@ -410,9 +377,6 @@ test("NU-03: the escalation reaches the ward's escalation list", async () => {
   assert.equal(row.ward, "Medical Ward A");
 });
 
-/**
- * An escalation that the person who raised it can close is not an escalation.
- */
 test("NU-03: the nurse who raised the escalation cannot close it", async () => {
   const rows = ok(
     await h.api("GET", "/api/v1/nursing/escalations", { token: nurse.accessToken }),
@@ -461,11 +425,6 @@ test("NU-03: an acknowledged escalation leaves the open list", async () => {
   );
 });
 
-/**
- * A partial set is not a NEWS2 score and must never be shown as one — but a
- * severely abnormal value in it still escalates. Waiting for the full set
- * would hold back exactly the observation that most needed passing on.
- */
 test("NU-02: an incomplete set reports no total, and still escalates on a red flag", async () => {
   const body = ok(
     await h.api("POST", "/api/v1/nursing/observations", {
@@ -477,7 +436,7 @@ test("NU-02: an incomplete set reports no total, and still escalates on a red fl
         onOxygen: false,
         pulse: 80,
         consciousness: "alert",
-        // systolic and temperature not taken
+      // systolic and temperature not taken
       },
     }),
     201,
@@ -525,11 +484,7 @@ test("NU-02: a nurse's stated concern escalates on its own", async () => {
   assert.match(body.escalation.reason, /Nursing concern/);
 });
 
-/**
- * Scale 2 is a prescribing decision and lives on the admission. A nurse's
- * screen must not be able to apply the CO2-retainer scale to a patient who is
- * not one, because that scores a falling saturation as normal.
- */
+// Scale 2 is prescribed on the admission; misapplied, it scores a falling SpO2 as normal.
 test("NU-02: a nurse cannot switch the patient to NEWS2 Scale 2", async () => {
   const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/news2-scale`, {
     token: nurse.accessToken,
@@ -562,21 +517,15 @@ test("NU-02: sending useScale2 in the observation body does not change the scale
   assert.equal(body.news2.parameters.spo2.score, 0);
 });
 
-// ---------------------------------------------------------------------------
-// NU-01 — a nurse's own patients
-// ---------------------------------------------------------------------------
 
+// ---- NU-01: a nurse's own patients ----
 test("NU-01: a nurse sees the patients assigned to them, not the whole hospital", async () => {
   const before = ok(
     await h.api("GET", "/api/v1/admissions/my-patients", { token: nurse.accessToken }),
   );
   assert.equal(before.data.length, 0);
 
-  /**
-   * The administrator cannot do this, and that is deliberate. Nursing
-   * allocation is a clinical decision about who is looking after whom, and the
-   * admin role holds no clinical permission anywhere in this system.
-   */
+  // Nurse allocation is clinical, and the admin role holds no clinical permissions.
   const byAdmin = await h.api("POST", `/api/v1/admissions/${admissionA.id}/nurse`, {
     token: admin.accessToken,
     body: { nurseId: nurse.id },
@@ -603,11 +552,9 @@ test("NU-01: a nurse sees the patients assigned to them, not the whole hospital"
   assert.equal(theirs.length, 0);
 });
 
-// ---------------------------------------------------------------------------
-// NU-04 — the drug round
-// ---------------------------------------------------------------------------
 
 
+// ---- NU-04: the drug round ----
 test("NU-04: prescribed drugs appear on the round at the right times", async () => {
   const consultation = ok(
     await h.api("POST", "/api/v1/consultations", {
@@ -678,15 +625,8 @@ test("NU-04: signing for a dose records who gave it", async () => {
   assert.match(body.administeredBy, /Meera/);
 });
 
-/**
- * THE SHIFT-CHANGE DOUBLE DOSE.
- *
- * The 08:00 dose is given; the nurse is pulled away before signing; the next
- * nurse sees an unsigned dose and gives it again. The unique index on
- * (prescriptionItemId, dueAt) makes the second one a refusal — and the refusal
- * says who gave the first, which is what the second nurse actually needs to
- * know.
- */
+// Shift-change double dose: the unique index on (prescriptionItemId, dueAt) refuses the second
+// signing, and the error names who gave the first.
 test("NU-04: the same dose cannot be signed twice, even by a different nurse", async () => {
   const round = ok(
     await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
@@ -724,10 +664,7 @@ test("NU-04: the round shows the dose as already given", async () => {
   assert.equal(slot.overdue, false, "a signed dose is never overdue");
 });
 
-/**
- * "Nothing written" and "the patient refused" are wildly different facts, and
- * only one of them is visible on a chart where omissions are simply absent.
- */
+// Unrecorded omissions look the same as "nothing written" on the chart.
 test("NU-04: an omission needs a reason and is recorded as carefully as a dose", async () => {
   const round = ok(
     await h.api("GET", `/api/v1/nursing/drug-round?admissionId=${admissionA.id}`, {
@@ -770,10 +707,8 @@ test("NU-04: an omission needs a reason and is recorded as carefully as a dose",
   assert.match(body.reason, /dizzy/);
 });
 
-// ---------------------------------------------------------------------------
-// Nursing notes
-// ---------------------------------------------------------------------------
 
+// ---- Nursing notes ----
 test("nursing notes are recorded with the shift and the author's role", async () => {
   const body = ok(
     await h.api("POST", "/api/v1/nursing/notes", {
@@ -792,10 +727,8 @@ test("nursing notes are recorded with the shift and the author's role", async ()
   assert.ok(["morning", "evening", "night"].includes(body.shift));
 });
 
-// ---------------------------------------------------------------------------
-// NU-05 — SBAR handover
-// ---------------------------------------------------------------------------
 
+// ---- NU-05: SBAR handover ----
 let handoverId;
 
 test("NU-05: SBAR refuses a handover with a part missing", async () => {
@@ -808,7 +741,7 @@ test("NU-05: SBAR refuses a handover with a part missing", async () => {
       situation: "Day 2 of admission for pneumonia",
       background: "Admitted with CAP, on IV co-amoxiclav",
       assessment: "Improving, still spiking temperatures",
-      // recommendation deliberately absent — the part people leave out
+    // recommendation deliberately absent — the part people leave out
     },
   });
   assert.equal(res.status, 400);
@@ -850,10 +783,8 @@ test("NU-05: the incoming nurse receives it", async () => {
   assert.match(body.receivedBy, /Latha/);
 });
 
-// ---------------------------------------------------------------------------
-// IP-03 — transfer moves the bed
-// ---------------------------------------------------------------------------
 
+// ---- IP-03: transfer moves the bed ----
 test("IP-03: a transfer frees the old bed and takes the new one, together", async () => {
   const from = beds[0].id;
   const to = icuBeds[0].id;
@@ -894,10 +825,8 @@ test("IP-03: transferring to the bed the patient is already in is refused", asyn
   assert.equal(res.body.error?.code, "SAME_BED");
 });
 
-// ---------------------------------------------------------------------------
-// IP-04 — the ICU workspace
-// ---------------------------------------------------------------------------
 
+// ---- IP-04: the ICU workspace ----
 test("IP-04: the critical-care board shows ICU and HDU patients only", async () => {
   const rows = ok(
     await h.api("GET", "/api/v1/admissions?status=admitted&acuity=critical", {
@@ -926,10 +855,8 @@ test("IP-04: the bedside chart is one request, not five", async () => {
   assert.ok(body.current.band.response.length > 0);
 });
 
-// ---------------------------------------------------------------------------
-// IP-05 — discharge
-// ---------------------------------------------------------------------------
 
+// ---- IP-05: discharge ----
 test("IP-05: a discharge without a summary is refused", async () => {
   const res = await h.api("POST", `/api/v1/admissions/${admissionA.id}/discharge`, {
     token: doctor.accessToken,
@@ -1036,10 +963,8 @@ test("the freed bed can be admitted into again", async () => {
   assert.equal(body.bed.id, icuBeds[0].id);
 });
 
-// ---------------------------------------------------------------------------
-// The audit trail
-// ---------------------------------------------------------------------------
 
+// ---- The audit trail ----
 test("every inpatient event is in the audit log", async () => {
   const wanted = [
     "admission.admit",
@@ -1061,9 +986,6 @@ test("every inpatient event is in the audit log", async () => {
   });
 });
 
-/**
- * The clinical record is append-only, and an admission is part of it.
- */
 test("MR-05: an admission cannot be deleted", async () => {
   const { AdmissionModel } = await import("../../src/modules/admission/admission.model.js");
   await assert.rejects(

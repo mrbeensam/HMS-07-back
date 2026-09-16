@@ -24,11 +24,7 @@ function getErrorCode(statusCode, err, isAppError) {
 
 const isClientStatus = (s) => Number.isInteger(s) && s >= 400 && s < 500;
 
-/**
- * Multer rejects an upload the caller got wrong — too big, wrong field name —
- * with a `MulterError` carrying no HTTP status, so it would fall through to 500
- * and tell someone photographing a lab report that the server is broken.
- */
+/** Maps MulterError (which has no HTTP status) to a 4xx instead of a 500. */
 function uploadError(err) {
   if (!err || err.name !== "MulterError") return null;
   switch (err.code) {
@@ -57,9 +53,7 @@ function clientBodyMessage(err) {
 function errorHandler(err, _req, res, _next) {
   const isAppError = err instanceof AppError;
 
-  // Mongo duplicate-key as a clean 409. Only the field NAME travels: echoing
-  // keyValue back would confirm a submitted phone number or employee id to an
-  // unauthenticated caller, which is free enumeration of hospital staff.
+  // Duplicate key → 409 with field names only; echoing keyValue would allow enumeration.
   if (!isAppError && err && err.code === 11000) {
     return res.status(409).json({
       success: false,
@@ -71,7 +65,6 @@ function errorHandler(err, _req, res, _next) {
     });
   }
 
-  // A Mongoose validation failure is the caller's fault, not the server's.
   if (!isAppError && err && err.name === "ValidationError" && err.errors) {
     return res.status(400).json({
       success: false,
@@ -88,9 +81,7 @@ function errorHandler(err, _req, res, _next) {
     });
   }
 
-  // An id that is not an ObjectId, reaching a query that was not validated.
-  // A 500 here logged a stack for every mistyped URL, and its message named
-  // the model and the path the value was cast for.
+  // Invalid ObjectId in an unvalidated query → 400, without leaking model or path.
   if (!isAppError && err && err.name === "CastError") {
     return res.status(400).json({
       success: false,
@@ -109,9 +100,7 @@ function errorHandler(err, _req, res, _next) {
     : (upload?.status ?? bodyStatus ?? 500);
   const code = getErrorCode(statusCode, err, isAppError);
 
-  // A server-side failure never describes itself to the client, even when a
-  // service threw it as an AppError: the message of a 500 is written for the
-  // developer reading the log, and in production it goes only there.
+  // In production, 5xx messages (even from AppError) go to the log only, never the client.
   const serverFault = statusCode >= 500;
   const hideDetail = serverFault && process.env.NODE_ENV === "production";
 

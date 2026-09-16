@@ -2,13 +2,7 @@ import { toPatientBannerDto } from "../patient/patient.dto.js";
 import { selectRange, exactAgeYears, rangeText } from "./labRanges.js";
 import { STAGE_LABELS, turnaround as computeTurnaround } from "./labStages.js";
 
-/**
- * Price is omitted unless the viewer may see charges.
- *
- * The role model's rule is "the doctor never sees the amount" — a test chosen
- * by what it costs rather than what it answers is a clinical decision made on
- * the wrong grounds. So it is not in the payload, not merely hidden.
- */
+/** Price is left out of the payload unless the viewer may see charges (doctors never see it). */
 export function toLabTestDto(t, { showPrice = false } = {}) {
   return {
     id: String(t._id),
@@ -47,14 +41,7 @@ function patientOf(order) {
   return p && typeof p === "object" && p.patientId ? p : null;
 }
 
-/**
- * The entry form's parameters, each carrying the range for THIS patient.
- *
- * LB-04: "Result entry shows normal ranges." A generic "13–17" beside a
- * woman's haemoglobin is the wrong range shown with confidence; the form shows
- * the one the server will flag against, with the basis and any reason there is
- * none.
- */
+/** Result-entry parameters with the range for this patient's sex and age (LB-04). */
 function entryParameters(order) {
   const patient = patientOf(order);
   const ctx = patient

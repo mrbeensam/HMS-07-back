@@ -11,8 +11,8 @@ import { BILL_STATUSES, PAYMENT_METHODS } from "./billRules.js";
 const rate = z.number().min(0).max(40);
 const rupees = z.number().min(0).max(100_000_000);
 
-// ---- Configuration ----------------------------------------------------------
 
+// ---- Configuration ----------------------------------------------------------
 export const updateSettingsSchema = z.object({
   body: z
     .object({
@@ -48,8 +48,8 @@ export const updateTariffSchema = z.object({
   query: empty,
 });
 
-// ---- Bills ------------------------------------------------------------------
 
+// ---- Bills ------------------------------------------------------------------
 export const patientParamSchema = z.object({
   params: z.object({ patientId: objectIdSchema }),
   body: empty,
@@ -57,11 +57,8 @@ export const patientParamSchema = z.object({
 });
 
 /**
- * STRICT, and with no amount anywhere.
- *
- * Section 7: "Charges compile from source records. Billing staff enter payment,
- * not clinical or pharmacy amounts." A request that tries to send its own lines
- * or prices is refused as malformed rather than having them quietly dropped.
+ * Strict, with no amount: charges compile from source records (section 7).
+ * Client-sent lines or prices are refused, not silently dropped.
  */
 export const generateSchema = z.object({
   body: z
@@ -137,8 +134,8 @@ export const cancelDraftSchema = z.object({
   query: empty,
 });
 
-// ---- Payments ---------------------------------------------------------------
 
+// ---- Payments ---------------------------------------------------------------
 export const paymentSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({

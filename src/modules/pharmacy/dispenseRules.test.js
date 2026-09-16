@@ -9,8 +9,8 @@ import {
   allergyConflicts,
 } from "./dispenseRules.js";
 
-// ---- The allergy fingerprint ------------------------------------------------
 
+// ---- The allergy fingerprint ------------------------------------------------
 test("the fingerprint ignores order and capitalisation", () => {
   const a = allergyFingerprint(
     [{ substance: "Penicillin", severity: "anaphylaxis" }, { substance: "Sulfa", severity: "mild" }],
@@ -42,8 +42,8 @@ test("the fingerprint distinguishes none-recorded from none-known", () => {
   assert.notEqual(allergyFingerprint([], false), allergyFingerprint([], true));
 });
 
-// ---- Line progress ----------------------------------------------------------
 
+// ---- Line progress ----------------------------------------------------------
 const line = (over = {}) => ({
   _id: "l1",
   medicineName: "Amoxil",
@@ -88,8 +88,8 @@ test("remaining quantity per line", () => {
   assert.equal(remainingForLine(line({ status: "cancelled" })), 0);
 });
 
-// ---- Section 7: prescription state ------------------------------------------
 
+// ---- Section 7: prescription state ------------------------------------------
 test("prescription state follows its lines", () => {
   assert.equal(prescriptionStatusFrom([line(), line({ _id: "l2" })]), "pending_dispensing");
   assert.equal(
@@ -108,8 +108,8 @@ test("prescription state follows its lines", () => {
   assert.equal(prescriptionStatusFrom([line({ status: "cancelled" })]), "cancelled");
 });
 
-// ---- Allergy conflicts at the counter ---------------------------------------
 
+// ---- Allergy conflicts at the counter ---------------------------------------
 const penicillinAlert = {
   type: "drug-allergy",
   tier: "critical",
@@ -118,11 +118,7 @@ const penicillinAlert = {
   message: "Amoxicillin is a penicillin.",
 };
 
-/**
- * THE CASE. Prescribed on Monday with no allergies on file. Penicillin
- * anaphylaxis recorded on Tuesday. The pharmacist opens it on Wednesday. The
- * prescriber never saw this alert, and the pharmacist cannot answer it.
- */
+/** Key case: an allergy recorded after prescribing was never seen by the prescriber, so it blocks. */
 test("an allergy recorded after prescribing blocks the line", () => {
   const { blocked, acknowledged } = allergyConflicts([
     line({ safetyAlerts: [], overrideReason: "", currentAlerts: [penicillinAlert] }),

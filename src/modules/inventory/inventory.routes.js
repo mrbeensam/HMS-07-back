@@ -22,11 +22,7 @@ router.use(authenticate);
 
 const VIEW = requirePermission(P.INVENTORY_VIEW, P.PHARMACY_STOCK_VIEW);
 
-/**
- * Moving stock. Which LOCATION is decided in the service: store staff work
- * both, pharmacy staff only the pharmacy. Administration views stock and sets
- * prices, and moves none of it.
- */
+/** Stock movements; the service restricts locations (pharmacy staff: pharmacy only). Admin cannot move stock. */
 const MOVE = requirePermission(P.INVENTORY_MANAGE, P.PHARMACY_DISPENSE);
 
 const ITEM_WRITE = requirePermission(P.INVENTORY_MANAGE, P.HOSPITAL_CONFIG);

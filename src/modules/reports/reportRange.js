@@ -2,17 +2,11 @@ import { toInstant, todayIn, addDays } from "../../utils/hospitalTime.js";
 import { daysBetween } from "../inventory/stockRules.js";
 import { AppError } from "../../utils/AppError.js";
 
+
 /**
  * Report ranges, statistics and CSV.
- *
- * ---------------------------------------------------------------------------
- * A range is calendar days in the hospital's calendar
- * ---------------------------------------------------------------------------
- * "Admissions from 1 to 30 September" means from midnight on the 1st to the end
- * of the 30th in Bengaluru — not in UTC, where the report would silently drop
- * admissions after 18:30 on the 30th and include the evening of 31 August.
+ * Ranges are calendar days in the hospital's time zone, not UTC (which would shift day edges).
  */
-
 export const MAX_RANGE_DAYS = 366;
 
 export function parseRange({ from, to, timeZone = "UTC", now = new Date(), defaultDays = 30 }) {
@@ -59,18 +53,8 @@ export function percentile(values, p) {
 
 export const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
 
-/**
- * CSV, safe to open in a spreadsheet.
- *
- * A cell beginning with =, +, - or @ is executed as a formula by Excel. A
- * department or supplier name typed as "=HYPERLINK(...)" would otherwise run on
- * the administrator's machine when they open the export. Such cells are
- * prefixed with an apostrophe, which spreadsheets read as "this is text".
- *
- * The full-width forms are included because some spreadsheet imports normalise
- * them to their ASCII equivalents before evaluating. A real number is left
- * alone: -3 is a value, not a formula, and "'-3" would stop the column summing.
- */
+// CSV formula injection: text cells starting =, +, -, @ (or full-width forms) get a leading
+// apostrophe. Real numbers are left alone so the column still sums.
 const FORMULA_START = /^[=+\-@\t\r＝＋－＠]/;
 
 export function toCsv(rows, columns) {

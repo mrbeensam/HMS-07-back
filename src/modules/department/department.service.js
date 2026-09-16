@@ -101,14 +101,7 @@ class DepartmentService {
     return updated;
   }
 
-  /**
-   * Deactivate, and refuse while anything still points at it.
-   *
-   * A department with staff or wards attached is load-bearing. Deactivating it
-   * anyway would leave doctors unreachable in the appointment picker and wards
-   * orphaned, and the person clicking the button would have no way to know that
-   * happened — so they are told what is in the way instead.
-   */
+  /** Deactivate; refused while active staff or wards still belong to the department. */
   async deactivate(id, hospitalId) {
     requireHospital(hospitalId, "departmentService.deactivate");
 

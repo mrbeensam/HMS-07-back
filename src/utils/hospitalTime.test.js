@@ -25,12 +25,7 @@ test("offsets are read from the IANA database, not assumed", () => {
   assert.equal(offsetMinutesAt(new Date("2026-01-15T12:00:00Z"), NY), -300);
 });
 
-/**
- * The bug this module exists for.
- *
- * A receptionist in Bengaluru books 10:00. Before the fix the UTC server stored
- * 10:00Z and the ward saw 3:30 pm.
- */
+/** Core case: a 10:00 IST booking must not be stored as 10:00Z. */
 test("10:00 in an IST hospital is 04:30 UTC, not 10:00 UTC", () => {
   const instant = toInstant("2026-09-15", "10:00", IST);
   assert.equal(instant.toISOString(), "2026-09-15T04:30:00.000Z");
@@ -49,11 +44,7 @@ test("a wall-clock time round-trips through the instant unchanged", () => {
   }
 });
 
-/**
- * An early appointment in a positive-offset zone falls on the PREVIOUS UTC day.
- * Storing only the instant and re-deriving the date from it in UTC is how a
- * Tuesday clinic ends up on the Monday list.
- */
+/** Early appointments in positive-offset zones fall on the previous UTC day; derive dates in hospital tz. */
 test("an early IST appointment lands on the previous UTC day and still reads as Tuesday", () => {
   const instant = toInstant("2026-09-15", "04:00", IST);
   assert.equal(instant.toISOString(), "2026-09-14T22:30:00.000Z");
@@ -61,7 +52,7 @@ test("an early IST appointment lands on the previous UTC day and still reads as 
   assert.equal(toCalendarDate(instant, "UTC"), "2026-09-14");
 });
 
-/** The mirror case, which bites every western deployment. */
+/** Mirror case for negative offsets. */
 test("a late New York appointment lands on the next UTC day", () => {
   const instant = toInstant("2026-09-15", "21:00", NY);
   assert.equal(toCalendarDate(instant, "UTC"), "2026-09-16");
@@ -70,8 +61,7 @@ test("a late New York appointment lands on the next UTC day", () => {
 });
 
 test("the weekday comes from the date parts, never from a UTC-parsed Date", () => {
-  // `new Date("2026-09-15")` is UTC midnight, which is Monday evening in New
-  // York — the roster would be looked up for the wrong day.
+  // `new Date("2026-09-15")` is UTC midnight, i.e. Monday evening in New York.
   assert.equal(dayOfWeekFor("2026-09-15"), 2); // Tuesday
   assert.equal(dayOfWeekFor("2026-09-13"), 0); // Sunday
   assert.equal(dayOfWeekFor("2026-09-19"), 6); // Saturday

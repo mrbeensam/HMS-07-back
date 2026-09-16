@@ -1,17 +1,7 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * An addendum.
- *
- * OP-06: once saved, a consultation is immutable, and corrections are recorded
- * as a new note against the same consultation rather than by editing the
- * original. This is that note.
- *
- * It matters that the original stays visible. A record that can be edited after
- * the fact cannot answer the question anyone actually asks of it afterwards —
- * what did the clinician know, and when.
- */
+/** OP-06 addendum: how a signed consultation is corrected without editing the original. */
 const AddendumSchema = new mongoose.Schema(
   {
     text: { type: String, required: true },
@@ -125,14 +115,7 @@ const ConsultationSchema = new mongoose.Schema(
     admissionRecommended: { type: Boolean, default: false },
     admissionReason: { type: String, default: "" },
 
-    /**
-     * The moment the record locks (OP-06).
-     *
-     * A consultation is a draft until it is signed. Drafts exist because a
-     * doctor is interrupted mid-consultation constantly, and losing the
-     * half-written note is worse than allowing a mutable window. Once signed,
-     * nothing in this document changes except the addenda array.
-     */
+    /** Draft until signed (OP-06); after that only `addenda` may change. */
     signedAt: { type: Date, default: null, index: true },
     signedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     signedByName: { type: String, default: "" },
@@ -155,8 +138,7 @@ ConsultationSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
 ConsultationSchema.index({ hospitalId: 1, doctorId: 1, createdAt: -1 });
 // Consultations signed in a date range: the OPD report.
 ConsultationSchema.index({ hospitalId: 1, signedAt: 1 });
-// Recommendations waiting at the admission desk (US-17). Partial: a hospital
-// signs thousands of consultations and recommends admission from few of them.
+// Admission recommendations (US-17). Partial, since few consultations recommend admission.
 ConsultationSchema.index(
   { hospitalId: 1, signedAt: -1 },
   { name: "admission_requests", partialFilterExpression: { admissionRecommended: true } },
@@ -169,17 +151,7 @@ ConsultationSchema.virtual("isSigned").get(function isSigned() {
 ConsultationSchema.set("toJSON", { virtuals: true });
 ConsultationSchema.set("toObject", { virtuals: true });
 
-/**
- * Refuses to change a signed consultation, whatever the caller intended.
- *
- * The service already guards this. The hook is here because the service is one
- * code path and a model is reachable from many — a future maintenance script
- * reaching for `updateOne` should hit a wall rather than quietly rewrite
- * clinical history.
- *
- * `$push` to `addenda` is the single permitted mutation, because that is the
- * mechanism OP-06 prescribes for corrections.
- */
+/** Model-level backstop: a signed consultation only accepts a `$push` to `addenda` (OP-06). */
 function guardSigned(next) {
   const update = this.getUpdate() || {};
   const touchesOnlyAddenda =

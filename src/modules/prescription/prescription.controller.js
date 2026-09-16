@@ -16,13 +16,7 @@ import {
 } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
 const prescriptionController = {
-  /**
-   * The interception, run as each line is added.
-   *
-   * Writes nothing. The prescribing screen calls this while the doctor is still
-   * choosing, which is the entire point of moving the allergy check here from
-   * the dispensing screen.
-   */
+  /** Read-only safety check, called as each line is added so allergies are caught while prescribing. */
   check: asyncHandler(async (req, res) => {
     const result = await prescriptionService.check(req.user, req.validated.body);
     sendSuccess(res, { data: toSafetyDto(result) });
@@ -46,9 +40,7 @@ const prescriptionController = {
       },
     });
 
-    // An override of a critical allergy alert gets its OWN audit entry, at its
-    // own action, so it can be found without reading every prescription. These
-    // are the entries a safety review actually looks for.
+    // Each allergy override gets its own audit action so safety reviews can find it directly.
     for (const line of prescription.lines) {
       if (!line.overrideReason) continue;
       auditService.record(req, {
@@ -109,15 +101,15 @@ const prescriptionController = {
     sendSuccess(res, { data: toPrescriptionDto(prescription) });
   }),
 
-  // ---- Formulary ----------------------------------------------------------
 
+  // ---- Formulary ----------------------------------------------------------
   listMedicines: asyncHandler(async (req, res) => {
     const { page, limit, search, schedule } = req.validated.query;
     const query = { hospitalId: req.user.hospitalId, isDeleted: false, isActive: true };
     if (schedule) query.schedule = schedule;
     if (search) {
       const rx = new RegExp(escapeRegex(search), "i");
-      // Brand, salt or ingredient — a doctor searches by whichever they think in.
+      // Match brand, generic name or ingredient.
       query.$or = [{ name: rx }, { genericName: rx }, { ingredients: rx }];
     }
 

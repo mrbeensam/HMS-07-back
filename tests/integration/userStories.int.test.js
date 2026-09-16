@@ -3,19 +3,12 @@ import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 11 gate — the gaps found checking the implementation against
- * "User Story Hospital Management" v1.0.
- *
- *   US-01  sign in with an employee ID; a session left idle ends
- *   US-04  permissions configured at role level
- *   US-05  dashboard counts: total patients, today's appointments, OPD, admitted
- *   US-17  a doctor's recommendation to admit reaches the admission desk
- *   US-23  a nurse sees the patients on their ward, not only those named to them
- *   US-39  the doctor activity report
- *   US-41  reports export to Excel and PDF
- */
 
+/**
+ * Phase 11 gate: gaps against "User Story Hospital Management" v1.0.
+ * US-01 employee-ID sign-in and idle timeout, US-04 role permissions, US-05 dashboard counts,
+ * US-17 admission recommendations, US-23 ward nurses, US-39 doctor activity, US-41 Excel/PDF.
+ */
 let h;
 let admin;
 let doctor;
@@ -140,10 +133,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// US-01 — sign in with an employee ID
-// ---------------------------------------------------------------------------
 
+// ---- US-01: sign in with an employee ID ----
 test("US-01: an employee ID signs in, whatever its case", async () => {
   const res = ok(await login("doc001", "RajeshPassword123", "doc001-device-01")).data;
   assert.equal(res.user.email, "rajesh@cgh.test");
@@ -189,10 +180,8 @@ test("US-01: an employee ID used at two hospitals asks which one — only once t
   doctor = { ...doctor, accessToken: chosen.accessToken, refreshToken: chosen.refreshToken };
 });
 
-// ---------------------------------------------------------------------------
-// US-01 — session timeout
-// ---------------------------------------------------------------------------
 
+// ---- US-01: session timeout ----
 test("US-01: the idle timeout is a hospital setting between 5 minutes and 8 hours", async () => {
   assert.equal((await api("PATCH", "/hospital", admin.accessToken, { sessionIdleMinutes: 3 })).status, 400);
   assert.equal((await api("PATCH", "/hospital", admin.accessToken, { sessionIdleMinutes: 600 })).status, 400);
@@ -226,10 +215,8 @@ test("US-01: a session left unused past the timeout cannot be refreshed, is ende
   await eventually(() => AuditLogModel.exists({ hospitalId, action: "auth.session.idle" }));
 });
 
-// ---------------------------------------------------------------------------
-// US-04 — permissions at role level
-// ---------------------------------------------------------------------------
 
+// ---- US-04: permissions at role level ----
 const roleSet = async (role) => ok(await api("GET", "/roles", admin.accessToken)).data.find((r) => r.role === role);
 
 test("US-04: every role is listed with its set, its staff and what may be added; the administrator's is fixed", async () => {
@@ -292,9 +279,8 @@ test("US-04: a saved role set is what new staff start with; existing staff keep 
 });
 
 test("US-04: applied to existing staff, the change takes effect on their next request and personal extras survive", async () => {
-  // A personal extra this person was given earlier. Seeded directly: the
-  // escalation guard (rightly) stops an administrator saving a billing
-  // account's whole set, which includes permissions administrators do not hold.
+  // A personal extra, seeded directly: the escalation guard stops an admin saving billing's
+  // whole set, which includes permissions admins do not hold.
   const { UserModel } = await import("../../src/modules/user/user.model.js");
   await UserModel.updateOne({ _id: billing.id }, { $addToSet: { permissions: "inventory.view" } });
   assert.equal((await api("GET", "/beds/board", billing.accessToken)).status, 403);
@@ -326,10 +312,8 @@ test("US-04: an administrator holding no clinical permission can withdraw one fr
   assert.ok(ok(await api("GET", `/users/${doctor.id}`, admin.accessToken)).data.permissions.includes("lab_request.create"));
 });
 
-// ---------------------------------------------------------------------------
-// US-23 — a nurse's ward
-// ---------------------------------------------------------------------------
 
+// ---- US-23: a nurse's ward ----
 test("US-23: only nurses are allocated to wards, and only to this hospital's", async () => {
   const notNurse = await api("PATCH", `/users/${reception.id}`, admin.accessToken, { wardIds: [wardA] });
   assert.equal(notNurse.status, 400);
@@ -362,10 +346,8 @@ test("US-23: a nurse sees everyone on their ward as well as the patients named t
   ok(await api("PATCH", `/users/${nurseWard.id}`, admin.accessToken, { role: "nurse", wardIds: [wardA] }));
 });
 
-// ---------------------------------------------------------------------------
-// US-17 — recommendations to admit
-// ---------------------------------------------------------------------------
 
+// ---- US-17: recommendations to admit ----
 test("US-17: a signed recommendation to admit waits at the admission desk with its reason; a draft does not", async () => {
   recommendations.chitra = await recommend(patients.chitra, "Needs IV diuretics and monitoring");
   const draft = ok(await api("POST", "/consultations", doctor.accessToken, { patientId: patients.dev, type: "opd" }), 201).data.id;
@@ -422,10 +404,8 @@ test("US-17: only the newest recommendation per patient is listed, and a restric
   assert.equal(rows[0].patient.fullName, "Esha Case", "the name is not restricted, so the desk can still find a bed");
 });
 
-// ---------------------------------------------------------------------------
-// US-05 — dashboard counts
-// ---------------------------------------------------------------------------
 
+// ---- US-05: dashboard counts ----
 test("US-05: reception sees total patients, today's appointments and the OPD queue, and nothing inpatient", async () => {
   ok(await api("POST", "/appointments/walk-in", reception.accessToken, { patientId: patients.dev, doctorId: doctor.id, reason: "Fever since morning" }), 201);
   const { tiles } = ok(await api("GET", "/dashboard/summary", reception.accessToken)).data;
@@ -458,10 +438,8 @@ test("US-05: administration sees the counts and never a patient", async () => {
   for (const name of ["Anita", "Bhavna", "Chitra", "Dev", "Esha"]) assert.ok(!JSON.stringify(body).includes(name));
 });
 
-// ---------------------------------------------------------------------------
-// US-39 / US-41 — doctor activity, Excel and PDF
-// ---------------------------------------------------------------------------
 
+// ---- US-39 / US-41: doctor activity, Excel and PDF ----
 test("US-39: doctor activity counts each doctor's work, lists an idle doctor, filters by department and names no patient", async () => {
   const report = ok(await api("GET", `/reports/doctor_activity?from=${today}&to=${today}`, admin.accessToken)).data;
   assert.equal(report.title, "Doctor activity");

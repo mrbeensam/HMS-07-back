@@ -13,9 +13,8 @@ import { breakGlassService } from "../breakglass/breakglass.service.js";
 import { toAccessDto } from "../record/record.controller.js";
 
 /**
- * Restricted records are closed on the ward as well as in the record. A read
- * allowed only because the reader broke the glass is written to the audit
- * trail as emergency access, like every other read under a grant.
+ * Applies record restriction to ward reads; a read allowed only by break-the-glass is audited
+ * as emergency access.
  */
 async function guardWardRead(req, target, description) {
   const access = await breakGlassService.assertCanReadClinical(req.user, target);

@@ -18,24 +18,18 @@ const app = express();
 
 app.disable("x-powered-by");
 
-// The exact number of proxies in front of the API — one on Render, its load
-// balancer. `req.ip` is then the address that proxy saw. Too many hops and a
-// caller can forge X-Forwarded-For, walking through every per-IP limiter and
-// writing any address they like into the audit trail; too few and every
-// request appears to come from the proxy, so one lockout is everyone's.
+// exact proxy hop count: too many lets a caller forge X-Forwarded-For past every
+// per-IP limiter; too few makes every request look like the proxy itself
 app.set("trust proxy", env.TRUST_PROXY_HOPS);
 
-// Pinned rather than left to the default. "simple" parses `?search[$ne]=x` as
-// the literal key "search[$ne]", never as `{ search: { $ne: "x" } }` — an
-// operator object built from a query string is how a NoSQL injection starts,
-// and a later change of default must not quietly bring it back.
+// pinned: "simple" keeps `?search[$ne]=x` a literal key rather than an operator
+// object, so a query string cannot start a NoSQL injection
 app.set("query parser", "simple");
 
 app.use(
   helmet({
-    // The API answers JSON and downloads, never pages. A policy that allows
-    // nothing means a response somehow rendered as HTML — an error body, a
-    // mis-typed download — cannot run script or be framed.
+    // the API answers JSON and downloads only, so deny everything: a response
+    // rendered as HTML by mistake can then neither run script nor be framed
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
@@ -45,9 +39,8 @@ app.use(
         formAction: ["'none'"],
       },
     },
-    // Only where TLS is real. From a developer's http://localhost it is noise,
-    // and from a non-production host on a shared domain it would pin HTTPS on
-    // hosts that never asked for it.
+    // only where TLS is real: from a non-prod host on a shared domain this would
+    // pin HTTPS on hosts that never asked for it
     strictTransportSecurity: env.isProd
       ? { maxAge: 31_536_000, includeSubDomains: true }
       : false,
@@ -60,8 +53,7 @@ app.use(
   cors({
     origin(origin, cb) {
       if (isOriginAllowed(origin, { allowlist, isProd: env.isProd })) return cb(null, true);
-      // A 403 with the error envelope, not a 500 that pages someone about a
-      // browser tab on the wrong domain.
+      // a 403 in the error envelope, not a 500
       return cb(
         new AppError("This origin is not allowed to call the API", 403, {
           code: "CORS_ORIGIN_DENIED",
@@ -73,20 +65,19 @@ app.use(
 );
 
 app.use(express.json({ limit: "2mb" }));
-// JSON is the only body this API reads. Form bodies are parsed flat and small,
-// so `a[b][$gt]=` stays a string key rather than a nested operator object.
+// parsed flat, so `a[b][$gt]=` stays a string key rather than a nested operator
+// object
 app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 
 app.use(requestContextProvider);
 
-// Redaction lives on the root logger (config/logRedaction.js): pino-http
-// ignores a `redact` option when handed an existing logger.
+// redaction lives on the root logger (config/logRedaction.js): pino-http ignores
+// a `redact` option when handed an existing logger
 app.use(
   pinoHttp({
     logger,
     genReqId: (req) => req.id,
-    // A hospital runs hundreds of polls a minute. Successful reads log at
-    // debug; anything that failed keeps its full line.
+    // successful reads log at debug to keep poll traffic out of the way
     customLogLevel(_req, res, err) {
       if (err || res.statusCode >= 500) return "error";
       if (res.statusCode >= 400) return "warn";
@@ -112,12 +103,9 @@ app.use(
   }),
 );
 
-// There is no public `/uploads` mount. It served the upload directory to
-// anyone, with no authentication and no tenant check, at guessable-by-listing
-// paths — and the documents it exists for are identity papers, consent forms
-// and scanned reports. A file route, when one is needed, must go through the
-// tenant gate like every other read of patient data.
 
+// no public `/uploads` mount: uploaded documents are patient data and must be
+// read through an authenticated, tenant-scoped route
 app.get("/health", (_req, res) => {
   const dbState = mongoose.connection.readyState;
   const healthy = dbState === 1;

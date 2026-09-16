@@ -5,51 +5,18 @@ import { LabOrderModel } from "./laboratory.model.js";
 import { AdmissionModel } from "../admission/admission.model.js";
 import { UserModel } from "../user/user.model.js";
 
-/**
- * Critical results escalate until someone acknowledges them.
- *
- * ---------------------------------------------------------------------------
- * Why "it was in the system" is not an endpoint
- * ---------------------------------------------------------------------------
- * A potassium of 7.1 reported at 02:10 to a doctor who has gone off shift sits
- * in an inbox nobody is reading. The report was delivered; the patient was not
- * helped. The safe endpoint is a named clinician saying what they did about it.
- *
- * So an unacknowledged critical result widens its audience every
- * `CRITICAL_RESULT_ESCALATE_MINUTES`:
- *
- *   level 1  at report       the ordering doctor
- *   level 2  one window on   + the assigned nurse and consultant if admitted,
- *                             + every doctor in the ordering department
- *   level 3+ each window on  + every doctor in the hospital (and every nurse,
- *                               if the patient is on a ward)
- *
- * and keeps re-notifying at each window until it is acknowledged.
- *
- * ---------------------------------------------------------------------------
- * Why the sweep is not only a timer
- * ---------------------------------------------------------------------------
- * A free-tier host sleeps an idle process. A safety control that depends on a
- * setInterval in a process that may be asleep is not a safety control. So the
- * sweep also runs whenever anyone opens the critical-results board or the lab
- * queue — the moment there is a human to tell, the overdue escalations fire.
- *
- * Each escalation is CLAIMED with a conditional update on the current level,
- * so two API instances sweeping at once cannot double-escalate one result.
- */
 
+/**
+ * Unacknowledged critical results widen their audience every CRITICAL_RESULT_ESCALATE_MINUTES:
+ * 1 ordering doctor; 2 + nurse, consultant, department; 3+ all doctors (and nurses if admitted).
+ */
 export function escalationWindowMs() {
   return Math.max(1, Number(env.CRITICAL_RESULT_ESCALATE_MINUTES) || 30) * 60000;
 }
 
 /**
- * What travels on the socket: which order, and how far it has escalated.
- *
- * Never the test or the value. From level 2 this reaches whole role rooms —
- * every doctor in the hospital by level 3 — and a room cannot tell a clinician
- * with a reason to see this patient from one a restricted record would refuse.
- * The alert says a critical result is waiting; the result itself is read
- * through the API, where access is checked and the view is audited.
+ * Socket payload: ids and level only, never the test or value, since role rooms are broad.
+ * The result is read through the audited, access-checked API.
  */
 export function criticalPayload(order, level) {
   return {
@@ -122,10 +89,8 @@ export async function recipientsFor(order, level) {
 }
 
 /**
- * Escalate every critical result whose window has passed.
- *
- * `now` is injectable so the tests can move time forward instead of waiting
- * thirty minutes.
+ * Escalate every critical result whose window has passed. Also run on board/queue reads,
+ * as an idle host may sleep the timer. Each step is claimed by a conditional update.
  */
 export async function sweep({ now = new Date(), hospitalId = null } = {}) {
   const cutoff = new Date(now.getTime() - escalationWindowMs());

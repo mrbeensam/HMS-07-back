@@ -11,11 +11,7 @@ const deviceSchema = z.object({
   deviceName: z.string().trim().max(80).optional(),
 });
 
-/**
- * Who is signing in: an email address, or the employee ID printed on the staff
- * badge (US-01 "username"). `email` is still accepted on its own so an app
- * build from before `identifier` existed keeps signing in.
- */
+/** Email or badge employee ID (US-01). A bare `email` is still accepted for older app builds. */
 const identifierFields = {
   identifier: z.string().trim().min(1, "Enter your email or employee ID").max(254).optional(),
   email: emailSchema().optional(),
@@ -45,11 +41,7 @@ export const loginSchema = z.object({
   params: empty,
 });
 
-/**
- * The password travels with the identifier. Without it this endpoint told
- * anyone which hospitals a named person works at — see
- * authService.#accountsMatching.
- */
+/** Requires the password so the endpoint cannot reveal where a named person works. */
 export const hospitalsForEmailSchema = z.object({
   body: withIdentifier(
     z.object({

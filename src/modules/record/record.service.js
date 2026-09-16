@@ -8,18 +8,10 @@ import { AppError } from "../../utils/AppError.js";
 import { PERMISSIONS, userHasPermission } from "../../config/roles.js";
 import { requireHospital } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
+
 /**
- * The electronic medical record.
- *
- * MR-01 asks for one record holding everything known about the patient. MR-02
- * to MR-04 then say that different roles see DIFFERENT parts of it — the nurse
- * sees care-relevant content and not billing, the lab sees what it needs to run
- * and interpret a test, the pharmacist sees allergies and prescriptions but not
- * diagnosis detail.
- *
- * That is implemented by assembling a different record per role, not by
- * fetching everything and hiding some of it. A field that reaches the device
- * has already left the server, and "the UI does not show it" is not a control.
+ * The electronic medical record (MR-01 to MR-04).
+ * Each role's view is assembled server-side; fields a role may not see are never sent.
  */
 
 /** What each role's view of the record contains. */
@@ -40,16 +32,7 @@ const SCOPES = Object.freeze({
     conditions: true,
     labResults: true,
   },
-  /**
-   * MR-03 — identity, the request, the indication, prior results.
-   *
-   * No consultations and no conditions. This scope used to project each
-   * consultation's diagnoses as the "indication", which section 6.4 forbids
-   * outright: laboratory staff "cannot read diagnosis or treatment plans". The
-   * indication the lab needs is the one written on the request itself, which
-   * reaches them on the order — so the record gives them prior results and
-   * nothing clinical beyond that.
-   */
+  /** MR-03 — prior results only. No diagnoses or treatment plans (section 6.4). */
   laboratory: {
     consultations: "none",
     prescriptions: "none",
@@ -77,13 +60,7 @@ export function scopeFor(user) {
   return null;
 }
 
-/**
- * A consultation, trimmed to what a scope may see.
- *
- * `indication` is the interesting one: the laboratory gets the clinical
- * question — why the test was ordered, which is necessary to interpret it —
- * and nothing else. MR-03 grants exactly that and no more.
- */
+/** A consultation, trimmed to what a scope may see. */
 function projectConsultation(c, level) {
   const base = {
     id: String(c._id),
@@ -107,7 +84,7 @@ function projectConsultation(c, level) {
   };
 
   if (level === "indication") {
-    // Presenting complaint only. Never diagnoses — see the laboratory scope.
+    // Presenting complaint only, never diagnoses.
     return { ...base, chiefComplaint: c.chiefComplaint || "" };
   }
 
@@ -121,8 +98,7 @@ function projectConsultation(c, level) {
         type: d.type,
         isPrimary: d.isPrimary,
       })),
-      // The nurse needs the plan and the advice — those ARE the instructions
-      // NU-04 asks for — but not the examination narrative.
+      // Plan and advice (NU-04 instructions), but not the examination narrative.
       treatmentPlan: c.treatmentPlan || "",
       advice: c.advice || "",
       followUpDate: c.followUpDate || "",
@@ -164,13 +140,7 @@ function projectConsultation(c, level) {
   };
 }
 
-/**
- * LB-05: a reported laboratory result, as the record shows it.
- *
- * Reported only — the same rule as signed consultations. A value typed into an
- * in-progress test has not been checked by anyone, and a doctor who reads it
- * off the record will act on it.
- */
+/** LB-05: a reported lab result as the record shows it. Unreported values are never included. */
 function projectLabResult(o) {
   return {
     id: String(o._id),
@@ -224,9 +194,6 @@ function projectPrescription(p) {
     createdAt: p.createdAt,
     status: p.status,
     urgency: p.urgency,
-    // Shaped like every other doctor reference in the API. It was a bare
-    // string here and an object everywhere else, which meant one consumer had
-    // to special-case the record.
     doctor: p.doctorId?.firstName
       ? {
           id: String(p.doctorId._id),
@@ -247,9 +214,7 @@ function projectPrescription(p) {
       instructions: l.instructions,
       quantity: l.quantity,
       status: l.status,
-      // Travels with the line so the pharmacist sees what the prescriber was
-      // shown and what they said about it — the override reason is meaningless
-      // without the alert it overrode.
+      // Alerts travel with the override reason so the pharmacist sees both.
       safetyAlerts: l.safetyAlerts || [],
       overrideReason: l.overrideReason || "",
       overriddenByName: l.overriddenByName || "",
@@ -257,15 +222,7 @@ function projectPrescription(p) {
   };
 }
 
-/**
- * How much of each history the record carries.
- *
- * A patient seen for years has hundreds of consultations and results; the
- * record returns the newest of each and says, per section, whether there is
- * more (`truncated`), so the screen can say "showing the latest 100" rather
- * than implying the list is the whole history. Each list is read one past its
- * limit to know.
- */
+/** Per-section caps. Each list reads limit + 1 to report `truncated`. */
 const RECORD_LIMITS = Object.freeze({
   consultations: 100,
   prescriptions: 100,
@@ -277,14 +234,7 @@ const RECORD_LIMITS = Object.freeze({
 const capped = (list, limit) => ({ rows: list.slice(0, limit), more: list.length > limit });
 
 class RecordService {
-  /**
-   * MR-01: assemble the record.
-   *
-   * Everything is fetched in parallel — a clinician opening a chart during a
-   * consultation is waiting, and serialising five queries is the difference
-   * between a screen that feels instant and one they learn to open early
-   * "because it takes a while", which is how the wrong chart ends up open.
-   */
+  /** MR-01: assemble the record for the user's scope. */
   async forPatient(user, patientId) {
     const hospitalId = user.hospitalId;
     requireHospital(hospitalId, "recordService.forPatient");
@@ -314,14 +264,7 @@ class RecordService {
             hospitalId,
             patientId,
             isDeleted: false,
-            // SIGNED ONLY.
-            //
-            // A draft is a note in progress, attested by nobody. Putting one in
-            // the medical record means a second clinician can read a
-            // half-written thought — a differential the author was about to
-            // rule out, a dose they had not finished checking — and act on it
-            // as though it were a finding. An unsigned note belongs to its
-            // author alone, and reaches them through `my-drafts`.
+            // Signed only: drafts are visible to their author via `my-drafts`.
             signedAt: { $ne: null },
           })
             .populate("doctorId", "firstName lastName designation")
@@ -356,9 +299,7 @@ class RecordService {
             .lean()
         : [],
 
-      // What is still outstanding. Not for the lab's own scope — they have the
-      // queue — but a clinician needs to know a result is on its way before
-      // they order the same test again.
+      // Pending orders, so clinicians do not re-order. The lab uses its own queue.
       scope.labResults && scopeName !== "laboratory"
         ? LabOrderModel.find({
             hospitalId,
@@ -412,12 +353,10 @@ class RecordService {
       })),
       labResults: labReported.map(projectLabResult),
       pendingLabOrders: labPending.map(projectPendingLab),
-      // Distilled from the consultations rather than stored separately, so it
-      // cannot drift from the notes it came out of.
+      // Derived from consultations so it cannot drift from the notes.
       diagnosisHistory: scope.conditions ? this.#diagnosisHistory(consultations) : [],
       chronicConditions: scope.conditions ? patient.chronicConditions || [] : [],
-      // Always present, for every scope. The one piece of clinical data that
-      // must reach everyone who touches the patient.
+      // Allergies are sent to every scope.
       allergies: patient.allergies || [],
       allergiesRecorded: Boolean(patient.allergiesRecorded),
     };
@@ -450,13 +389,7 @@ class RecordService {
     );
   }
 
-  /**
-   * OP-01: the history a doctor needs IN FRONT OF THEM before starting.
-   *
-   * Deliberately a separate, smaller call from the full record. The
-   * consultation screen loads this on open, and it must be fast enough that
-   * nobody starts typing before it arrives.
-   */
+  /** OP-01: compact history loaded when a consultation opens. Kept smaller than the full record. */
   async clinicalContext(user, patientId) {
     const hospitalId = user.hospitalId;
     requireHospital(hospitalId, "recordService.clinicalContext");
@@ -506,8 +439,7 @@ class RecordService {
 
     return {
       access,
-      // OP-01 with LB-05: the last results and what is still pending, in front
-      // of the doctor before they decide what to order.
+      // OP-01 with LB-05: recent results and pending orders.
       recentLabResults: recentLab.map(projectLabResult),
       pendingLabOrders: pendingLab.map(projectPendingLab),
       patient,

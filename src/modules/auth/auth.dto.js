@@ -1,10 +1,4 @@
-/**
- * What the client is told about the signed-in user.
- *
- * `permissions` travels so the app can decide what to draw. It is not a grant —
- * the server re-checks every request against the database record regardless of
- * what the client believes it holds.
- */
+/** Signed-in user DTO. `permissions` is for UI only; the server re-checks every request. */
 export function toAuthUserDto(u, department) {
   return {
     id: String(u._id),

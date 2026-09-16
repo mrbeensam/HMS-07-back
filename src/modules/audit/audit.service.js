@@ -12,15 +12,8 @@ const AUDIT_COUNT_LIMIT = 10_000;
 
 class AuditService {
   /**
-   * Write an entry.
-   *
-   * Fire and forget: callers do not await it and it never throws. That is a
-   * deliberate trade. If the audit write fails, the clinical action it was
-   * describing has already happened — refusing to complete a discharge because
-   * a log insert timed out would be choosing bookkeeping over patient care.
-   * A failed write is logged loudly instead, so the gap is visible in ops.
-   *
-   * The inverse trade would be right for a bank. It is not right for a ward.
+   * Write an entry. Fire and forget: never throws, so an audit failure cannot block
+   * clinical work. Failures are logged as errors.
    */
   record(req, entry) {
     const doc = {
@@ -49,25 +42,16 @@ class AuditService {
     }
 
     AuditLogModel.create(doc).catch((err) => {
-      // Loud, because a silent gap in the audit trail is worse than a noisy one.
       logger.error({ err, action: doc.action }, "AUDIT WRITE FAILED");
     });
   }
 
-  /**
-   * Records an attempt that was refused.
-   *
-   * A denied access is often more interesting than a granted one — it is what a
-   * probe looks like — so refusals are recorded rather than only rejected.
-   */
+  /** Record a refused attempt (outcome "denied"). */
   recordDenied(req, entry) {
     this.record(req, { ...entry, outcome: "denied" });
   }
 
-  /**
-   * An entry for something that happened before a user existed on the request,
-   * such as a failed login. `actor` stands in for `req.user`.
-   */
+  /** Entry with no `req.user` (e.g. failed login); `actor` stands in for it. */
   recordAnonymous(req, { hospitalId, actor, ...entry }) {
     this.record(
       {
@@ -97,9 +81,7 @@ class AuditService {
     const query = { hospitalId };
     if (userId) query.userId = userId;
     if (patientId) query.patientId = patientId;
-    // Escaped: the filter is a prefix match ("auth." finds every sign-in
-    // event), not a pattern language. Unescaped, "(a+)+$" from the audit screen
-    // is a catastrophic-backtracking regex run against the whole trail.
+    // Escaped prefix match; raw user input would allow ReDoS.
     if (action) query.action = new RegExp(`^${escapeRegex(action)}`);
     if (entityType) query.entityType = entityType;
     if (outcome) query.outcome = outcome;
@@ -118,9 +100,7 @@ class AuditService {
       sortBy: "createdAt",
       sortDir: "desc",
       lean: true,
-      // An exact total of a year's unfiltered trail counted over a million keys
-      // on every page turn — most of a second. Past 10,000 (200 pages) the total
-      // is "at least"; a filter makes it exact again.
+      // Count capped for speed; past 10,000 the total is a lower bound.
       countLimit: AUDIT_COUNT_LIMIT,
     });
   }
@@ -128,9 +108,7 @@ class AuditService {
   /** Everyone who has touched one patient's record. */
   async forPatient({ hospitalId, patientId, page, limit }) {
     requireHospital(hospitalId, "auditService.forPatient");
-    // A patient this hospital does not have is not found, the same answer
-    // every other per-patient route gives. An empty trail said nothing, but it
-    // was the one route in the sweep that answered 200 to another hospital's id.
+    // 404 for another hospital's patient, like other per-patient routes.
     if (!(await PatientModel.exists({ _id: patientId, hospitalId }))) {
       throw new AppError("Patient not found", 404);
     }
@@ -148,13 +126,7 @@ class AuditService {
 
 export const auditService = new AuditService();
 
-/**
- * Canonical action verbs.
- *
- * A constant rather than free strings so the audit trail stays queryable. Once
- * three modules have each invented their own spelling of "record viewed",
- * filtering by action stops working and nobody notices until an auditor asks.
- */
+/** Canonical audit action names; use these rather than free strings so filters work. */
 export const AUDIT = Object.freeze({
   // Access
   LOGIN: "auth.login",
@@ -266,7 +238,7 @@ export const AUDIT = Object.freeze({
   PATIENT_RESTRICTION: "patient.access.restriction",
   BREAK_GLASS_REVIEW: "record.breakglass.review",
 
-  // Clinical record — the entries an auditor reads first
+  // Clinical record
   RECORD_VIEW: "record.view",
   RECORD_BREAK_GLASS: "record.breakglass",
 });

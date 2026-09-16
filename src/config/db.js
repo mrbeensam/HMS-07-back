@@ -5,14 +5,8 @@ import { logger } from "./logger.js";
 let transactionsSupported = false;
 
 /**
- * Does this deployment support multi-document transactions?
- *
- * Admission, discharge, dispensing and billing each write several collections
- * that must move together — a bed marked Occupied against an admission that
- * failed to save is a patient the ward cannot find. Where transactions are
- * available we use them; where they are not (a standalone mongod on a dev
- * laptop) the services fall back to sequential writes with compensating
- * cleanup, and say so in the log rather than pretending.
+ * Whether this deployment supports multi-document transactions (replica set or
+ * sharded); services fall back to sequential writes with cleanup when it cannot.
  */
 export function txSupported() {
   return transactionsSupported;
@@ -45,21 +39,8 @@ export async function connectDb(uri = env.MONGODB_URI) {
 }
 
 /**
- * Build every registered model's indexes before the server accepts traffic.
- *
- * Mongoose creates indexes lazily and in the background, so without this a
- * process can start serving while its unique constraints do not yet exist. The
- * consequences here are not cosmetic: the uniqueness of a patient ID, an
- * employee ID and a hospital-scoped email are all enforced by index alone, and
- * two requests arriving in that window are both accepted.
- *
- * The sequence counter made this visible — twenty-five concurrent allocations
- * against a not-yet-built unique index produced several counter documents, each
- * incrementing on its own, and handed the same number to two callers. In
- * production that is two patients sharing a hospital number.
- *
- * Index creation is idempotent, so the cost after the first boot is a round
- * trip per model.
+ * Build every registered model's indexes before the server accepts traffic:
+ * mongoose builds them lazily, so unique constraints would not exist until then.
  */
 export async function ensureIndexes() {
   const models = Object.values(mongoose.models);
@@ -70,9 +51,7 @@ export async function ensureIndexes() {
     .filter(Boolean);
 
   if (failed.length) {
-    // Worth shouting about: the process is running without a constraint it
-    // believes it has. It is not worth refusing to start, because an index
-    // conflict on one collection should not take a hospital offline.
+    // log loudly but keep booting: one bad index should not take the API offline
     for (const f of failed) {
       logger.error({ err: f.reason, model: f.model }, "Index build FAILED — uniqueness not enforced");
     }

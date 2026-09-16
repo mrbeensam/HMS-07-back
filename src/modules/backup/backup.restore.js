@@ -6,16 +6,11 @@ import { EJSON } from "bson";
 
 import { HEADER_BYTES, TAG_BYTES, deriveKey, parseHeader } from "./backup.format.js";
 
-/**
- * Reading an HMS backup back.
- *
- * Two passes. The first decrypts and parses the whole file without writing
- * anything: GCM only proves a file is intact once the last byte has been read,
- * and a restore that had already inserted half a hospital before learning the
- * file was altered would leave a database nobody can trust. The second pass
- * inserts.
- */
 
+/**
+ * Backup restore in two passes: verify the whole file first (GCM only authenticates at the end),
+ * then insert, so a tampered file never half-restores.
+ */
 async function openPlaintext(filePath, passphrase) {
   const { size } = await fs.promises.stat(filePath);
   if (size < HEADER_BYTES + TAG_BYTES) throw new Error("Not an HMS backup file.");
@@ -43,9 +38,8 @@ async function openPlaintext(filePath, passphrase) {
     decipher.destroy();
     gunzip.destroy();
   };
-  // A wrong key or an altered byte surfaces as an error on the decipher when
-  // it finishes; a truncated file, on the gunzip. Either way the line reader
-  // would simply stop — so the failure is raced against the reading.
+  // Bad key/tampering errors on the decipher, truncation on gunzip; the line reader would just
+  // stop, so the failure is raced against reading.
   const failed = new Promise((_, reject) => {
     const refuse = (err) => {
       destroy();
@@ -66,10 +60,7 @@ async function openPlaintext(filePath, passphrase) {
 
 /**
  * Every line, in order. Rejects if the file does not authenticate.
- *
- * The decipher verifies the tag when its input ends, which is before the
- * gunzip after it can end — so a reading that completes has already been
- * authenticated.
+ * The decipher checks the tag before gunzip can end, so a completed read is authenticated.
  */
 async function eachLine(filePath, passphrase, onLine) {
   const { lines, failed, destroy } = await openPlaintext(filePath, passphrase);
@@ -86,10 +77,7 @@ async function eachLine(filePath, passphrase, onLine) {
   }
 }
 
-/**
- * Pass one: authenticate, parse, and count. Returns the manifest, and fails if
- * any collection holds a different number of documents than the manifest says.
- */
+/** Pass one: authenticate, parse and check per-collection counts against the manifest. */
 export async function verifyBackup(filePath, passphrase) {
   let header = null;
   let manifest = null;
@@ -113,11 +101,8 @@ export async function verifyBackup(filePath, passphrase) {
 }
 
 /**
- * Restores a backup into `db`.
- *
- * Refuses a database that already holds data unless `force` — restoring on
- * top of a live hospital mixes two histories. With `force`, documents already
- * present (same _id) are left as they are and reported, never overwritten.
+ * Restores a backup into `db`. Refuses a non-empty database unless `force`;
+ * with `force`, existing _ids are kept and counted as duplicates, never overwritten.
  */
 export async function restoreBackup({ db, filePath, passphrase, force = false, log = () => {} }) {
   if (!force) {

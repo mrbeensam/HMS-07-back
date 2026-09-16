@@ -6,16 +6,8 @@ import { runBackup } from "./backup.service.js";
 const DEFAULT_SCHEDULE = "0 21 * * *";
 
 /**
- * Nightly backup, 21:00 UTC (02:30 in India) unless BACKUP_CRON says otherwise.
- *
- * Only scheduled when a passphrase is configured: a server without one has
- * nowhere safe to write, and a job that fails every night teaches people to
- * ignore the alert. `node-cron` only fires while the process is up, so a host
- * that sleeps should run `npm run backup` from a scheduler instead
- * (docs/BACKUPS.md).
- *
- * A malformed expression falls back to the default rather than throwing out
- * of startup and crash-looping the API.
+ * Nightly backup at 21:00 UTC (02:30 IST) unless BACKUP_CRON is set; only with a passphrase.
+ * Fires only while the process is up; a malformed BACKUP_CRON falls back rather than crash startup.
  */
 export function startBackupCron() {
   if (!env.BACKUP_ENCRYPTION_KEY) {

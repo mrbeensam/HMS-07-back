@@ -54,20 +54,8 @@ const authController = {
         },
       });
     } catch (err) {
-      // A refused sign-in is recorded too. A run of these against one account
-      // is what an attack looks like, and it is invisible if only successes are
-      // logged.
-      //
-      // The hospital is resolved from the email or employee ID when the caller did not name
-      // one, because the audit trail is tenant-scoped and an entry without a
-      // hospital is dropped. Without this lookup, every failed sign-in from the
-      // ordinary login form — which does not send a hospitalId — vanished, and
-      // the one event an administrator most needs to see was the one event
-      // never recorded.
-      //
-      // An email matching no account anywhere has no tenant to file under and
-      // is genuinely not this hospital's business; the rate limiter is what
-      // answers that case.
+      // Audit failed sign-ins (attack signal). Audit is tenant-scoped, so resolve the hospital from
+      // the identifier when none was sent; unknown identifiers are left to the rate limiter.
       let auditHospitalId = hospitalId;
       if (!auditHospitalId) {
         const accounts = await authService.resolveAccounts(identifier).catch(() => []);
@@ -96,8 +84,7 @@ const authController = {
         userAgent: req.headers["user-agent"],
       });
     } catch (err) {
-      // An idle sign-out is an access event an administrator may be asked
-      // about ("was the ward PC left signed in?"), so it is on the trail.
+      // Idle sign-outs are access events, so audit them.
       if (err?.code === "SESSION_IDLE" && err.audit) {
         auditService.recordAnonymous(req, {
           hospitalId: err.audit.hospitalId,
@@ -119,10 +106,8 @@ const authController = {
     const { message, session } = await authService.logout({
       refreshToken: req.validated.body.refreshToken,
     });
-    // The route takes no access token — a client whose access token has
-    // already expired must still be able to sign out — so the session that was
-    // ended is what says who signed out. Before, this read `req.user`, which
-    // is never set here, and no sign-out was ever audited.
+    // No access token on this route (expired clients must sign out), so req.user is unset;
+    // the ended session identifies the actor.
     if (session) {
       auditService.recordAnonymous(req, {
         hospitalId: String(session.hospitalId),

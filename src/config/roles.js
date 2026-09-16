@@ -1,21 +1,6 @@
 /**
- * Roles and permissions — the spine of the whole system.
- *
- * The spec's governing rule is that role decides everything: the dashboard, the
- * left menu and every route derive from the role on the account, and the UI must
- * never show a module the role cannot reach. That is a UI convenience. The real
- * enforcement is here and in `role.middleware.js`, on every request.
- *
- * Two-layer model, because the spec needs both:
- *   - ROLES carry a DEFAULT permission set (AD-02: "Roles carry module
- *     permissions. Changing a role changes what that user sees on next login.")
- *   - A user's stored `permissions` array can then be tuned per person
- *     (Flow 4 step 4: "Adjusts module permissions where the role's default is
- *     not right for this person").
- *
- * A permission a role does not own by default can still be granted to an
- * individual — but never one that is ADMIN_ONLY, and never one the granting
- * admin does not itself hold (the escalation guard in user.service.js).
+ * Roles and permissions. Roles give default permissions (AD-02); each user's stored list can be
+ * tuned per person (Flow 4). Enforced server-side via `role.middleware.js`.
  */
 
 export const ROLES = Object.freeze({
@@ -64,9 +49,7 @@ export const PERMISSIONS = Object.freeze({
   OPD_QUEUE_MANAGE: "opd_queue.manage",
 
   // ---- Clinical ----
-  // The clinical record is split so that "can see the patient" and "can see the
-  // clinical record" are different grants. Reception and billing hold the first
-  // and must never hold the second.
+  // Seeing the patient and seeing the clinical record are separate grants; REC/BIL never get the latter.
   RECORD_VIEW: "record.view",
   CONSULTATION_MANAGE: "consultation.manage",
   PRESCRIPTION_CREATE: "prescription.create",
@@ -120,11 +103,7 @@ export const PERMISSIONS = Object.freeze({
 
 const PERMISSION_VALUES = Object.freeze(Object.values(PERMISSIONS));
 
-/**
- * Permissions the administrator alone may hold. They are filtered out of the
- * assignable list, so an admin cannot hand user-management to a receptionist
- * "just for today" and forget.
- */
+/** Held by administrators only; never individually assignable. */
 export const ADMIN_ONLY_PERMISSIONS = Object.freeze([
   PERMISSIONS.MANAGE_USERS,
   PERMISSIONS.MANAGE_ROLES,
@@ -137,11 +116,7 @@ export const ASSIGNABLE_PERMISSIONS = Object.freeze(
 
 const P = PERMISSIONS;
 
-/**
- * Default grant per role — a direct transcription of the spec's permission
- * matrix (section 6). Read the CANNOT column as carefully as the CAN column:
- * the omissions are the design.
- */
+/** Default grant per role, from the spec's permission matrix (section 6). Omissions are deliberate. */
 export const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
   // Demographic only. No clinical record, no prescriptions, no billing.
   [ROLES.RECEPTIONIST]: [
@@ -154,13 +129,8 @@ export const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
     P.TRIAGE_MANAGE,
   ],
 
-  // Full clinical. Explicitly NOT billing — "Billing sees what a service cost,
-  // never why it was ordered" has a mirror: the doctor never sees the amount.
-  //
-  // No APPOINTMENTS_VIEW: section 5.2 gives the Appointment List to REC only and
-  // AP-04 says a doctor "sees only their own appointments" — that is
-  // /appointments/my-schedule (consultation.manage). The OPD queue stays
-  // reachable through OPD_QUEUE_MANAGE (5.2 "OPD Queue: REC, DOC").
+  // Full clinical, no billing. No APPOINTMENTS_VIEW (5.2, AP-04): doctors use my-schedule
+  // and reach the OPD queue via OPD_QUEUE_MANAGE.
   [ROLES.DOCTOR]: [
     P.DASHBOARD_VIEW,
     P.PATIENTS_VIEW,
@@ -226,15 +196,8 @@ export const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
     P.REPORTS_VIEW,
   ],
 
-  // Governance, not clinical. The administrator manages who may see the record
-  // without being able to read it — RECORD_VIEW is deliberately absent, and
-  // `resolvePermissions` does NOT blanket-grant everything to admins the way a
-  // simpler system would.
-  //
-  // No PATIENTS_VIEW and no APPOINTMENTS_VIEW either (Phase 10 sweep): section
-  // 5.2 lists neither patient search nor the appointment list for ADM, section 2
-  // gives the administrator "No — governance only", and the appointment payloads
-  // carry each patient's allergy band. Roster reads go through HOSPITAL_CONFIG.
+  // Governance only: no RECORD_VIEW, PATIENTS_VIEW or APPOINTMENTS_VIEW (sections 2, 5.2).
+  // Roster reads go through HOSPITAL_CONFIG.
   [ROLES.ADMIN]: [
     P.DASHBOARD_VIEW,
     P.BEDS_VIEW,
@@ -249,17 +212,7 @@ export const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
   ],
 });
 
-/**
- * Permissions no administrator may grant themselves or anyone else, because
- * holding them would let governance read the clinical record it governs.
- *
- * This is the one place this system deliberately departs from the reference
- * architecture it is modelled on, where `role === admin` short-circuits every
- * check. Here an administrator is a role like any other: powerful over accounts
- * and configuration, blind to clinical content. Section 6.8 of the spec is
- * explicit — "CANNOT read patient clinical records" — and a blanket admin pass
- * would quietly violate it on every route.
- */
+/** Clinical permissions. Admins get no blanket pass and cannot read clinical records (spec 6.8). */
 export const CLINICAL_PERMISSIONS = Object.freeze([
   P.RECORD_VIEW,
   P.CONSULTATION_MANAGE,
@@ -286,13 +239,7 @@ export function defaultPermissionsFor(role) {
   return [...(ROLE_DEFAULT_PERMISSIONS[role] || [])];
 }
 
-/**
- * What this user actually holds.
- *
- * The stored `permissions` array is authoritative — it is written from the role
- * default at creation and whenever the role changes, then tuned per person. No
- * role short-circuit: see CLINICAL_PERMISSIONS above for why.
- */
+/** The stored `permissions` array is authoritative; no role short-circuit (see CLINICAL_PERMISSIONS). */
 export function resolvePermissions(user) {
   if (!user) return [];
   return Array.isArray(user.permissions) ? user.permissions : [];
@@ -303,7 +250,6 @@ export function userHasPermission(user, permission) {
   return resolvePermissions(user).includes(permission);
 }
 
-/** Does this user hold every permission in the list? */
 export function userHasAllPermissions(user, permissions) {
   const held = resolvePermissions(user);
   return permissions.every((p) => held.includes(p));

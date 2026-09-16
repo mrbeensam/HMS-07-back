@@ -3,17 +3,8 @@ import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelper
 import { clientOpField, clientOpIndex } from "../common/clientOp.js";
 
 /**
- * An appointment, and the OPD queue entry it becomes.
- *
- * One collection rather than two. The queue is not a separate thing a patient
- * joins — it is what an appointment looks like once the patient has arrived,
- * and Flow 1 moves through both without a handoff. Splitting them would mean
- * keeping two records in step for one visit, and the failure mode of that is a
- * patient marked Arrived at the desk and absent from the doctor's list.
- *
- * A walk-in is an appointment booked for now. Same record, same states, same
- * queue — which is also why the doctor's list does not need to merge two
- * sources.
+ * An appointment, which is also its OPD queue entry once the patient arrives.
+ * A walk-in is an appointment booked for now.
  */
 const AppointmentSchema = new mongoose.Schema(
   {
@@ -24,7 +15,7 @@ const AppointmentSchema = new mongoose.Schema(
       index: true,
     },
 
-    /** Human-quotable, printed on the slip the patient carries. */
+    /** Human-readable number printed on the patient's slip. */
     appointmentNumber: { type: String, required: true, index: true },
 
     patientId: {
@@ -46,31 +37,16 @@ const AppointmentSchema = new mongoose.Schema(
       index: true,
     },
 
-    /**
-     * The booking, as the hospital states it.
-     *
-     * These two ARE the appointment. "10:00 on the 15th" is a wall-clock fact
-     * about a building, and storing only an instant means a server in a
-     * different zone reinterprets it — a 10:00 clinic booked in IST displayed
-     * as 15:30 once, which is the bug this shape exists to make impossible.
-     */
+    /** Wall-clock date and time in the hospital's zone: the source of truth. */
     scheduledDate: { type: String, required: true, index: true },
     scheduledTime: { type: String, required: true },
 
-    /**
-     * DERIVED from the two above plus the hospital's timezone. Kept only so
-     * ranges and ordering are one indexed comparison rather than string
-     * arithmetic. Never the source of truth, and never written by hand.
-     */
+    /** Derived from date, time and hospital timezone, for indexed ranges and sorting only. */
     scheduledAt: { type: Date, required: true, index: true },
 
     durationMinutes: { type: Number, default: 15, min: 5, max: 120 },
 
-    /**
-     * Spec section 7.1. Forward through the visit, with two terminal exits.
-     * Transitions are enforced in the service, not here — a model-level guard
-     * cannot see who is asking or why.
-     */
+    /** Spec section 7.1. Transitions are enforced in the service. */
     status: {
       type: String,
       enum: [
@@ -91,15 +67,11 @@ const AppointmentSchema = new mongoose.Schema(
       default: "new",
     },
 
-    /** Why they are here, in the patient's words. Not a diagnosis. */
+    /** Reason for visit in the patient's words, not a diagnosis. */
     reason: { type: String, default: "" },
     notes: { type: String, default: "" },
 
-    /**
-     * Queue token. Allocated on arrival, not on booking — a patient who never
-     * turns up must not consume a number, or the board skips and the waiting
-     * room concludes it is broken.
-     */
+    /** Queue token, allocated on arrival (not booking) so no-shows leave no gaps. */
     tokenNumber: { type: Number, default: null },
     arrivedAt: { type: Date, default: null },
     consultationStartedAt: { type: Date, default: null },
@@ -113,11 +85,7 @@ const AppointmentSchema = new mongoose.Schema(
     cancelledAt: { type: Date, default: null },
     cancelReason: { type: String, default: "" },
 
-    /**
-     * A reschedule is a new appointment linked to the old one, not an edit.
-     * The original is cancelled and keeps its history, so "this was moved twice
-     * and the patient still did not come" stays visible.
-     */
+    /** A reschedule creates a linked new appointment; the original is cancelled, not edited. */
     rescheduledFromId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Appointment",
@@ -146,8 +114,7 @@ AppointmentSchema.index(
   { hospitalId: 1, appointmentNumber: 1 },
   { unique: true, partialFilterExpression: { isDeleted: false } },
 );
-// The doctor's day, and the availability check — by calendar date, so a query
-// for 'Tuesday' cannot drift across a timezone boundary.
+// Doctor's day and availability check, by calendar date (timezone-safe).
 AppointmentSchema.index({ hospitalId: 1, doctorId: 1, scheduledDate: 1, status: 1 });
 // The patient's history.
 AppointmentSchema.index({ hospitalId: 1, patientId: 1, scheduledAt: -1 });
@@ -157,14 +124,7 @@ AppointmentSchema.index({ hospitalId: 1, scheduledDate: 1, status: 1 });
 AppointmentSchema.index({ hospitalId: 1, scheduledAt: 1 });
 AppointmentSchema.index(...clientOpIndex);
 
-/**
- * Allowed transitions.
- *
- * `completed`, `cancelled` and `no_show` are terminal on purpose. Re-opening a
- * completed visit would let a consultation be attached to it after the fact,
- * which is the same problem as editing a saved consultation — the record has to
- * say what happened, in the order it happened.
- */
+/** Allowed transitions. `completed`, `cancelled` and `no_show` are terminal. */
 export const APPOINTMENT_TRANSITIONS = Object.freeze({
   scheduled: ["arrived", "cancelled", "no_show"],
   arrived: ["in_consultation", "cancelled", "no_show"],

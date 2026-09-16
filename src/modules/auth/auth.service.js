@@ -19,28 +19,15 @@ import { sendPasswordResetEmail } from "../../utils/emailService.js";
 import { assertActiveHospital } from "../../middlewares/auth.js";
 
 /**
- * A bcrypt hash of a value nobody knows.
- *
- * Compared against when the email is unknown, so a wrong email and a wrong
- * password take the same time. Without it, response timing tells an attacker
- * which addresses belong to real staff — and hospital staff directories are
- * usually semi-public, which makes the confirmation worth more than it looks.
- *
- * Hashed at the SAME cost as real passwords. It was once fixed at 10 rounds
- * against real hashes at 12: an unknown email answered four times faster than
- * a known one, which is the very signal this exists to remove.
+ * Compared on unknown emails so response timing does not reveal real accounts.
+ * Must use the same cost as real password hashes.
  */
 const DUMMY_HASH = bcrypt.hashSync("no-such-account-placeholder", env.BCRYPT_ROUNDS);
 
 const RESET_CODE_TTL_MINUTES = 15;
 const RESET_MAX_ATTEMPTS = 5;
 
-/**
- * How long the refresh token that was just rotated away is answered with a
- * plain refusal rather than treated as theft. Two tabs, or a retry after a
- * response lost on the wire, present it within a second or two; a stolen copy
- * turns up later.
- */
+/** Window in which the just-rotated refresh token is refused rather than treated as theft. */
 const REFRESH_REUSE_GRACE_MS = 30_000;
 
 const invalidCredentials = () =>
@@ -83,10 +70,7 @@ function expiryFromNow(spec) {
   return new Date(Date.now() + ms);
 }
 
-/**
- * The accounts an identifier names: an email when it contains "@", otherwise
- * an employee ID (US-01 "username"), matched without regard to case.
- */
+/** Email when it contains "@", otherwise employee ID (US-01 username), case-insensitive. */
 function accountsFor(identifier, extra = {}) {
   const value = String(identifier).trim();
   if (value.includes("@")) {
@@ -100,13 +84,8 @@ function accountsFor(identifier, extra = {}) {
 const IDLE_GRACE_MS = 5 * 60_000;
 
 /**
- * How long a session may go without a token refresh before it is treated as
- * abandoned (US-01 session timeout).
- *
- * Never shorter than an access token's life: a client in constant use only
- * refreshes when its access token runs out, so a window shorter than that
- * would sign out the people who are working. The grace covers the gap between
- * expiry and the next request.
+ * Idle session limit (US-01). Never shorter than the access token life, since active
+ * clients only refresh when it expires.
  */
 export function idleWindowMs(minutes) {
   const configured = (Number(minutes) || 30) * 60_000;
@@ -114,15 +93,7 @@ export function idleWindowMs(minutes) {
   return Math.max(configured, accessTtl) + IDLE_GRACE_MS;
 }
 
-/**
- * What is stored for a reset code: an HMAC bound to the account.
- *
- * A plain SHA-256 of a six-digit code is reversed by hashing all million codes,
- * which takes well under a second — so a read of the users collection handed
- * over every outstanding code. Keyed with a server secret and the user id, the
- * stored value is useless without the secret and cannot be precomputed once
- * for every account.
- */
+/** HMAC keyed by server secret and user id; a plain hash of a 6-digit code is trivially reversed. */
 function hashResetCode(userId, code) {
   return crypto
     .createHmac("sha256", env.JWT_REFRESH_SECRET)
@@ -146,13 +117,7 @@ function lockedError(lockedUntil) {
 }
 
 class AuthService {
-  /**
-   * Resolve the account an email belongs to.
-   *
-   * Internal only — used to file a failed sign-in under the right hospital's
-   * audit trail. It is NOT an answer to an unauthenticated caller: that is
-   * `hospitalsForCredentials`, which needs the password first.
-   */
+  /** Internal only: audits failed sign-ins. Never expose to unauthenticated callers. */
   async resolveAccounts(identifier) {
     const users = await accountsFor(identifier)
       .select("hospitalId role isActive")
@@ -181,13 +146,8 @@ class AuthService {
   }
 
   /**
-   * The accounts among `candidates` this password opens, or a refusal.
-   *
-   * A person with accounts at two hospitals is asked which one to use. That
-   * question used to be asked BEFORE the password was checked, and the picker
-   * listed every hospital the address belonged to — so anyone could type a
-   * doctor's email and learn where they work. Now the password is checked
-   * first, and only the hospitals it actually opens are named.
+   * Accounts the password opens, or a refusal. Checked before the hospital picker
+   * so an email alone cannot reveal where someone works.
    */
   async #accountsMatching(candidates, password) {
     const unlocked = candidates.filter((c) => !c.isLocked());
@@ -226,9 +186,7 @@ class AuthService {
       "+passwordHash",
     );
 
-    // More than one match and no hospital named — ask, do not guess. Silently
-    // picking the first would sign a locum into the wrong hospital's patient
-    // list, which is both a data breach and a clinical hazard.
+    // Several matches and no hospital named: ask rather than guess the wrong hospital.
     if (!hospitalId && candidates.length > 1) {
       const matched = await this.#accountsMatching(candidates, password);
       throw new AppError("Choose which hospital to sign in to", 409, {
@@ -245,9 +203,7 @@ class AuthService {
       throw invalidCredentials();
     }
 
-    // Lockout is checked BEFORE the password compare. Checking after would let
-    // an attacker keep testing passwords against a locked account and learn
-    // which one was right from the response.
+    // Lockout before the password compare, so a locked account cannot be probed.
     if (user.isLocked()) throw lockedError(user.lockedUntil);
 
     const ok = await verifyPassword(password, user.passwordHash);
@@ -266,7 +222,6 @@ class AuthService {
     if (!hospital || hospital.isDeleted) throw invalidCredentials();
     await assertActiveHospital(user.hospitalId);
 
-    // Clean slate on success.
     user.failedLoginAttempts = 0;
     user.lockedUntil = null;
     user.lastLoginAt = new Date();
@@ -288,15 +243,8 @@ class AuthService {
   }
 
   /**
-   * Mint a token pair and record the session.
-   *
-   * The device cap counts live sessions. It is checked at login only, never at
-   * refresh: a ward tablet coming back from a power cut must not be told it has
-   * hit a limit, because the person holding it needs the record now and has no
-   * idea what a device slot is.
-   *
-   * Both tokens carry the session id, so signing this device out ends its
-   * access token as well as its refresh token.
+   * Mint a token pair and record the session. Device cap is checked at login only, never
+   * at refresh. Both tokens carry the session id so revoking it ends both.
    */
   async #issueSession(user, { deviceId, deviceName, ip, userAgent }) {
     const limit = env.MAX_DEVICES_PER_USER;
@@ -351,18 +299,8 @@ class AuthService {
   }
 
   /**
-   * Rotate a refresh token, and treat a replay as theft.
-   *
-   * Every refresh issues a new `jti`. A token presented after its jti was
-   * rotated away is either a stolen copy or the legitimate client arriving
-   * second to a thief — and there is no telling which. Both mean the session is
-   * compromised, so it is revoked: the thief's next refresh fails too, and the
-   * real user signs in again, which is the only step that re-establishes who
-   * holds the device.
-   *
-   * The one exception is the immediately previous token within a few seconds
-   * — two tabs refreshing at the same moment — which is refused without
-   * revoking anything.
+   * Rotate a refresh token. A replayed old jti revokes the session as theft, except the
+   * immediately previous one within the grace window (e.g. two tabs), which is just refused.
    */
   async refresh({ refreshToken, ip, userAgent }) {
     let payload;
@@ -418,10 +356,7 @@ class AuthService {
     // refused on each use of one.
     const hospital = await assertActiveHospital(user.hospitalId);
 
-    // US-01 session timeout, held here as well as on the screen. The app signs
-    // an idle screen out itself; this catches the session nobody signed out —
-    // a laptop closed on the ward, a tab left in the background — whose
-    // refresh token would otherwise open the record again days later.
+    // US-01 idle timeout, enforced server-side for sessions nobody signed out.
     const lastUsed = session.lastUsedAt ? new Date(session.lastUsedAt).getTime() : 0;
     if (lastUsed && Date.now() - lastUsed > idleWindowMs(hospital.sessionIdleMinutes)) {
       await SessionModel.updateOne(
@@ -443,10 +378,8 @@ class AuthService {
       throw idle;
     }
 
-    // Conditional on the jti still being the one presented. Two refreshes
-    // racing with the same token otherwise both rotate, and the loser walks
-    // away holding a token that was never stored — which its next refresh
-    // would report as theft.
+    // Conditional on the presented jti so two racing refreshes cannot both rotate
+    // (the loser's next refresh would look like theft).
     const tokenId = randomUUID();
     const rotated = await SessionModel.findOneAndUpdate(
       { _id: session._id, tokenId: payload.jti, revokedAt: null },
@@ -472,11 +405,7 @@ class AuthService {
     };
   }
 
-  /**
-   * Revoke the session a refresh token belongs to. Returns the session, when
-   * one was signed out, so the controller can audit it — the request carries
-   * no access token to say who was signing out.
-   */
+  /** Revoke the token's session and return it for auditing (the request has no access token). */
   async logout({ refreshToken }) {
     if (!refreshToken) return { message: "Signed out", session: null };
     try {
@@ -498,9 +427,7 @@ class AuthService {
       );
       return { message: "Signed out", session };
     } catch {
-      // An expired or malformed token is already unusable. Reporting an error
-      // would leave a client unable to complete a sign-out it can see no way
-      // to fix.
+      // An expired or malformed token is already unusable, so sign-out still succeeds.
       return { message: "Signed out", session: null };
     }
   }
@@ -531,11 +458,8 @@ class AuthService {
   }
 
   /**
-   * Change own password.
-   *
-   * Clears `mustChangePassword`, stamps `passwordChangedAt` — which invalidates
-   * every access token minted before now — and revokes every other session, so
-   * a password changed because it may have leaked actually ends the exposure.
+   * Change own password. Stamping `passwordChangedAt` invalidates older access tokens;
+   * other sessions are revoked.
    */
   async changePassword({
     userId,
@@ -570,18 +494,8 @@ class AuthService {
       { revokedAt: new Date(), revokedReason: "password changed" },
     );
 
-    // Hand back a fresh pair for the device that made the change.
-    //
-    // `passwordChangedAt` has just invalidated every token minted before now,
-    // including the one this very request arrived on. Without new tokens the
-    // client's next call is guaranteed to 401, recover through the refresh
-    // interceptor, and succeed — which works, but means every password change
-    // in the hospital emits a failed-authentication event. That is precisely
-    // the signal used to spot someone attacking an account, and burying it in
-    // predictable noise is how a real attack goes unnoticed.
-    //
-    // Issued only when the caller identified its device; a client that did not
-    // send one gets the message alone and re-authenticates normally.
+    // Fresh tokens for the calling device: its current token was just invalidated, and the
+    // resulting 401 would add noise to failed-auth monitoring. Only when a device id is sent.
     let tokens = null;
     if (keepDeviceId) {
       tokens = await this.#issueSession(user, {
@@ -595,12 +509,7 @@ class AuthService {
     return { message: "Password changed", ...(tokens || {}) };
   }
 
-  /**
-   * Begin a reset.
-   *
-   * Always reports success, whether or not the address is known. Anything else
-   * turns this endpoint into a directory of who works here.
-   */
+  /** Begin a reset. Always reports success so registered emails are not revealed. */
   async requestPasswordReset({ email, hospitalId }) {
     const user = await UserModel.findOne({
       email: String(email).toLowerCase().trim(),
@@ -616,10 +525,7 @@ class AuthService {
       user.resetAttempts = 0;
       await user.save();
 
-      // Not awaited. Delivery takes as long as the mail server does — often
-      // hundreds of milliseconds — and only for addresses that exist, so
-      // awaiting it answered "is this a real account" through the response
-      // time while the body carefully said nothing.
+      // Not awaited: send time would reveal whether the account exists.
       sendPasswordResetEmail({
         to: user.email,
         name: user.firstName,
@@ -633,16 +539,9 @@ class AuthService {
     };
   }
 
-  /**
-   * Complete a reset.
-   *
-   * Resolved by email, never by code — looking a user up *by* the code would
-   * let an attacker guess codes across the whole platform at once rather than
-   * against one account with an attempt limit.
-   */
+  /** Complete a reset. Looked up by email, never by code, so codes cannot be guessed platform-wide. */
   async resetPassword({ email, code, newPassword, hospitalId }) {
-    // The account with a live code, when the address has accounts at more
-    // than one hospital and the caller did not say which.
+    // Picks the account with a live code when the email exists at several hospitals.
     const user = await UserModel.findOne({
       email: String(email).toLowerCase().trim(),
       isDeleted: false,
@@ -681,8 +580,7 @@ class AuthService {
     user.lockedUntil = null;
     await user.save();
 
-    // A reset is the response to a suspected compromise. Everything signed in
-    // as this user stops being signed in.
+    // A reset implies suspected compromise: revoke every session.
     await SessionModel.updateMany(
       { userId: user._id, revokedAt: null },
       { revokedAt: new Date(), revokedReason: "password reset" },

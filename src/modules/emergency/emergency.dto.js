@@ -2,12 +2,8 @@ import { toPatientBannerDto } from "../patient/patient.dto.js";
 import { ESI_LABELS, ESI_TARGET_MINUTES } from "./esi.js";
 
 /**
- * An emergency attendance, shaped by who is looking.
- *
- * Reception runs the front of the department — arrivals, ambulances, who is
- * waiting — and sees the acuity level, because it decides who they call
- * forward. It does not see the triage reasoning, the vital signs or the
- * disposition note. Clinical staff see all of it.
+ * ED visit DTO. Non-clinical viewers (reception) get the ESI level but not triage reasoning,
+ * vitals or disposition notes.
  */
 export function toVisitDto(v, { clinical, row = null } = {}) {
   const patient = v.patientId;

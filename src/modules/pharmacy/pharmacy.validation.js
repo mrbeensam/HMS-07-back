@@ -19,11 +19,7 @@ export const prescriptionIdParamSchema = z.object({
 export const dispenseSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
-    /**
-     * PH-03. A boolean rather than a literal `true` here, so a missing or false
-     * acknowledgement reaches the service and is refused with its own code and
-     * sentence, not a generic validation error.
-     */
+    /** PH-03. Boolean, not literal `true`, so the service refuses `false` with its own error code. */
     allergiesAcknowledged: z.boolean(),
     /** Echoed from the dispensing context. See dispenseRules.allergyFingerprint. */
     allergyFingerprint: z.string().trim().min(8).max(64),
@@ -32,10 +28,7 @@ export const dispenseSchema = z.object({
       .array(
         z.object({
           lineId: objectIdSchema,
-          /**
-           * Batch by batch. There is no free "quantity" without a batch: PH-04
-           * records batch and expiry against everything that is handed over.
-           */
+          /** Quantities are per batch only, so batch and expiry are always recorded (PH-04). */
           allocations: z
             .array(
               z.object({

@@ -35,10 +35,7 @@ export const PATIENT_BANNER_FIELDS =
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const QUEUE_LIMIT = 500;
-/**
- * What a queue row shows. Not the frozen test definition, the results or the
- * stage history, which are most of an order's size and none of its row.
- */
+/** Queue row fields only; excludes the bulky definition, results and stage history. */
 const QUEUE_FIELDS =
   "orderNumber patientId testName testCode sampleType urgency status sampleId requestedAt reportedAt targetMinutes doctorName hasCritical sampleRejections";
 
@@ -50,10 +47,8 @@ function agoText(date, now = Date.now()) {
 }
 
 class LaboratoryService {
-  // =========================================================================
-  // The catalogue
-  // =========================================================================
 
+  // ---- Catalogue ----
   async listTests({ hospitalId, search, category, includeInactive = false }) {
     requireHospital(hospitalId, "laboratoryService.listTests");
     const query = { hospitalId, isDeleted: false };
@@ -100,8 +95,7 @@ class LaboratoryService {
         details: { problems },
       });
     }
-    // Orders already placed keep the definition they were placed against —
-    // see LabOrderSchema.parameters. This change applies from the next order.
+    // Existing orders keep their frozen definition (LabOrderSchema.parameters).
     Object.assign(test, patch);
     await test.save();
     return test;
@@ -119,22 +113,12 @@ class LaboratoryService {
     return { added: missing.map((t) => t.code), skipped: [...have] };
   }
 
-  // =========================================================================
-  // LB-01: ordering
-  // =========================================================================
+
+  // ---- LB-01: ordering ----
 
   /**
-   * A doctor orders one or more tests for a patient.
-   *
-   * "No free-typing of patient identity": the patient is an id taken from the
-   * record the doctor is in. There is no name field on this request to get
-   * wrong, and the consultation or admission it hangs off must belong to the
-   * same patient.
-   *
-   * The duplicate check is a pause, not a refusal. Repeat haemoglobins after a
-   * bleed are right; a second HbA1c four hours after the first is a wasted
-   * venepuncture and a charge the patient pays. The doctor is shown the
-   * earlier order and can proceed.
+   * Order tests for a patient by id (no free-typed identity). A recent duplicate returns 409
+   * which the doctor can override with `acknowledgeDuplicates`.
    */
   async order(actor, data) {
     const hospitalId = actor.hospitalId;
@@ -178,15 +162,7 @@ class LaboratoryService {
       departmentId = departmentId || admission.departmentId || null;
     }
 
-    /**
-     * The ordering doctor's own department when nothing else supplies one.
-     *
-     * An order placed from the patient's record has no consultation or
-     * admission to take a department from. Without this fallback it carried
-     * none, and level-2 escalation — "every doctor in the ordering department"
-     * — then reached nobody new: a critical result widened to exactly the one
-     * doctor who had already not answered.
-     */
+    // Fall back to the doctor's department so level-2 critical escalation has someone to reach.
     departmentId = departmentId || actor.departmentId || null;
 
     const testIds = [...new Set(data.testIds.map(String))];
@@ -336,10 +312,8 @@ class LaboratoryService {
     return updated;
   }
 
-  // =========================================================================
-  // LB-02: the queue
-  // =========================================================================
 
+  // ---- LB-02: queue ----
   async queue({ hospitalId, status, urgency, search, now = new Date() }) {
     requireHospital(hospitalId, "laboratoryService.queue");
     const query = { hospitalId, isDeleted: false };
@@ -357,14 +331,7 @@ class LaboratoryService {
       ];
     }
 
-    /**
-     * Ordered and cut by the database, in the order the queue is worked.
-     *
-     * This used to take 500 active orders in whatever order the index returned
-     * them and sort those. With thousands active — a busy morning, plus samples
-     * never collected — the STAT troponin could be order 501 and simply absent.
-     * Now each tier is read oldest-first from the queue index until 500 rows.
-     */
+    // Each urgency tier is read oldest-first until the limit, so STAT orders are never cut off.
     const rows = [];
     const read = async (filter) => {
       if (rows.length >= QUEUE_LIMIT) return [];
@@ -376,12 +343,7 @@ class LaboratoryService {
         .lean();
     };
 
-    /**
-     * One exception to urgency-then-age: a COMPLETED test holding a critical
-     * value goes to the very top. It is a result nobody but the lab knows
-     * about yet, and "completed but not reported" is the worst place in the
-     * whole lifecycle for a potassium of 7 to sit.
-     */
+    // Completed-but-unreported critical results go first: only the lab knows about them yet.
     const criticalFirst = !status || status === "completed";
     if (criticalFirst) {
       rows.push(...(await read({ ...query, status: "completed", hasCritical: true })).sort(compareQueue));
@@ -416,10 +378,8 @@ class LaboratoryService {
     return { order, prior };
   }
 
-  // =========================================================================
-  // LB-03: stages
-  // =========================================================================
 
+  // ---- LB-03: stages ----
   async advance(actor, id, to, note = "") {
     const hospitalId = actor.hospitalId;
     const order = await this.#load(hospitalId, id);
@@ -431,9 +391,7 @@ class LaboratoryService {
     const set = { status: to, [STAGE_TIMESTAMP[to]]: now };
 
     if (to === "sample_collected") {
-      // Issued at collection, not at order: the accession number is the label
-      // on a tube that exists. A number issued for a sample never taken is a
-      // label that can end up on the wrong one.
+      // Sample number issued at collection, not order, so labels only exist for real tubes.
       set.sampleId = await nextFormattedId(hospitalId, "lab_sample", "SMP");
       set.sampleCollectedByName = actor.name;
     }
@@ -474,8 +432,7 @@ class LaboratoryService {
     }
 
     const updated = await LabOrderModel.findOneAndUpdate(
-      // Conditional on the status we checked. Two technicians pressing the
-      // same button get one transition and one clear conflict.
+      // Conditional on the checked status so concurrent transitions give one winner and a conflict.
       { _id: order._id, hospitalId, status: order.status, isDeleted: false },
       {
         $set: set,
@@ -498,13 +455,7 @@ class LaboratoryService {
     return updated;
   }
 
-  /**
-   * The one step back: the sample is unusable and must be taken again.
-   *
-   * Any results entered from it are discarded — they came from a bad sample
-   * and must not be mistaken for the patient's. The rejection, its reason and
-   * the old accession number stay on the order.
-   */
+  /** Reject an unusable sample: back to requested, entered results discarded, rejection kept. */
   async rejectSample(actor, id, reason) {
     const hospitalId = actor.hospitalId;
     const order = await this.#load(hospitalId, id);
@@ -565,21 +516,12 @@ class LaboratoryService {
     return updated;
   }
 
-  // =========================================================================
-  // LB-04: results
-  // =========================================================================
+
+  // ---- LB-04: results ----
 
   /**
-   * Save results, flagged against the patient's own ranges.
-   *
-   * The client may show flags as values are typed, but the flags STORED are
-   * the ones computed here, from the order's frozen definition and the
-   * patient's sex and age at collection. A browser cannot mark a critical
-   * potassium as normal.
-   *
-   * Invalid values refuse the whole save rather than storing the readable
-   * ones. A half-saved panel where "K: 6,8" was dropped looks complete to the
-   * next person who opens it.
+   * Save results. Flags are always computed server-side from the frozen definition and patient
+   * sex/age at collection. Any invalid value refuses the whole save.
    */
   async saveResults(actor, id, { values, labComment }) {
     const hospitalId = actor.hospitalId;
@@ -662,16 +604,10 @@ class LaboratoryService {
     return { order: updated, interpretation };
   }
 
-  // =========================================================================
-  // LB-05: critical results and the doctor's review
-  // =========================================================================
 
-  /**
-   * A clinician takes responsibility for a critical result.
-   *
-   * A sentence is required. "Seen" is not an action, and the acknowledgement is
-   * what an investigation will read to find out what happened next.
-   */
+  // ---- LB-05: critical results and review ----
+
+  /** A clinician acknowledges a critical result; a note is required. */
   async acknowledgeCritical(actor, id, note) {
     const hospitalId = actor.hospitalId;
     const order = await this.#load(hospitalId, id);
@@ -757,13 +693,7 @@ class LaboratoryService {
     );
   }
 
-  /**
-   * The doctor's results inbox.
-   *
-   * Bucketed, not just listed: an unacknowledged critical result and a normal
-   * TSH from last week are not the same kind of row, and a single
-   * newest-first list puts them one above the other.
-   */
+  /** The doctor's results inbox, bucketed into critical, needs review, reported and pending. */
   async inbox(actor, { scope = "mine", patientId } = {}) {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "laboratoryService.inbox");
@@ -772,13 +702,9 @@ class LaboratoryService {
     if (scope === "mine") base.doctorId = actor.id;
     if (patientId) base.patientId = patientId;
 
-    // Every row but the frozen test definition. The inbox shows results, not the
-    // entry form; the definition was most of a 300-row inbox's size, and an
-    // order opened from here is loaded in full by getById.
+    // Frozen test definitions excluded for size; getById loads the full order.
     const [critical, rows] = await Promise.all([
-      // Every unacknowledged critical in the hospital, not only this doctor's.
-      // Escalation widens the audience to every doctor; they must be able to
-      // see what they are being told about.
+      // All unacknowledged criticals hospital-wide, since escalation reaches every doctor.
       LabOrderModel.find({ hospitalId, isDeleted: false, "critical.status": "unacknowledged" })
         .select("-parameters")
         .populate("patientId", PATIENT_BANNER_FIELDS)
@@ -832,8 +758,8 @@ class LaboratoryService {
     return { pending, criticalOpen };
   }
 
-  // =========================================================================
 
+  // =========================================================================
   async #load(hospitalId, id) {
     requireHospital(hospitalId, "laboratoryService.load");
     const order = await LabOrderModel.findOne({ _id: id, hospitalId, isDeleted: false });

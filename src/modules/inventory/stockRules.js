@@ -1,20 +1,6 @@
 /**
- * Stock rules: expiry, batch allocation and availability.
- *
- * Pure functions, so the rules the gate depends on — "an expired batch cannot
- * be selected by any role", "issuing more than is on hand is blocked" — are
- * testable without a database, and the service can only apply them, not
- * reinterpret them.
- *
- * ---------------------------------------------------------------------------
- * Expiry is a calendar date
- * ---------------------------------------------------------------------------
- * A pack says "EXP 03/2027". That means usable to the end of March 2027, in the
- * hospital's own calendar. It is not an instant: stored as a timestamp it
- * becomes midnight UTC, which in India is 05:30 on the last day and in New York
- * is the previous evening — so the same box would be expired in one branch and
- * not the other. Expiry is stored as "YYYY-MM-DD" and compared as a string
- * against the hospital's today.
+ * Pure stock rules: expiry, FEFO allocation, availability.
+ * Expiry is a "YYYY-MM-DD" calendar date compared as a string with the hospital's today, not an instant.
  */
 
 export const SHORT_DATED_DAYS = 90;
@@ -23,12 +9,8 @@ const pad = (n) => String(n).padStart(2, "0");
 const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
 /**
- * Read an expiry as printed on a pack.
- *
- * Accepts "2027-03-31", "03/2027", "3-2027" and "2027-03". A month-and-year
- * expiry means the LAST day of that month. A two-digit year ("03/27") is
- * refused: it is unambiguous to the person holding the box and meaningless
- * once typed into a system that will still be running in 2127.
+ * Parse a pack expiry: "2027-03-31", "03/2027", "3-2027", "2027-03". Month-year means the last
+ * day of that month. Two-digit years are refused.
  */
 export function normaliseExpiry(input) {
   if (input === null || input === undefined) return null;
@@ -77,13 +59,7 @@ export function expiryStatus(expiryDate, today, shortDatedDays = SHORT_DATED_DAY
 
 const idOf = (b) => String(b._id ?? b.id);
 
-/**
- * Batches that can be handed out, earliest expiry first.
- *
- * First-expiry-first-out is not a preference. Stock that is not rotated this
- * way expires on the shelf, and a pharmacy that routinely finds expired boxes
- * at the back is a pharmacy where one eventually gets handed over.
- */
+/** Non-empty, unexpired batches, earliest expiry first (FEFO). */
 export function usableBatches(batches, today) {
   return batches
     .filter((b) => b.quantityOnHand > 0 && !isExpired(b.expiryDate, today))
@@ -113,11 +89,8 @@ export function planFefo(batches, quantity, today) {
 }
 
 /**
- * Everything wrong with a chosen allocation, as sentences with codes.
- *
- * The pharmacist may pick a batch other than the suggested one — the box in
- * their hand is the box they have. What they may not pick is an expired batch,
- * a batch from another item or another location, or more than it holds.
+ * Validation errors for a chosen allocation. Any batch may be chosen, but not an expired one,
+ * one of another item or location, or more than it holds.
  */
 export function checkAllocations({ batches, allocations, today, itemId = null, location = null }) {
   const errors = [];
@@ -179,12 +152,8 @@ export function checkAllocations({ batches, allocations, today, itemId = null, l
 }
 
 /**
- * PH-02: In Stock, Low Stock or Out of Stock.
- *
- * "Low" means two things and both matter at the counter: fewer than this
- * prescription needs, or at the reorder level. Stock that exists only in
- * expired batches is Out of Stock, and says so — "12 on the shelf" read off a
- * stock report is exactly how an expired box gets promised to a patient.
+ * PH-02 stock status. Low = less than needed or at reorder level. Only-expired stock is
+ * out of stock, with a note saying so.
  */
 export function availability({ usable, needed = 0, reorderLevel = 0, expiredQuantity = 0 }) {
   if (usable <= 0) {

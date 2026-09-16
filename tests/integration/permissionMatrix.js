@@ -1,29 +1,10 @@
 /**
- * The permission matrix, route by route — Phase 10 gate.
+ * Phase 10 permission matrix: every route with the roles whose default permissions pass its gate.
+ * Hand-written on purpose; deriving it from the route files would test code against itself.
  *
- * Every route the API registers is listed here with the roles whose DEFAULT
- * permissions get past its gate, and the specification line that justifies it.
- * `permissionMatrix.int.test.js` calls every entry as every role and fails on
- * any disagreement, and fails again if a route exists that is not listed here
- * (or an entry names a route that no longer exists). A new route cannot ship
- * unclassified.
- *
- * The lists are written out by hand on purpose. Deriving them from the route
- * files would test the code against itself.
- *
- * Entry shape:
- *   method, path   exactly as Express registers them (mount prefix included)
- *   allow          roles that must NOT get 401/403 (400/404/409 are fine —
- *                  validation and lookups run after authorisation)
- *   denyCode       optional { role: code } for a documented domain 403 instead
- *                  of PERMISSION_DENIED
- *   params         optional { param: fixture } — "@patient", "@missing", ...
- *                  resolved by the test from what it seeded
- *   body           request body (default {} for writes — the gate is the point)
- *   spec           the specification line this rests on, or "HMS: <ref>"
- *
- * Section references: "5.x" = SCREEN INVENTORY & ROUTE ACCESS, "6.x" =
- * PERMISSION MATRIX CAN/CANNOT, both in HMS_User_Stories_and_Flows.
+ * Entry: method/path as Express registers them; allow = roles that must not get 401/403;
+ * denyCode = { role: code } for a domain 403; params = { param: "@fixture" }; body (default {});
+ * spec = source line ("5.x" screen access, "6.x" CAN/CANNOT in HMS_User_Stories_and_Flows, or "HMS: <ref>").
  */
 
 export const REC = "receptionist";

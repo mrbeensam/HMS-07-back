@@ -2,20 +2,12 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startHarness, ok, eventually } from "./harness.js";
 
-/**
- * Phase 5 gate — the laboratory, Flow 3.
- *
- *   LB-01  a doctor orders from the record; no free-typed identity; indication required
- *   LB-02  the queue: urgent first, then oldest, with turnaround
- *   LB-03  Requested → Sample Collected → In Progress → Completed → Reported,
- *          forward only, no skipping, reported is final
- *   LB-04  results flagged against the patient's own ranges, server-side
- *   LB-05  the result reaches the record; critical values alert the ordering
- *          doctor and keep escalating until a clinician acknowledges them
- *   6.3/6.4  the doctor cannot enter results; the lab cannot order, cannot
- *          acknowledge, and cannot read diagnoses
- */
 
+/**
+ * Phase 5 gate: the laboratory (Flow 3, LB-01..05, sections 6.3/6.4).
+ * Ordering, queue order, forward-only stages, server-side flagging, critical-result escalation,
+ * and role limits (doctors cannot enter results; the lab cannot order or read diagnoses).
+ */
 let h;
 let admin;
 let doctor;
@@ -149,10 +141,8 @@ after(async () => {
   await h?.stop();
 });
 
-// ---------------------------------------------------------------------------
-// The catalogue
-// ---------------------------------------------------------------------------
 
+// ---- The catalogue ----
 test("the standard catalogue loads once, and loading it again adds nothing", async () => {
   const first = ok(await api("POST", "/laboratory/tests/load-standard", admin.accessToken)).data;
   assert.equal(first.added.length, 14);
@@ -185,10 +175,8 @@ test("a catalogue edit with a mistyped range is refused, in words", async () => 
   assert.ok(res.body.error.details.problems.some((p) => /low 135 is above high 14.5/.test(p)));
 });
 
-// ---------------------------------------------------------------------------
-// LB-01 — ordering
-// ---------------------------------------------------------------------------
 
+// ---- LB-01: ordering ----
 test("section 6.4: laboratory staff cannot order a test", async () => {
   const res = await api("POST", "/laboratory/orders", lab.accessToken, {
     patientId, testIds: [tests.CBC.id], clinicalIndication: "Anaemia screen",
@@ -203,11 +191,7 @@ test("section 6.3: nor can a nurse", async () => {
   assert.equal(res.status, 403);
 });
 
-/**
- * LB-01: "No free-typing of patient identity." A client sending a name next to
- * the id is refused — silently dropping the name would hide a client that
- * believes it is identifying the patient by what somebody typed.
- */
+// Refused rather than ignored: dropping the name would hide a client identifying patients by typed text.
 test("LB-01: an order carrying a typed patient name is refused", async () => {
   const res = await api("POST", "/laboratory/orders", doctor.accessToken, {
     patientId, patientName: "Mohan Das", testIds: [tests.CBC.id], clinicalIndication: "Anaemia screen",
@@ -268,11 +252,7 @@ test("LB-01: one order for two tests creates two orders under one request number
   assert.equal("price" in rft, false, "no price in the doctor's copy of the order either");
 });
 
-/**
- * The duplicate check is a pause, not a refusal. A second RFT an hour after the
- * first is usually a wasted venepuncture — but after dialysis it is exactly
- * right, so the doctor can proceed once they have seen the first.
- */
+// A duplicate is a pause, not a refusal: a repeat RFT after dialysis is legitimate.
 test("LB-01: the same test again inside its window is paused with the earlier order", async () => {
   const res = await api("POST", "/laboratory/orders", doctor.accessToken, {
     patientId, testIds: [tests.RFT.id], clinicalIndication: "Repeat potassium", urgency: "urgent",
@@ -304,10 +284,8 @@ test("LB-01: the doctor can order it anyway, and cancel it before it runs", asyn
   assert.match(cancelled.cancelledByName, /Rajesh/);
 });
 
-// ---------------------------------------------------------------------------
-// LB-02 — the queue
-// ---------------------------------------------------------------------------
 
+// ---- LB-02: the queue ----
 test("section 6.3: a doctor does not work the laboratory queue", async () => {
   assert.equal((await api("GET", "/laboratory/queue", doctor.accessToken)).status, 403);
 });
@@ -325,10 +303,8 @@ test("LB-02: stat requests sort above the older routine one, and cancelled ones 
   assert.equal(typeof row.turnaround.ageMinutes, "number");
 });
 
-// ---------------------------------------------------------------------------
-// LB-03 — stages
-// ---------------------------------------------------------------------------
 
+// ---- LB-03: stages ----
 test("LB-03: a stage cannot be skipped — no result without a collected sample", async () => {
   const res = await api("POST", `/laboratory/orders/${rft.id}/stage`, lab.accessToken, { to: "completed" });
   assert.equal(res.status, 409);
@@ -371,10 +347,8 @@ test("section 6.3: the doctor cannot enter results", async () => {
   assert.equal(res.status, 403);
 });
 
-// ---------------------------------------------------------------------------
-// LB-04 — results
-// ---------------------------------------------------------------------------
 
+// ---- LB-04: results ----
 test("LB-04: the entry form shows this patient's range beside each parameter", async () => {
   const order = ok(await api("GET", `/laboratory/orders/${rft.id}`, lab.accessToken)).data;
   const creat = order.parameters.find((p) => p.code === "CREAT");
@@ -385,10 +359,7 @@ test("LB-04: the entry form shows this patient's range beside each parameter", a
   assert.equal(k.criticalHigh, 6.5);
 });
 
-/**
- * "6,8" is 6.8 in one locale and nothing in another. A half-saved panel where
- * the potassium was quietly dropped looks complete to the next person.
- */
+// "6,8" is locale-dependent; a half-saved panel would look complete to the next person.
 test("LB-04: an unreadable value refuses the whole save", async () => {
   const res = await api("PUT", `/laboratory/orders/${rft.id}/results`, lab.accessToken, {
     values: { UREA: "40", CREAT: "1.0", NA: "138", K: "6,8" },
@@ -424,10 +395,7 @@ test("LB-04: a critical potassium is flagged by the server, not by the browser",
   assert.equal(body.order.results.some((r) => r.code === "CL"), false);
 });
 
-/**
- * The one exception to urgency-then-age. A completed test holding a critical
- * value is a result only the laboratory knows about.
- */
+// The one exception to urgency-then-age: a critical value only the lab knows about yet.
 test("LB-02: a completed test holding a critical value goes to the very top of the queue", async () => {
   ok(await api("POST", `/laboratory/orders/${rft.id}/stage`, lab.accessToken, { to: "completed" }));
   const rows = ok(await api("GET", "/laboratory/queue", lab.accessToken)).data;
@@ -445,8 +413,8 @@ test("Flow 3 step 6: completion records the technician, and freezes the results"
   assert.equal(res.body.error.code, "RESULTS_LOCKED");
 });
 
-// ---- The CBC: an incomplete panel and a bad sample -------------------------
 
+// ---- The CBC: an incomplete panel and a bad sample -------------------------
 test("LB-03: a panel with required values missing cannot be completed", async () => {
   ok(await api("POST", `/laboratory/orders/${cbc.id}/stage`, lab.accessToken, { to: "sample_collected" }));
   ok(await api("POST", `/laboratory/orders/${cbc.id}/stage`, lab.accessToken, { to: "in_progress" }));
@@ -463,10 +431,7 @@ test("LB-03: reporting straight from in progress is a skipped stage", async () =
   assert.equal(res.body.error.code, "STAGE_SKIPPED");
 });
 
-/**
- * The one sanctioned step back. A clotted sample has to be taken again; the
- * results typed from it are discarded, and the rejection stays on the order.
- */
+// The one sanctioned step back; the rejection stays on the order.
 test("LB-03: a clotted sample is rejected back to requested, discarding its results", async () => {
   const before = ok(await api("GET", `/laboratory/orders/${cbc.id}`, lab.accessToken)).data;
   const oldSample = before.sampleId;
@@ -493,10 +458,8 @@ test("LB-03: a completed test cannot have its sample rejected", async () => {
   assert.equal(res.body.error.code, "CANNOT_REJECT_SAMPLE");
 });
 
-// ---------------------------------------------------------------------------
-// LB-05 — reporting, the record, and critical results
-// ---------------------------------------------------------------------------
 
+// ---- LB-05: reporting, the record, and critical results ----
 test("LB-05: a result is not in the record until it is reported", async () => {
   const record = ok(await api("GET", `/records/${patientId}`, doctor.accessToken)).data;
   assert.equal(record.labResults.length, 0);
@@ -556,10 +519,7 @@ test("MR-02: the nurse's record includes lab results", async () => {
   assert.ok(record.labResults.length > 0);
 });
 
-/**
- * Section 6.4: laboratory staff "cannot read diagnosis or treatment plans".
- * This scope used to project consultation diagnoses as the indication.
- */
+// Section 6.4: laboratory staff cannot read diagnoses or treatment plans.
 test("MR-03: the laboratory's record has prior results and no diagnosis or plan", async () => {
   const res = await api("GET", `/records/${patientId}`, lab.accessToken);
   const record = ok(res).data;
@@ -603,8 +563,8 @@ test("the laboratory cannot close its own critical call, and neither can a nurse
   assert.equal((await api("POST", `/laboratory/orders/${rft.id}/acknowledge`, nurse.accessToken, note)).status, 403);
 });
 
-// ---- Escalation -------------------------------------------------------------
 
+// ---- Escalation -------------------------------------------------------------
 test("an unacknowledged critical result is not escalated before its window", async () => {
   const { sweep } = await import("../../src/modules/laboratory/labEscalation.js");
   const escalated = await sweep({ now: new Date(Date.now() + 5 * 60000) });
@@ -658,8 +618,8 @@ test("an acknowledged result stops escalating", async () => {
   assert.equal((await sweep({ now: new Date(Date.now() + 200 * 60000) })).length, 0);
 });
 
-// ---- Abnormal but not critical, and trends ---------------------------------
 
+// ---- Abnormal but not critical, and trends ---------------------------------
 test("an abnormal result waits in the doctor's inbox until reviewed", async () => {
   for (const to of ["sample_collected", "in_progress"]) {
     ok(await api("POST", `/laboratory/orders/${tsh.id}/stage`, lab.accessToken, { to }));
@@ -680,11 +640,7 @@ test("an abnormal result waits in the doctor's inbox until reviewed", async () =
   assert.ok(inbox.reported.some((o) => o.orderNumber === tsh.orderNumber));
 });
 
-/**
- * The trend a range check misses. A repeat renal panel, and the creatinine has
- * risen 41% — the second order shows the first as a prior result, and the rise
- * is called out on its own.
- */
+// Delta check: a repeat renal panel shows the prior result and flags the 41% creatinine rise.
 test("MR-03 and the delta check: a repeat test shows the prior result and the change", async () => {
   const repeat = ok(
     await api("POST", "/laboratory/orders", doctor.accessToken, {
@@ -705,9 +661,8 @@ test("MR-03 and the delta check: a repeat test shows the prior result and the ch
   assert.equal(saved.order.prior.length, 1);
   assert.equal(saved.order.prior[0].orderNumber, rft.orderNumber);
 
-  // Ordered with no consultation behind it — as from the patient's record. It
-  // must still carry the doctor's department, or level-2 escalation for this
-  // order would reach nobody beyond the doctor who had not answered.
+  // Ordered without a consultation, it must still carry the doctor's department,
+  // or level-2 escalation would reach nobody beyond the ordering doctor.
   const { LabOrderModel } = await import("../../src/modules/laboratory/laboratory.model.js");
   const stored = await LabOrderModel.findById(repeat.id);
   assert.equal(String(stored.departmentId), deptId);
@@ -734,10 +689,8 @@ test("an order keeps the definition it was placed against when the catalogue cha
   assert.equal(old.parameters.find((p) => p.code === "K").range.text, "3.5 – 5.1 mmol/L");
 });
 
-// ---------------------------------------------------------------------------
-// Dashboard and audit
-// ---------------------------------------------------------------------------
 
+// ---- Dashboard and audit ----
 test("the dashboard shows pending tests to the lab and doctors, and not to reception", async () => {
   const labTiles = ok(await api("GET", "/dashboard/summary", lab.accessToken)).data.tiles;
   assert.equal(typeof labTiles.lab.pending, "number");

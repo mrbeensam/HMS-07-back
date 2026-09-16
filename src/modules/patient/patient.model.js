@@ -1,13 +1,7 @@
 import mongoose from "mongoose";
 import { softDeleteFields } from "../common/shared-crud/resourceRepositoryHelpers.js";
 
-/**
- * One allergy.
- *
- * Severity drives the alert tier the prescribing screen raises, so it is an
- * enum rather than free text — "severe" and "bad" cannot both mean the same
- * thing to a threshold.
- */
+/** One allergy. Severity is an enum because it drives the prescribing alert tier. */
 const AllergySchema = new mongoose.Schema(
   {
     substance: { type: String, required: true, trim: true },
@@ -17,7 +11,7 @@ const AllergySchema = new mongoose.Schema(
       required: true,
     },
     reaction: { type: String, default: "" },
-    /** Drug, food, environmental — decides which checks it participates in. */
+    /** Decides which safety checks the allergy participates in. */
     category: {
       type: String,
       enum: ["drug", "food", "environmental", "other"],
@@ -39,24 +33,13 @@ const PatientSchema = new mongoose.Schema(
       index: true,
     },
 
-    /**
-     * RG-03: issued by the system on save, never editable afterwards.
-     * Enforced by the service, which strips it from every update payload.
-     */
+    /** RG-03: system-issued, never editable (the service strips it from updates). */
     patientId: { type: String, required: true, index: true },
 
     firstName: { type: String, required: true, trim: true },
     lastName: { type: String, default: "", trim: true },
 
-    /**
-     * RG-02 asks for "age OR date of birth", and that disjunction is real: a
-     * great many patients in an Indian hospital do not know their date of
-     * birth, and forcing one produces a register full of 01-Jan dates that
-     * look precise and are not.
-     *
-     * So both are stored. `ageIsApproximate` is what stops a recorded age from
-     * being read later as a computed one.
-     */
+    /** RG-02: date of birth or a stated approximate age; many patients do not know their DOB. */
     dateOfBirth: { type: Date, default: null },
     approximateAgeYears: { type: Number, default: null, min: 0, max: 130 },
     approximateAgeMonths: { type: Number, default: null, min: 0, max: 11 },
@@ -95,43 +78,26 @@ const PatientSchema = new mongoose.Schema(
       enum: ["aadhaar", "pan", "voter", "passport", "driving_licence", "other", ""],
       default: "",
     },
-    /** Last four digits only. A full Aadhaar number has no business here. */
+    /** Last four digits only; never store a full government ID. */
     governmentIdLast4: { type: String, default: "" },
 
-    // ---- Clinical summary carried on the identity banner -------------------
 
+    // ---- Clinical summary carried on the identity banner -------------------
     allergies: { type: [AllergySchema], default: [] },
 
-    /**
-     * The tri-state that keeps "nobody asked" apart from "asked, and none".
-     *
-     * An empty `allergies` array means nothing on its own. Read together with
-     * this flag it means one of two clinically opposite things, and the banner
-     * renders them differently on purpose. A blank space reads as a negative
-     * finding, which is how a patient with an unrecorded penicillin allergy
-     * gets prescribed penicillin.
-     */
+    /** With an empty `allergies` list, distinguishes "never asked" from "asked, none known". */
     allergiesRecorded: { type: Boolean, default: false },
     allergiesRecordedAt: { type: Date, default: null },
 
     chronicConditions: { type: [String], default: [] },
 
-    /**
-     * Medico-legal case. Carries statutory reporting duties and restricts what
-     * may be released, so it is a flag on the patient rather than a note
-     * somewhere in the record.
-     */
+    /** Medico-legal case: statutory reporting duties and release restrictions apply. */
     isMlc: { type: Boolean, default: false },
     mlcNumber: { type: String, default: "" },
 
     /**
-     * A restricted record — a member of staff as a patient, a public figure,
-     * a sensitive diagnosis.
-     *
-     * Restricted, the clinical record opens only to the treating team; anyone
-     * else must break the glass, with a reason, for a limited time, and is
-     * reviewed. The identity band and allergies are NOT restricted: they are
-     * the safety information that must reach everyone who touches the patient.
+     * Clinical record opens only to the treating team; others must break the glass.
+     * Identity band and allergies stay visible for safety.
      */
     accessRestricted: { type: Boolean, default: false, index: true },
     restrictionReason: { type: String, default: "" },
@@ -173,13 +139,8 @@ PatientSchema.index({ hospitalId: 1, mobile: 1, isDeleted: 1 });
 PatientSchema.index({ hospitalId: 1, alternatePhone: 1, isDeleted: 1 });
 
 /**
- * Case-insensitive, accent-sensitive: "meera" finds "Meera".
- *
- * Name search is an anchored prefix RANGE under this collation, and the two
- * name indexes carry the same collation, so "Mee" reads only the keys that
- * start with it. A case-insensitive regex cannot do that — even anchored, it
- * walks every name key in the hospital — and a query and an index with
- * different collations cannot be used together at all.
+ * Case-insensitive, accent-sensitive. Name queries must use this collation to match the name
+ * indexes; a case-insensitive regex would scan every key.
  */
 export const NAME_COLLATION = Object.freeze({ locale: "en", strength: 2 });
 PatientSchema.index(
@@ -201,13 +162,7 @@ PatientSchema.virtual("fullName").get(function fullName() {
 PatientSchema.set("toJSON", { virtuals: true });
 PatientSchema.set("toObject", { virtuals: true });
 
-/**
- * Age as a hospital writes it.
- *
- * Under two years old, months matter clinically — dosing, developmental
- * milestones and normal vital ranges all change month by month at that age, so
- * "1 year" is not good enough.
- */
+/** Display age; in months (or days) under two years, where it matters clinically. "~" marks stated ages. */
 export function describeAge(patient, asOf = new Date()) {
   if (patient.dateOfBirth) {
     const dob = new Date(patient.dateOfBirth);
@@ -232,7 +187,6 @@ export function describeAge(patient, asOf = new Date()) {
   if (patient.approximateAgeYears !== null && patient.approximateAgeYears !== undefined) {
     const y = patient.approximateAgeYears;
     const m = patient.approximateAgeMonths || 0;
-    // The tilde is the point: it tells the reader this was stated, not derived.
     if (y < 2 && m) return `~${y * 12 + m} months`;
     return `~${y} yr`;
   }

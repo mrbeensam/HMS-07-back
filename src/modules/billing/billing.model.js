@@ -3,19 +3,13 @@ import { BILL_STATUSES, PAYMENT_METHODS } from "./billRules.js";
 
 const ObjectId = mongoose.Schema.Types.ObjectId;
 
+
+
 /** All money in this module is integer paise. See money.js. */
 
-// ---------------------------------------------------------------------------
-// Configuration
-// ---------------------------------------------------------------------------
+// ---- Configuration ----
 
-/**
- * Procedures and services with a set price.
- *
- * Section 7: "Billing staff enter payment, not clinical or pharmacy amounts."
- * So a dressing or an ECG reaches a bill by choosing it from this list, priced
- * by administration — never by typing an amount at the counter.
- */
+/** Admin-priced procedures and services; billing picks from this list, never types amounts (section 7). */
 const ServiceTariffSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },
@@ -46,17 +40,13 @@ const BillingSettingsSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-// ---------------------------------------------------------------------------
-// The bill
-// ---------------------------------------------------------------------------
 
+// ---- Bill ----
 const BillLineSchema = new mongoose.Schema(
   {
     /**
-     * Identity of the charge in its source: "lab:<orderId>",
-     * "dispense:<dispensingId>:<lineId>", "bed:<admissionId>:<movementId>".
-     * A unique index across live bills means one charge is on at most one bill
-     * — even when two clerks bill the same patient at the same moment.
+     * Charge identity, e.g. "lab:<orderId>", "bed:<admissionId>:<movementId>". Uniquely indexed
+     * across live bills so concurrent billing cannot charge twice.
      */
     sourceKey: { type: String, required: true },
     category: {
@@ -91,12 +81,7 @@ const BillSchema = new mongoose.Schema(
     billType: { type: String, enum: ["opd", "ipd"], required: true },
     patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
     admissionId: { type: ObjectId, ref: "Admission", default: null, index: true },
-    /**
-     * The admission's department, or else the consultation's — stamped when
-     * the bill is generated (billDepartment.js). Only the department filter on
-     * the billing report reads it; without it, that filter looked up an
-     * admission and a consultation for every bill in the range.
-     */
+    /** Admission's or consultation's department, stamped at generation for the billing report filter. */
     departmentId: { type: ObjectId, ref: "Department", default: null },
 
     status: { type: String, enum: BILL_STATUSES, default: "draft", index: true },
@@ -119,10 +104,7 @@ const BillSchema = new mongoose.Schema(
       default: [],
     },
 
-    /**
-     * Section 6.6: "Apply a discount without recorded approval ✗".
-     * Requested by billing, decided by someone else, both recorded.
-     */
+    /** Section 6.6: discounts need recorded approval by someone other than the requester. */
     discount: {
       status: { type: String, enum: ["none", "pending", "approved", "rejected"], default: "none" },
       amountPaise: { type: Number, default: 0 },
@@ -169,13 +151,7 @@ BillSchema.index({ hospitalId: 1, finalisedAt: 1 });
 BillSchema.index({ hospitalId: 1, departmentId: 1, finalisedAt: 1 });
 BillSchema.index({ "lines.sourceKey": 1 }, { unique: true, partialFilterExpression: { isVoid: false } });
 
-/**
- * Section 7 at the model: "Finalised bills accept payment, not edits."
- *
- * The service already refuses edits with conditional updates on `status:
- * draft`. This catches every other path — a script, a future endpoint — where it
- * cannot be forgotten. Payment fields and status may still change.
- */
+/** Section 7 backstop: finalised bills accept payment, not charge edits. Payment fields may change. */
 const CHARGE_PATHS = ["lines", "discount", "subtotalPaise", "discountPaise", "taxPaise", "totalPaise", "billType", "patientId", "admissionId"];
 
 BillSchema.post("init", function remember() {
@@ -193,17 +169,10 @@ BillSchema.pre(["deleteOne", "deleteMany", "findOneAndDelete"], function refuse(
   next(new Error("A bill cannot be deleted. A draft can be cancelled; a finalised bill stays."));
 });
 
-// ---------------------------------------------------------------------------
-// Payments
-// ---------------------------------------------------------------------------
 
-/**
- * One payment, and its receipt number.
- *
- * Never deleted. A bounced cheque or a mistaken entry is VOIDED with a reason;
- * the record stays, the bill's balance is restored, and the receipt is marked
- * void rather than disappearing.
- */
+// ---- Payments ----
+
+/** One payment and its receipt. Never deleted or edited, only voided with a reason. */
 const PaymentSchema = new mongoose.Schema(
   {
     hospitalId: { type: ObjectId, ref: "Hospital", required: true, index: true },

@@ -1,20 +1,14 @@
 /**
- * Idempotency for writes replayed from a device that was offline.
- *
- * A nurse charts vitals during a power cut; the tablet queues it; the network
- * returns and the op is pushed. If that push times out on the wire and the
- * tablet retries, the ward must not end up with the same observation twice —
- * duplicated vitals are not a cosmetic problem, they distort a trend and an
- * early-warning score computed from it.
+ * Idempotency for writes replayed from an offline device.
+ * A retried push must not duplicate vitals, which would distort trends and early-warning scores.
  */
 
 export const clientOpIndex = [
   { hospitalId: 1, clientOpId: 1 },
   {
     unique: true,
-    // Partial, not sparse. A sparse compound index still includes documents
-    // where only hospitalId is set, which would make every null clientOpId in
-    // a hospital collide with every other.
+    // Partial, not sparse: a sparse compound index still includes docs with only hospitalId,
+    // so every null clientOpId in a hospital would collide.
     partialFilterExpression: { clientOpId: { $type: "string" } },
   },
 ];

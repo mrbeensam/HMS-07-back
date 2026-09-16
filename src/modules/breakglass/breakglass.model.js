@@ -12,19 +12,8 @@ export const BREAK_GLASS_CATEGORIES = Object.freeze({
 });
 
 /**
- * Emergency access to a restricted record.
- *
- * ---------------------------------------------------------------------------
- * What a grant is, and is not
- * ---------------------------------------------------------------------------
- * It is permission to open ONE patient's record, for a LIMITED time, at the
- * user's OWN scope. A nurse who breaks the glass gets the nursing view of that
- * patient, not a doctor's; a pharmacist gets the pharmacy view. It never
- * elevates a role — it only lifts the restriction on one patient.
- *
- * It is not quiet. Every grant is an audit entry flagged `breakGlass`, every
- * record view under it is flagged too, and every grant sits in a review queue
- * until someone with oversight decides whether it was appropriate.
+ * Break-glass grant: time-limited access to one restricted patient at the user's own role scope.
+ * Every grant and view is audited and queued for review.
  */
 const BreakGlassGrantSchema = new mongoose.Schema(
   {

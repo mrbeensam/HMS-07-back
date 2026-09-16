@@ -7,12 +7,8 @@ import {
 
 class UserRepository {
   /**
-   * By id, unscoped — the one deliberate exception to hospital scoping.
-   *
-   * `authenticate` calls this to resolve the token subject, and at that moment
-   * the hospital is not yet known: it comes back *from* this record rather than
-   * being supplied. Everything downstream is scoped by the hospitalId this
-   * returns. No route handler should call it.
+   * Unscoped by design: `authenticate` learns the hospital from this record.
+   * No route handler should call it.
    */
   async findById(id) {
     return await UserModel.findById(id);
@@ -33,11 +29,7 @@ class UserRepository {
     }).select("+passwordHash +resetCodeHash");
   }
 
-  /**
-   * Across every hospital, for the login screen where the user types only an
-   * email. Returns all matches so the service can decide — the same person may
-   * hold accounts at two hospitals and must be asked which.
-   */
+  /** Every hospital's match for an email; one person may hold accounts at two hospitals. */
   async findByEmailAcrossHospitals(email) {
     return await UserModel.find({
       email: String(email).toLowerCase().trim(),
@@ -95,11 +87,7 @@ class UserRepository {
     );
   }
 
-  /**
-   * Deactivate, never delete. AD-*: "Delete a user — deactivation only, so
-   * history survives." There is deliberately no hard-delete method on this
-   * repository at all.
-   */
+  /** Deactivate only, so history survives; there is deliberately no hard delete. */
   async deactivate(id, hospitalId) {
     requireHospital(hospitalId, "userRepository.deactivate");
     return await UserModel.findOneAndUpdate(
