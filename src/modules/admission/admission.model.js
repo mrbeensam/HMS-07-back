@@ -161,6 +161,8 @@ AdmissionSchema.index({ hospitalId: 1, patientId: 1, admittedAt: -1 });
 // Admissions and discharges in a date range: the admissions and bed-occupancy reports.
 AdmissionSchema.index({ hospitalId: 1, admittedAt: 1 });
 AdmissionSchema.index({ hospitalId: 1, dischargedAt: 1 });
+// Which recommendations (US-17) have already become admissions.
+AdmissionSchema.index({ hospitalId: 1, consultationId: 1 });
 
 /**
  * One patient cannot be admitted twice at once.

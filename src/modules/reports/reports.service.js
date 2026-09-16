@@ -75,6 +75,7 @@ export const REPORTS = Object.freeze({
   billing: { title: "Billing and collections", access: "billing", departmentBasis: "Bills for admissions to, or consultations in, this department." },
   inventory: { title: "Inventory movement", access: "inventory", departmentBasis: "Stock issued to this department." },
   emergency: { title: "Emergency department", access: "admin", departmentBasis: "Attendances treated by doctors in this department." },
+  doctor_activity: { title: "Doctor activity", access: "admin", departmentBasis: "Doctors who belong to this department." },
 });
 
 export function canRun(user, key) {
@@ -131,6 +132,7 @@ class ReportsService {
       case "pharmacy": return this.#pharmacy(ctx);
       case "billing": return this.#billing(ctx);
       case "inventory": return this.#inventory(ctx);
+      case "doctor_activity": return this.#doctorActivity(ctx);
       default: return this.#emergency(ctx);
     }
   }
@@ -742,6 +744,153 @@ class ReportsService {
         rows: [...byDept.values()]
           .sort((a, b) => a.department.localeCompare(b.department))
           .map((r) => ({ ...r, value: Math.round(r.value * 100) / 100 })),
+      },
+    };
+  }
+
+  // ---- Doctor activity ------------------------------------------------------
+  /**
+   * US-39: what each doctor did in the range.
+   *
+   * Attribution follows the record, not the rota: a consultation belongs to
+   * the doctor who wrote it, a prescription or test to the doctor who ordered
+   * it, an admission or discharge to the consultant on it, an emergency
+   * attendance to the doctor it was assigned to. Doctors on the staff list with
+   * nothing in the range are still listed — an idle row is information too.
+   *
+   * It names doctors and never a patient. It is administration's report, as
+   * section 5.5 gives every activity report.
+   */
+  async #doctorActivity({ hospitalId, timeZone, range, departmentId }) {
+    const tenant = toObjectId(hospitalId);
+    const staff = await UserModel.find({ hospitalId, role: "doctor", isDeleted: false, ...(departmentId ? { departmentId } : {}) })
+      .select("firstName lastName departmentId isActive")
+      .lean();
+    const staffIds = staff.map((d) => d._id);
+    const scoped = (field) => (departmentId ? { [field]: { $in: staffIds } } : {});
+
+    // Per doctor, per slice of the range, side by side (see the laboratory report).
+    const perDoctor = (Model, match, dateField, doctorField, extra = {}) =>
+      Promise.all(
+        this.#slices(range).map((part) =>
+          Model.aggregate([
+            { $match: { hospitalId: tenant, ...match, ...scoped(doctorField), [dateField]: part } },
+            { $group: { _id: `$${doctorField}`, count: { $sum: 1 }, ...extra } },
+          ]),
+        ),
+      ).then((parts) => parts.flat());
+
+    const [appointments, consultations, prescriptions, labOrders, admissions, discharges, emergency, names] = await Promise.all([
+      perDoctor(AppointmentModel, { isDeleted: false }, "scheduledAt", "doctorId", {
+        completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+        noShow: { $sum: { $cond: [{ $eq: ["$status", "no_show"] }, 1, 0] } },
+      }),
+      // Grouped by day as well, for the series.
+      Promise.all(
+        this.#slices(range).map((part) =>
+          ConsultationModel.aggregate([
+            { $match: { hospitalId: tenant, isDeleted: false, ...scoped("doctorId"), signedAt: part } },
+            { $group: { _id: { doctor: "$doctorId", day: this.#day("$signedAt", timeZone) }, count: { $sum: 1 } } },
+          ]),
+        ),
+      ).then((parts) => parts.flat()),
+      perDoctor(PrescriptionModel, { isDeleted: false }, "createdAt", "doctorId"),
+      perDoctor(LabOrderModel, { isDeleted: false }, "requestedAt", "doctorId"),
+      perDoctor(AdmissionModel, { isDeleted: false }, "admittedAt", "doctorId"),
+      perDoctor(AdmissionModel, { isDeleted: false }, "dischargedAt", "doctorId"),
+      perDoctor(EmergencyVisitModel, { assignedDoctorId: { $ne: null } }, "arrivedAt", "assignedDoctorId"),
+      this.#departmentNames(hospitalId),
+    ]);
+
+    const rows = new Map();
+    const row = (id) => {
+      const key = String(id);
+      if (!rows.has(key)) {
+        rows.set(key, { id: key, appointments: 0, seen: 0, noShows: 0, consultations: 0, prescriptions: 0, labOrders: 0, admissions: 0, discharges: 0, emergency: 0 });
+      }
+      return rows.get(key);
+    };
+    for (const d of staff) if (d.isActive) row(d._id);
+    for (const g of appointments) {
+      if (!g._id) continue;
+      const r = row(g._id);
+      r.appointments += g.count;
+      r.seen += g.completed;
+      r.noShows += g.noShow;
+    }
+    const perDay = new Map();
+    for (const g of consultations) {
+      if (!g._id.doctor) continue;
+      row(g._id.doctor).consultations += g.count;
+      perDay.set(g._id.day, (perDay.get(g._id.day) ?? 0) + g.count);
+    }
+    const add = (groups, field) => {
+      for (const g of groups) if (g._id) row(g._id)[field] += g.count;
+    };
+    add(prescriptions, "prescriptions");
+    add(labOrders, "labOrders");
+    add(admissions, "admissions");
+    add(discharges, "discharges");
+    add(emergency, "emergency");
+
+    // Names for doctors who did something in the range but have since left
+    // the department filter's staff list (inactive, moved, role changed).
+    const known = new Map(staff.map((d) => [String(d._id), d]));
+    const missing = [...rows.keys()].filter((id) => !known.has(id));
+    if (missing.length) {
+      for (const d of await UserModel.find({ _id: { $in: missing }, hospitalId }).select("firstName lastName departmentId isActive").lean()) {
+        known.set(String(d._id), d);
+      }
+    }
+
+    const table = [...rows.values()]
+      .map((r) => {
+        const d = known.get(r.id);
+        return {
+          doctor: d ? `${d.firstName} ${d.lastName || ""}`.trim() + (d.isActive ? "" : " (inactive)") : "Unknown doctor",
+          department: d?.departmentId ? names.get(String(d.departmentId)) ?? "—" : "—",
+          appointments: r.appointments,
+          seen: r.seen,
+          noShows: r.noShows,
+          consultations: r.consultations,
+          prescriptions: r.prescriptions,
+          labOrders: r.labOrders,
+          admissions: r.admissions,
+          discharges: r.discharges,
+          emergency: r.emergency,
+        };
+      })
+      .sort((a, b) => b.consultations - a.consultations || a.doctor.localeCompare(b.doctor));
+
+    const total = (field) => table.reduce((n, r) => n + r[field], 0);
+    const consulting = table.filter((r) => r.consultations > 0);
+
+    return {
+      summary: [
+        { label: "Doctors with activity", value: table.filter((r) => r.appointments + r.consultations + r.prescriptions + r.labOrders + r.admissions + r.discharges + r.emergency > 0).length },
+        { label: "Consultations signed", value: total("consultations") },
+        { label: "Median consultations per doctor", value: round1(median(consulting.map((r) => r.consultations))) },
+        { label: "Prescriptions written", value: total("prescriptions") },
+        { label: "Lab tests ordered", value: total("labOrders") },
+        { label: "Admissions", value: total("admissions") },
+        { label: "Emergency patients treated", value: total("emergency") },
+      ],
+      series: this.#fillSeries(range, [...perDay].map(([_id, count]) => ({ _id, count }))),
+      table: {
+        columns: [
+          { key: "doctor", label: "Doctor" },
+          { key: "department", label: "Department" },
+          { key: "appointments", label: "Appointments" },
+          { key: "seen", label: "Seen" },
+          { key: "noShows", label: "No-shows" },
+          { key: "consultations", label: "Consultations signed" },
+          { key: "prescriptions", label: "Prescriptions" },
+          { key: "labOrders", label: "Lab tests ordered" },
+          { key: "admissions", label: "Admissions" },
+          { key: "discharges", label: "Discharges" },
+          { key: "emergency", label: "Emergency patients" },
+        ],
+        rows: table,
       },
     };
   }

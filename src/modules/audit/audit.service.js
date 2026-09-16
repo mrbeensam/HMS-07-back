@@ -166,6 +166,11 @@ export const AUDIT = Object.freeze({
   PASSWORD_RESET_COMPLETED: "auth.password.reset.completed",
   ACCOUNT_LOCKED: "auth.account.locked",
   PERMISSION_DENIED: "auth.permission.denied",
+  SESSION_IDLE_TIMEOUT: "auth.session.idle",
+
+  // Roles
+  ROLE_PERMISSIONS_UPDATE: "role.permissions.update",
+  ROLE_PERMISSIONS_RESET: "role.permissions.reset",
 
   // Users
   USER_CREATE: "user.create",
@@ -195,6 +200,7 @@ export const AUDIT = Object.freeze({
   ADMISSION_DISCHARGE: "admission.discharge",
   ADMISSION_NURSE_ASSIGN: "admission.nurse.assign",
   ADMISSION_NEWS2_SCALE: "admission.news2.scale",
+  ADMISSION_REQUEST_CLOSE: "admission.request.close",
 
   // Nursing
   VITALS_RECORD: "nursing.vitals.record",
@@ -252,6 +258,9 @@ export const AUDIT = Object.freeze({
   // Reports
   REPORT_RUN: "report.run",
   REPORT_EXPORT: "report.export",
+
+  // Backups (platform-level; filed under no hospital)
+  BACKUP_RUN: "backup.run",
 
   // Restricted records
   PATIENT_RESTRICTION: "patient.access.restriction",

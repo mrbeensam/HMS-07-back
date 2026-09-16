@@ -5,6 +5,7 @@ import {
   objectIdSchema,
   empty,
 } from "../../utils/validationPrimitives.js";
+import { CLOSURE_OUTCOMES } from "./admissionRequest.model.js";
 
 export const admitSchema = z.object({
   body: z.object({
@@ -91,6 +92,19 @@ export const admissionIdParamSchema = z.object({
 export const assignNurseSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({ nurseId: objectIdSchema }),
+  query: empty,
+});
+
+/**
+ * Closing a recommendation without admitting asks for a sentence, as every
+ * other decision not to act on a clinician's instruction does here.
+ */
+export const closeRequestSchema = z.object({
+  params: z.object({ consultationId: objectIdSchema }),
+  body: z.object({
+    outcome: z.enum(CLOSURE_OUTCOMES),
+    note: z.string().trim().min(3, "Say briefly why this patient is not being admitted").max(500),
+  }),
   query: empty,
 });
 

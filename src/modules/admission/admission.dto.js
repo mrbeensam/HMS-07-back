@@ -102,6 +102,43 @@ export function toAdmissionListDto(a) {
   };
 }
 
+const CLOSURE_LABELS = {
+  patient_declined: "Patient declined admission",
+  referred_elsewhere: "Referred to another hospital",
+  no_longer_needed: "Admission no longer needed",
+  duplicate: "Duplicate recommendation",
+};
+
+export const closureLabel = (outcome) => CLOSURE_LABELS[outcome] || outcome;
+
+/**
+ * A recommendation to admit, as the admission desk sees it (US-17).
+ *
+ * The reason and diagnosis are clinical content. For a restricted record they
+ * are left out — the name and allergies are not restricted, so the desk can
+ * still find the patient a bed, and the doctor admitting opens the record
+ * through the usual gate.
+ */
+export function toAdmissionRequestDto(c) {
+  const p = c.patientId;
+  const restricted = Boolean(p?.accessRestricted);
+  const diagnoses = c.diagnoses || [];
+  const primary = diagnoses.find((d) => d.isPrimary) ?? diagnoses[0];
+  return {
+    consultationId: String(c._id),
+    consultationNumber: c.consultationNumber,
+    recommendedAt: c.signedAt,
+    patient: p && typeof p === "object" && p.patientId ? toPatientBannerDto(p) : { id: String(p) },
+    restricted,
+    reason: restricted ? "" : c.admissionReason || "",
+    diagnosis: restricted ? "" : primary?.description || "",
+    doctor: person(c.doctorId),
+    department: c.departmentId?.name
+      ? { id: String(c.departmentId._id), name: c.departmentId.name }
+      : null,
+  };
+}
+
 export function toAdmissionDto(a) {
   return {
     ...toAdmissionListDto(a),

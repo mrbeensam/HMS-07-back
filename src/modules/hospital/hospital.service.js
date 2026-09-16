@@ -15,6 +15,7 @@ const TENANT_EDITABLE = [
   "gstin",
   "timezone",
   "currency",
+  "sessionIdleMinutes",
 ];
 
 class HospitalService {

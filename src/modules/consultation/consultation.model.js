@@ -155,6 +155,12 @@ ConsultationSchema.index({ hospitalId: 1, patientId: 1, createdAt: -1 });
 ConsultationSchema.index({ hospitalId: 1, doctorId: 1, createdAt: -1 });
 // Consultations signed in a date range: the OPD report.
 ConsultationSchema.index({ hospitalId: 1, signedAt: 1 });
+// Recommendations waiting at the admission desk (US-17). Partial: a hospital
+// signs thousands of consultations and recommends admission from few of them.
+ConsultationSchema.index(
+  { hospitalId: 1, signedAt: -1 },
+  { name: "admission_requests", partialFilterExpression: { admissionRecommended: true } },
+);
 
 ConsultationSchema.virtual("isSigned").get(function isSigned() {
   return Boolean(this.signedAt);

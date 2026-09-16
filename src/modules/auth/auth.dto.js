@@ -22,6 +22,7 @@ export function toAuthUserDto(u, department) {
     departmentName: department?.name || "",
     permissions: u.permissions || [],
     icuAuthorized: Boolean(u.icuAuthorized),
+    wardIds: (u.wardIds || []).map(String),
     mustChangePassword: Boolean(u.mustChangePassword),
     isActive: Boolean(u.isActive),
     registrationNumber: u.registrationNumber || "",
@@ -38,6 +39,7 @@ export function toHospitalDto(h) {
     logoUrl: h.logoUrl || "",
     timezone: h.timezone || "Asia/Kolkata",
     currency: h.currency || "INR",
+    sessionIdleMinutes: h.sessionIdleMinutes || 30,
   };
 }
 

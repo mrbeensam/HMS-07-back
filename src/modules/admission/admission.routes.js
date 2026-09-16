@@ -12,6 +12,7 @@ import {
   admissionIdParamSchema,
   assignNurseSchema,
   news2ScaleSchema,
+  closeRequestSchema,
 } from "./admission.validation.js";
 
 const router = express.Router();
@@ -35,6 +36,15 @@ const VIEW = requirePermission(
 
 // Literal segments before `/:id`, or "my-patients" is captured as an id.
 router.get("/my-patients", requirePermission(PERMISSIONS.NURSING_PATIENTS_VIEW), admissionController.myPatients);
+
+// US-17: whoever admits sees what doctors have recommended.
+router.get("/requests", MANAGE, admissionController.requests);
+router.post(
+  "/requests/:consultationId/close",
+  MANAGE,
+  validateRequest(closeRequestSchema),
+  admissionController.closeRequest,
+);
 
 router.get("/", VIEW, validateRequest(listAdmissionsSchema), admissionController.list);
 router.post("/", MANAGE, validateRequest(admitSchema), admissionController.admit);

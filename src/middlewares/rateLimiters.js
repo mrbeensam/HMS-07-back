@@ -26,9 +26,14 @@ function refused(message) {
 
 const ip = (req) => ipKeyGenerator(req.ip || "");
 
-/** Only a string counts. `{ "$gt": "" }` is refused by validation downstream. */
-const emailOf = (req) =>
-  typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 254) : "";
+/**
+ * The account being tried: an email or an employee ID, whichever was typed.
+ * Only a string counts. `{ "$gt": "" }` is refused by validation downstream.
+ */
+const emailOf = (req) => {
+  const value = typeof req.body?.identifier === "string" ? req.body.identifier : req.body?.email;
+  return typeof value === "string" ? value.trim().toLowerCase().slice(0, 254) : "";
+};
 
 const common = { standardHeaders: "draft-7", legacyHeaders: false };
 
@@ -119,16 +124,23 @@ export const scanLimiter = rateLimit({
   handler: refused("Too many scans in a minute. Wait a moment and scan again."),
 });
 
+const EXPORT_FORMATS = new Set(["csv", "xlsx", "pdf"]);
+
 /**
- * CSV exports, per user. A report runs aggregate queries over the whole
- * range; a script pulling exports in a loop is a denial of service against
- * the hospital's own database, and on-screen reports are not affected.
+ * Exports — CSV, Excel and PDF — per user. A report runs aggregate queries
+ * over the whole range and an export builds a file on top; a script pulling
+ * exports in a loop is a denial of service against the hospital's own
+ * database, and on-screen reports are not affected.
+ *
+ * A refused export (a department of another hospital, a range too long) ran
+ * no query and builds no file, so it does not use up the allowance.
  */
 export const exportLimiter = rateLimit({
   ...common,
   windowMs: 15 * 60_000,
   limit: 30,
-  skip: (req) => req.query?.format !== "csv",
+  skip: (req) => !EXPORT_FORMATS.has(req.query?.format),
+  skipFailedRequests: true,
   keyGenerator: (req) => `user:${req.user?.id || ip(req)}`,
   handler: refused("Too many exports. Wait a few minutes before exporting again."),
 });

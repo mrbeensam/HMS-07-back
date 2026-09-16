@@ -87,10 +87,20 @@ const env = Object.freeze({
   ENFORCE_SUBSCRIPTION: bool("ENFORCE_SUBSCRIPTION", false),
   SUBSCRIPTION_GRACE_DAYS: num("SUBSCRIPTION_GRACE_DAYS", 7),
 
-  // ---- Backups ----
+  // ---- Backups (docs/BACKUPS.md) ----
+  // Nightly backups run only when a passphrase is set: a backup holds every
+  // patient record, and is never written unencrypted.
+  BACKUP_ENCRYPTION_KEY: optional("BACKUP_ENCRYPTION_KEY", ""),
   BACKUP_CRON: optional("BACKUP_CRON", "0 21 * * *"),
   BACKUP_RETENTION_DAYS: num("BACKUP_RETENTION_DAYS", 30),
+  // Failure alerts only. The backup itself is never emailed.
   BACKUP_EMAIL: optional("BACKUP_EMAIL", ""),
+  // Destinations, in order of preference: Google Drive, then a local directory.
+  GOOGLE_DRIVE_CLIENT_ID: optional("GOOGLE_DRIVE_CLIENT_ID", ""),
+  GOOGLE_DRIVE_CLIENT_SECRET: optional("GOOGLE_DRIVE_CLIENT_SECRET", ""),
+  GOOGLE_DRIVE_REFRESH_TOKEN: optional("GOOGLE_DRIVE_REFRESH_TOKEN", ""),
+  BACKUP_DRIVE_FOLDER: optional("BACKUP_DRIVE_FOLDER", "HMS Backups"),
+  BACKUP_DIR: optional("BACKUP_DIR", ""),
 
   // ---- Network ----
   // Proxies between the internet and this process. Render puts one load

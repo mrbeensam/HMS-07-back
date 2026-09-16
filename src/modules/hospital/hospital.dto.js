@@ -20,6 +20,7 @@ export function toHospitalDto(h) {
     gstin: h.gstin || "",
     timezone: h.timezone || "Asia/Kolkata",
     currency: h.currency || "INR",
+    sessionIdleMinutes: h.sessionIdleMinutes || 30,
     approvalStatus: h.approvalStatus,
     subscription: {
       planCode: h.subscription?.planCode || "trial",

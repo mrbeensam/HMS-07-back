@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 import { AdmissionModel } from "./admission.model.js";
+import { AdmissionRequestClosureModel } from "./admissionRequest.model.js";
 import { PatientModel } from "../patient/patient.model.js";
 import { UserModel } from "../user/user.model.js";
 import { BedModel, WardModel, UNAVAILABLE_BED_STATUSES } from "../ward/ward.model.js";
@@ -31,6 +32,24 @@ import {
  * the hospital cannot admit into. So each runs in a transaction where the
  * deployment supports one, and with compensating cleanup where it does not.
  */
+
+/**
+ * How long a doctor's recommendation to admit waits at the desk before it
+ * drops off the list. A fortnight-old recommendation for a patient who never
+ * came back is not a request any more; it is still on the signed consultation.
+ */
+const REQUEST_WINDOW_DAYS = 14;
+
+const REQUEST_PATIENT_FIELDS =
+  "patientId firstName lastName gender dateOfBirth approximateAgeYears approximateAgeMonths allergies allergiesRecorded bloodGroup status isMlc accessRestricted";
+
+/** A nurse's patients: allocated by name, or lying on one of their wards (US-23). */
+function allocationFilter(actor) {
+  const wardIds = actor.wardIds ?? [];
+  return {
+    $or: [{ assignedNurseId: actor.id }, ...(wardIds.length ? [{ wardId: { $in: wardIds } }] : [])],
+  };
+}
 
 /** Claim a free bed. The findOneAndUpdate IS the lock. */
 async function occupyBed({ bedId, hospitalId, patientId, admissionId, session }) {
@@ -435,9 +454,10 @@ class AdmissionService {
     patientId,
     wardType,
     acuity,
+    allocation,
   }) {
     requireHospital(hospitalId, "admissionService.list");
-    const query = { hospitalId, isDeleted: false };
+    const query = { hospitalId, isDeleted: false, ...(allocation ? allocationFilter(allocation) : {}) };
     if (status) query.status = status;
     if (wardId) query.wardId = wardId;
     if (doctorId) query.doctorId = doctorId;
@@ -481,13 +501,144 @@ class AdmissionService {
     });
   }
 
-  /** NU-01: the patients assigned to this nurse for the current shift. */
+  /**
+   * NU-01 / US-23: the patients allocated to this nurse for the shift, and
+   * everyone admitted to a ward the nurse is allocated to.
+   */
   async myPatients(actor) {
     return await this.list({
       hospitalId: actor.hospitalId,
-      nurseId: actor.id,
       status: "admitted",
+      allocation: actor,
     });
+  }
+
+  async myPatientsCount(actor) {
+    requireHospital(actor.hospitalId, "admissionService.myPatientsCount");
+    return await AdmissionModel.countDocuments({
+      hospitalId: actor.hospitalId,
+      isDeleted: false,
+      status: "admitted",
+      ...allocationFilter(actor),
+    });
+  }
+
+  // ---- US-17: recommendations to admit, at the admission desk --------------
+
+  /**
+   * Signed consultations that recommended admission and have not become one.
+   *
+   * Open until one of: an admission is made from the consultation; the
+   * patient is admitted by any route after the recommendation (or is in a bed
+   * already); the desk closes it with a reason; or it passes the window. Only
+   * the newest recommendation per patient is listed — two doctors recommending
+   * the same patient is one bed to find, not two.
+   */
+  async #openRequests(hospitalId, { populate = false } = {}) {
+    requireHospital(hospitalId, "admissionService.openRequests");
+    const since = new Date(Date.now() - REQUEST_WINDOW_DAYS * 86400000);
+
+    let query = ConsultationModel.find({
+      hospitalId,
+      admissionRecommended: true,
+      signedAt: { $gte: since },
+      isDeleted: false,
+    })
+      .select("patientId doctorId departmentId signedAt admissionReason diagnoses consultationNumber")
+      .sort({ signedAt: -1 })
+      .limit(500);
+    if (populate) {
+      query = query
+        .populate("patientId", REQUEST_PATIENT_FIELDS)
+        .populate("doctorId", "firstName lastName designation")
+        .populate("departmentId", "name code");
+    }
+    const consultations = await query.lean();
+    if (!consultations.length) return [];
+
+    const ids = consultations.map((c) => c._id);
+    const patientOf = (c) => String(c.patientId?._id ?? c.patientId);
+    const patientIds = [...new Set(consultations.map(patientOf))];
+
+    const [linked, closed, admissions] = await Promise.all([
+      AdmissionModel.find({ hospitalId, consultationId: { $in: ids } }).select("consultationId").lean(),
+      AdmissionRequestClosureModel.find({ hospitalId, consultationId: { $in: ids } })
+        .select("consultationId")
+        .lean(),
+      AdmissionModel.find({
+        hospitalId,
+        patientId: { $in: patientIds },
+        isDeleted: false,
+        $or: [{ status: "admitted" }, { admittedAt: { $gte: since } }],
+      })
+        .select("patientId admittedAt status")
+        .lean(),
+    ]);
+
+    const done = new Set([...linked, ...closed].map((x) => String(x.consultationId)));
+    const seen = new Set();
+    return consultations.filter((c) => {
+      const patient = patientOf(c);
+      if (seen.has(patient)) return false;
+      seen.add(patient);
+      if (done.has(String(c._id))) return false;
+      return !admissions.some(
+        (a) =>
+          String(a.patientId) === patient &&
+          (a.status === "admitted" || new Date(a.admittedAt) >= new Date(c.signedAt)),
+      );
+    });
+  }
+
+  async admissionRequests(actor) {
+    return await this.#openRequests(actor.hospitalId, { populate: true });
+  }
+
+  async pendingRequestCount(hospitalId) {
+    return (await this.#openRequests(hospitalId)).length;
+  }
+
+  async closeRequest(actor, consultationId, { outcome, note }) {
+    const hospitalId = actor.hospitalId;
+    requireHospital(hospitalId, "admissionService.closeRequest");
+
+    const consultation = await ConsultationModel.findOne({
+      _id: consultationId,
+      hospitalId,
+      admissionRecommended: true,
+      signedAt: { $ne: null },
+      isDeleted: false,
+    })
+      .select("patientId consultationNumber")
+      .lean();
+    if (!consultation) {
+      throw new AppError("No recommendation to admit was found for that consultation", 404);
+    }
+    if (await AdmissionModel.exists({ hospitalId, consultationId })) {
+      throw new AppError("This recommendation has already become an admission", 409, {
+        code: "REQUEST_ALREADY_ADMITTED",
+      });
+    }
+
+    try {
+      await AdmissionRequestClosureModel.create({
+        hospitalId,
+        consultationId,
+        patientId: consultation.patientId,
+        outcome,
+        note: note || "",
+        closedBy: actor.id,
+        closedByName: actor.name || "",
+      });
+    } catch (err) {
+      if (err?.code === 11000) {
+        throw new AppError("This recommendation has already been closed", 409, {
+          code: "REQUEST_ALREADY_CLOSED",
+        });
+      }
+      throw err;
+    }
+    return consultation;
   }
 
   async assignNurse(actor, admissionId, nurseId) {

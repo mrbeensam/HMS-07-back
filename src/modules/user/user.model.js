@@ -63,6 +63,13 @@ const UserSchema = new mongoose.Schema(
      */
     icuAuthorized: { type: Boolean, default: false },
 
+    /**
+     * Wards a nurse works on (US-23: "patients assigned to them or their
+     * ward"). A patient allocated to the nurse by name is theirs wherever they
+     * lie; a ward allocation adds everyone admitted to those wards. Nurses only.
+     */
+    wardIds: { type: [mongoose.Schema.Types.ObjectId], ref: "Ward", default: [] },
+
     // ---- Account state ----
     isActive: { type: Boolean, default: true, index: true },
     /**
@@ -103,6 +110,11 @@ UserSchema.index({ hospitalId: 1, role: 1, isActive: 1 });
 // known, so the per-hospital unique index cannot serve it. Without this each
 // login read every account on the platform.
 UserSchema.index({ email: 1 });
+// Sign-in by employee ID (US-01 "username"), across hospitals for the same
+// reason as email. Case-insensitive, matching how the ID is checked for clashes
+// when an account is created: "n-104" and "N-104" are one person.
+export const EMPLOYEE_ID_COLLATION = Object.freeze({ locale: "en", strength: 2 });
+UserSchema.index({ employeeId: 1 }, { collation: EMPLOYEE_ID_COLLATION });
 
 UserSchema.virtual("fullName").get(function fullName() {
   return `${this.firstName} ${this.lastName}`.trim();

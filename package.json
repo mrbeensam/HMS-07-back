@@ -16,6 +16,8 @@
     "seed:catalog": "node scripts/seedCatalog.mjs",
     "perf:seed": "node scripts/seedVolume.js",
     "perf": "node tests/perf/perf.mjs",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restoreBackup.js",
     "create:platform-admin": "node scripts/createPlatformAdmin.mjs"
   },
   "dependencies": {

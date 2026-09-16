@@ -7,6 +7,7 @@ import { PERMISSIONS as P } from "../../config/roles.js";
 import { objectIdSchema, calendarDateSchema, empty } from "../../utils/validationPrimitives.js";
 import { reportsService, REPORTS } from "./reports.service.js";
 import { toCsv } from "./reportRange.js";
+import { EXPORT_FORMATS, toXlsx, toPdf } from "./reportExport.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
 import { sendSuccess } from "../../utils/response.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
@@ -17,7 +18,7 @@ const runSchema = z.object({
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     departmentId: objectIdSchema.optional(),
-    format: z.enum(["json", "csv"]).default("json"),
+    format: z.enum(["json", ...Object.keys(EXPORT_FORMATS)]).default("json"),
   }),
   body: empty,
 });
@@ -40,23 +41,36 @@ router.get(
     const { key } = req.validated.params;
     const { format, ...filters } = req.validated.query;
     const report = await reportsService.run(req.user, key, filters);
+    const exported = EXPORT_FORMATS[format];
 
     auditService.record(req, {
-      action: format === "csv" ? AUDIT.REPORT_EXPORT : AUDIT.REPORT_RUN,
+      action: exported ? AUDIT.REPORT_EXPORT : AUDIT.REPORT_RUN,
       entityType: "Report",
-      description: `${report.title}, ${report.range.from} to ${report.range.to}${report.department ? `, ${report.department.name}` : ""}${format === "csv" ? " (CSV export)" : ""}`,
-      metadata: { key, ...filters },
+      description: `${report.title}, ${report.range.from} to ${report.range.to}${report.department ? `, ${report.department.name}` : ""}${exported ? ` (${exported.label} export)` : ""}`,
+      metadata: { key, ...filters, ...(exported ? { format } : {}) },
     });
 
-    if (format === "csv") {
-      const filename = `${key}_${report.range.from}_${report.range.to}.csv`;
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-      // A BOM so a spreadsheet reads ₹ and names correctly rather than as mojibake.
-      res.send(String.fromCharCode(0xfeff) + toCsv(report.table.rows, report.table.columns));
+    if (!exported) {
+      sendSuccess(res, { data: report });
       return;
     }
-    sendSuccess(res, { data: report });
+
+    const filename = `${key}_${report.range.from}_${report.range.to}.${exported.extension}`;
+    let body;
+    if (format === "csv") {
+      // A BOM so a spreadsheet reads ₹ and names correctly rather than as mojibake.
+      body = String.fromCharCode(0xfeff) + toCsv(report.table.rows, report.table.columns);
+    } else {
+      const meta = {
+        hospitalName: req.hospital?.name || "Hospital",
+        generatedBy: req.user.name || req.user.email,
+        generatedAt: new Date(),
+      };
+      body = format === "xlsx" ? await toXlsx(report, meta) : await toPdf(report, meta);
+    }
+    res.setHeader("Content-Type", exported.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.send(body);
   }),
 );
 

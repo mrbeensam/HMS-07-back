@@ -1,5 +1,10 @@
 import { admissionService } from "./admission.service.js";
-import { toAdmissionDto, toAdmissionListDto } from "./admission.dto.js";
+import {
+  toAdmissionDto,
+  toAdmissionListDto,
+  toAdmissionRequestDto,
+  closureLabel,
+} from "./admission.dto.js";
 import { auditService, AUDIT } from "../audit/audit.service.js";
 import { breakGlassService } from "../breakglass/breakglass.service.js";
 import { sendSuccess } from "../../utils/response.js";
@@ -104,6 +109,27 @@ const admissionController = {
       data: result.items.map(toAdmissionListDto),
       meta: { total: result.total },
     });
+  }),
+
+  /** US-17: doctors' recommendations to admit, waiting for a bed. */
+  requests: asyncHandler(async (req, res) => {
+    const rows = await admissionService.admissionRequests(req.user);
+    sendSuccess(res, { data: rows.map(toAdmissionRequestDto), meta: { total: rows.length } });
+  }),
+
+  closeRequest: asyncHandler(async (req, res) => {
+    const { consultationId } = req.validated.params;
+    const { outcome, note } = req.validated.body;
+    const consultation = await admissionService.closeRequest(req.user, consultationId, { outcome, note });
+    auditService.record(req, {
+      action: AUDIT.ADMISSION_REQUEST_CLOSE,
+      entityType: "Consultation",
+      entityId: consultationId,
+      patientId: consultation.patientId,
+      description: `Recommendation to admit from ${consultation.consultationNumber} closed — ${closureLabel(outcome)}: ${note}`,
+      metadata: { outcome },
+    });
+    sendSuccess(res, { data: { consultationId, outcome } });
   }),
 
   assignNurse: asyncHandler(async (req, res) => {

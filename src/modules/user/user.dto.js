@@ -23,6 +23,7 @@ export function toUserDto(u) {
     specialization: u.specialization || "",
     qualifications: u.qualifications || "",
     icuAuthorized: Boolean(u.icuAuthorized),
+    wardIds: (u.wardIds || []).map((w) => String(w?._id ?? w)),
     isActive: Boolean(u.isActive),
     mustChangePassword: Boolean(u.mustChangePassword),
     lastLoginAt: u.lastLoginAt || null,

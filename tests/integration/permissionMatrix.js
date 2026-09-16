@@ -96,6 +96,11 @@ export const MATRIX = [
   { method: "POST", path: `${V}/users/:id/activate`, allow: [ADM], params: { id: "@missing" }, spec: "6.8 CAN Activate users" },
   { method: "POST", path: `${V}/users/:id/reset-credential`, allow: [ADM], params: { id: "@missing" }, spec: "6.8 CAN Reset user credentials" },
 
+  // ---- Roles (US-04, User Stories v1.0: permissions configured at role level) ----
+  { method: "GET", path: `${V}/roles`, allow: [ADM], spec: "5.5 Roles & Permissions: ADM; US-04 configure permissions at role level" },
+  { method: "PUT", path: `${V}/roles/:role`, allow: [ADM], params: { role: "@missing" }, spec: "5.5 Roles & Permissions: ADM; 6.8 CANNOT grant beyond their own access (role.service)" },
+  { method: "POST", path: `${V}/roles/:role/reset`, allow: [ADM], params: { role: "@missing" }, spec: "5.5 Roles & Permissions: ADM" },
+
   // ---- Patients (5.2) -----------------------------------------------------
   { method: "POST", path: `${V}/patients/check-duplicates`, allow: [REC], spec: "5.2 Register Patient: REC (RG-01)" },
   { method: "GET", path: `${V}/patients/by-patient-id/:patientId`, allow: [REC, DOC, NUR, LAB, PHA, BIL], params: { patientId: "@patientCode" }, spec: "5.2 Patient Search: REC, DOC, NUR, LAB, PHA, BIL (lookup by quoted ID; BIL gets the demographic shape only)" },
@@ -141,6 +146,8 @@ export const MATRIX = [
 
   // ---- Admissions (5.3) ---------------------------------------------------
   { method: "GET", path: `${V}/admissions/my-patients`, allow: [NUR], spec: "5.4 My Patients (Nursing): NUR; 6.3 CAN see patients assigned for the shift" },
+  { method: "GET", path: `${V}/admissions/requests`, allow: [DOC], spec: "US-17 authorised admission staff access the recommendation; 5.3 Admit Patient: DOC" },
+  { method: "POST", path: `${V}/admissions/requests/:consultationId/close`, allow: [DOC], params: { consultationId: "@missing" }, spec: "US-17; 5.3 Admit Patient: DOC; 6.1 CANNOT admit" },
   { method: "GET", path: `${V}/admissions`, allow: [DOC, NUR], spec: "5.3 Admitted Patients: DOC, NUR" },
   { method: "POST", path: `${V}/admissions`, allow: [DOC], spec: "5.3 Admit Patient: DOC; 6.2 CAN admit; 6.1 CANNOT admit" },
   { method: "GET", path: `${V}/admissions/:id`, allow: [DOC, NUR], params: { id: "@admission" }, spec: "5.3 Admitted Patients: DOC, NUR" },

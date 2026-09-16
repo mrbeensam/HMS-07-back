@@ -24,6 +24,7 @@ import breakGlassRoutes from "../modules/breakglass/breakglass.routes.js";
 import prescriptionRoutes from "../modules/prescription/prescription.routes.js";
 import recordRoutes from "../modules/record/record.routes.js";
 import auditRoutes from "../modules/audit/audit.routes.js";
+import roleRoutes from "../modules/role/role.routes.js";
 
 /**
  * Single router aggregator, mounted at /api/v1.
@@ -66,6 +67,7 @@ gated.use("/hospital", hospitalRoutes);
 gated.use("/departments", departmentRoutes);
 gated.use("/beds", wardRoutes);
 gated.use("/users", userRoutes);
+gated.use("/roles", roleRoutes);
 gated.use("/patients", patientRoutes);
 gated.use("/appointments", appointmentRoutes);
 gated.use("/consultations", consultationRoutes);

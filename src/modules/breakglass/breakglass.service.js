@@ -85,6 +85,18 @@ export async function careRelationship(user, patientId) {
       AdmissionModel.exists({ hospitalId, patientId, assignedNurseId: uid, status: "admitted" }).then(
         (x) => x && "is the patient's assigned nurse",
       ),
+      // US-23: a nurse allocated to a ward cares for everyone on it, not only
+      // the patients allocated to them by name.
+      ...(user.wardIds?.length
+        ? [
+            AdmissionModel.exists({
+              hospitalId,
+              patientId,
+              wardId: { $in: user.wardIds },
+              status: "admitted",
+            }).then((x) => x && "works on the patient's ward"),
+          ]
+        : []),
       EmergencyVisitModel.exists({ hospitalId, patientId, "triage.triagedBy": uid, status: { $in: ACTIVE_ED } }).then(
         (x) => x && "triaged the patient in the emergency department",
       ),

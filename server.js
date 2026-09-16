@@ -11,6 +11,7 @@ import {
   startEscalationTimer,
   stopEscalationTimer,
 } from "./src/modules/laboratory/labEscalation.js";
+import { startBackupCron } from "./src/modules/backup/backup.cron.js";
 
 async function main() {
   fs.mkdirSync(path.resolve(env.UPLOAD_DIR), { recursive: true });
@@ -29,9 +30,13 @@ async function main() {
   // alone is not enough on a host that sleeps idle processes.
   startEscalationTimer();
 
+  // US-47: nightly encrypted backup, when a passphrase is configured.
+  const backupTask = startBackupCron();
+
   const shutdown = (signal) => {
     logger.info(`${signal} received — shutting down`);
     stopEscalationTimer();
+    backupTask?.stop();
     server.close(() => process.exit(0));
     // A request still streaming a PDF export should not hold the process open
     // forever, but it should get a moment to finish.

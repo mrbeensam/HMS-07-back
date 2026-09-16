@@ -331,6 +331,10 @@ const SWEEP = [
     method: "POST", route: "/admissions/:id/discharge", as: "doctor", ids: { id: "admission" }, last: true,
     body: { dischargeSummary: "Treated for pneumonia, afebrile for two days, going home.", dischargeMedication: "None", followUpInstructions: "GP in a week" },
   },
+  {
+    method: "POST", route: "/admissions/requests/:consultationId/close", as: "doctor", ids: { consultationId: "consultSigned" },
+    body: { outcome: "patient_declined", note: "Patient chose to go home" },
+  },
 
   // appointments, roster
   { method: "PATCH", route: "/appointments/roster/:id", as: "admin", ids: { id: "rosterRow" }, body: { slotCapacity: 2 } },
@@ -454,6 +458,10 @@ const SWEEP = [
 const EXCLUDED = {
   "GET /reports/:key":
     "`key` names a report from a fixed enum, not a tenant resource. Its tenant-bearing input is ?departmentId=, covered by the reports test below.",
+  "PUT /roles/:role":
+    "`role` names a role from a fixed enum, not a tenant resource. The set is stored per hospital; the roles test below shows one hospital's edit leaves the other's staff and roles untouched.",
+  "POST /roles/:role/reset":
+    "`role` names a role from a fixed enum, not a tenant resource; covered by the roles test below.",
 };
 
 /**
@@ -485,7 +493,9 @@ const NO_ID_READS = [
   { route: "/consultations/my-drafts", as: "doctor" },
   { route: "/consultations", as: "doctor" },
   { route: "/admissions/my-patients", as: "nurse" },
+  { route: "/admissions/requests", as: "doctor" },
   { route: "/admissions", as: "doctor" },
+  { route: "/roles", as: "admin" },
   { route: "/nursing/observations", as: "nurse", query: () => `?admissionId=${A.admission}` },
   { route: "/nursing/escalations", as: "nurse" },
   { route: "/nursing/notes", as: "nurse", query: () => `?admissionId=${A.admission}` },
@@ -857,16 +867,47 @@ test("read-only checks given another hospital's patient answer nothing about the
 // Reports, audit, break-the-glass, scanning
 // ---------------------------------------------------------------------------
 
-const REPORT_KEYS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency"];
+const REPORT_KEYS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency", "doctor_activity"];
 
-test("reports refuse another hospital's department, as JSON and as CSV", async () => {
+test("reports refuse another hospital's department, as JSON, CSV, Excel and PDF", async () => {
   for (const key of REPORT_KEYS) {
-    for (const format of ["json", "csv"]) {
+    for (const format of ["json", "csv", "xlsx", "pdf"]) {
       const res = await api("GET", `/reports/${key}?departmentId=${B.dept}&format=${format}`, A.admin.accessToken);
       assert.equal(res.status, 404, `${key} ${format}: ${JSON.stringify(res.body).slice(0, 300)}`);
       assertNothingOfB(res, `${key} ${format}`, { allow: [B.dept] });
     }
   }
+});
+
+test("roles: one hospital's role sets change nothing in another, and a report of theirs names no one of ours", async () => {
+  const before = await tenantState(B.hospitalId);
+  const billingRole = ok(await api("GET", "/roles", A.admin.accessToken)).data.find((r) => r.role === "billing");
+  ok(await api("PUT", "/roles/billing", A.admin.accessToken, { permissions: [...billingRole.permissions, "beds.view"], applyToStaff: true }));
+  ok(await api("POST", "/roles/nurse/reset", A.admin.accessToken, { applyToStaff: true }));
+  assert.deepEqual(changedCollections(before, await tenantState(B.hospitalId)), [], "B's roles or staff changed");
+
+  const theirs = ok(await api("GET", "/roles", B.admin.accessToken)).data;
+  assert.equal(theirs.find((r) => r.role === "billing").customised, false);
+  assert.equal(ok(await api("GET", `/users/${B.billingId}`, B.admin.accessToken)).data.permissions.includes("beds.view"), false);
+  assert.equal(ok(await api("GET", `/users/${A.billingId}`, A.admin.accessToken)).data.permissions.includes("beds.view"), true);
+
+  // Staff counts are per hospital.
+  assert.equal(ok(await api("GET", "/roles", A.admin.accessToken)).data.find((r) => r.role === "billing").staff.total, 1);
+  ok(await api("POST", "/roles/billing/reset", A.admin.accessToken, { applyToStaff: true }));
+});
+
+test("the admission desk sees only its own hospital's recommendations to admit", async () => {
+  const { ConsultationModel } = await import("../../src/modules/consultation/consultation.model.js");
+  // Straight to the collection: a signed consultation is immutable through the model, by design.
+  await ConsultationModel.collection.updateMany(
+    { _id: { $in: [new h.mongoose.Types.ObjectId(A.consultSigned), new h.mongoose.Types.ObjectId(B.consultSigned)] } },
+    { $set: { admissionRecommended: true, admissionReason: "Recommended for the tenant sweep" } },
+  );
+  const rows = ok(await api("GET", "/admissions/requests", A.doctor.accessToken)).data;
+  assert.equal(rows.some((r) => r.consultationId === B.consultSigned), false);
+  assertNothingOfB({ body: rows }, "/admissions/requests");
+  const closed = await api("POST", `/admissions/requests/${B.consultSigned}/close`, A.doctor.accessToken, { outcome: "duplicate", note: "Tenant sweep" });
+  assert.equal(closed.status, 404);
 });
 
 test("the audit trail, filtered by another hospital's user or patient, shows none of their entries", async () => {

@@ -4,12 +4,13 @@ import { UserModel, hashPassword } from "./user.model.js";
 import { userRepository } from "./user.repository.js";
 import { SessionModel } from "../auth/session.model.js";
 import { DepartmentModel } from "../department/department.model.js";
+import { WardModel } from "../ward/ward.model.js";
+import { permissionsForRole } from "../role/role.service.js";
 import { AppError } from "../../utils/AppError.js";
 import {
   ROLES,
   ADMIN_ONLY_PERMISSIONS,
   ASSIGNABLE_PERMISSIONS,
-  defaultPermissionsFor,
   isValidRole,
   isValidPermission,
 } from "../../config/roles.js";
@@ -63,6 +64,30 @@ class UserService {
     }
   }
 
+  /**
+   * US-23 ward allocation, checked against this hospital's wards.
+   *
+   * Nurses only: a ward allocation widens whose chart the holder is treated as
+   * caring for (see breakglass.service careRelationship), and no other role
+   * charts on a ward.
+   */
+  async #resolveWards(hospitalId, role, wardIds) {
+    if (!Array.isArray(wardIds) || wardIds.length === 0) return [];
+    if (role !== ROLES.NURSE) {
+      throw new AppError("Only nurses are allocated to wards", 400, {
+        code: "WARD_ALLOCATION_NURSES_ONLY",
+      });
+    }
+    const unique = [...new Set(wardIds.map(String))];
+    const found = await WardModel.countDocuments({
+      _id: { $in: unique },
+      hospitalId,
+      isDeleted: false,
+    });
+    if (found !== unique.length) throw new AppError("Ward not found", 404);
+    return unique;
+  }
+
   #assertValidPermissions(permissions) {
     const unknown = permissions.filter((p) => !isValidPermission(p));
     if (unknown.length) {
@@ -104,20 +129,21 @@ class UserService {
       if (!dept) throw new AppError("Department not found", 404);
     }
 
-    // Role default first, then the administrator's adjustments on top
-    // (Flow 4 step 4). Both paths run through the escalation guard.
-    let permissions = defaultPermissionsFor(data.role);
+    // The role's set first — this hospital's own, where it has configured one
+    // (US-04), else the standard set — then the administrator's adjustments on
+    // top (Flow 4 step 4), which run through the escalation guard.
+    //
+    // The role's set may itself exceed what this administrator holds — an
+    // admin creating a doctor is the normal case, and admins hold no clinical
+    // permissions. Creating a user AT a role is a different act from granting
+    // a permission à la carte, so the role's set is allowed through.
+    let permissions = await permissionsForRole(hospitalId, data.role);
     if (Array.isArray(data.permissions)) {
       this.#assertValidPermissions(data.permissions);
       this.#assertMayGrant(actor, data.permissions);
       permissions = data.permissions;
-    } else if (data.role !== ROLES.ADMIN) {
-      // The role default may itself exceed what this administrator holds — an
-      // admin creating a doctor is the normal case, and admins hold no clinical
-      // permissions. Creating a user AT a role is a different act from granting
-      // a permission à la carte, so the default is allowed through.
-      permissions = defaultPermissionsFor(data.role);
     }
+    const wardIds = await this.#resolveWards(hospitalId, data.role, data.wardIds);
 
     const tempPassword = data.password || generateTempPassword();
 
@@ -137,6 +163,7 @@ class UserService {
       specialization: data.specialization || "",
       qualifications: data.qualifications || "",
       icuAuthorized: Boolean(data.icuAuthorized),
+      wardIds,
       // Flow 4 step 5: created Active with a temporary credential, and step 6
       // forces a change on first sign-in.
       isActive: true,
@@ -201,8 +228,14 @@ class UserService {
       roleChanged = true;
       user.role = patch.role;
       if (!Array.isArray(patch.permissions)) {
-        user.permissions = defaultPermissionsFor(patch.role);
+        user.permissions = await permissionsForRole(hospitalId, patch.role);
       }
+      // A ward allocation belongs to the nursing role, not to the person.
+      if (patch.role !== ROLES.NURSE && patch.wardIds === undefined) user.wardIds = [];
+    }
+
+    if (patch.wardIds !== undefined) {
+      user.wardIds = await this.#resolveWards(hospitalId, user.role, patch.wardIds);
     }
 
     if (Array.isArray(patch.permissions)) {

@@ -46,7 +46,7 @@ const SAMPLES = {
 };
 const RATIO_LIMIT = 50;
 const ROLES = ["admin", "doctor", "nurse", "receptionist", "lab", "pharmacy", "billing", "inventory"];
-const REPORT_KEYS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency"];
+const REPORT_KEYS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency", "doctor_activity"];
 const resultsPath = (label) => `${PERF_DB_DIR}.results.${label}.json`;
 
 function parseArgs(list) {
@@ -169,6 +169,8 @@ const PATHS = [
   { name: "bed list (admin, 200)", cls: "detail", role: "admin", path: `/beds${q({ page: 1, limit: 200 })}` },
   { name: "bedside chart", cls: "record", role: "nurse", path: `/nursing/bedside/${lp.admissionId}` },
   { name: "my ward patients", cls: "detail", role: "nurse", path: "/admissions/my-patients" },
+  { name: "admission requests (US-17)", cls: "detail", role: "doctor", path: "/admissions/requests" },
+  { name: "roles and permissions (US-04)", cls: "detail", role: "admin", path: "/roles" },
   { name: "escalations board", cls: "detail", role: "nurse", path: "/nursing/escalations" },
   { name: "escalations board (ICU)", cls: "detail", role: "nurse", path: `/nursing/escalations${q({ wardId: hospital.icuWardId })}` },
   { name: "lab queue", cls: "detail", role: "lab", path: "/laboratory/queue" },
@@ -194,6 +196,9 @@ const PATHS = [
     role: "admin",
     path: `/audit${q({ outcome: "denied", from: new Date(Date.now() - 7 * 86400000).toISOString(), to: new Date().toISOString(), limit: 50 })}`,
   },
+  // US-41: building the file is on top of running the report.
+  { name: "export doctor_activity 30d xlsx", cls: "report30", role: "admin", path: `/reports/doctor_activity${q({ from: dateIn(-29), to: today, format: "xlsx" })}` },
+  { name: "export opd 30d pdf", cls: "report30", role: "admin", path: `/reports/opd${q({ from: dateIn(-29), to: today, format: "pdf" })}` },
   ...REPORT_KEYS.flatMap((key) => [
     { name: `report ${key} 30d`, cls: "report30", role: "admin", path: `/reports/${key}${q({ from: dateIn(-29), to: today })}` },
     { name: `report ${key} 30d dept`, cls: "report30", role: "admin", path: `/reports/${key}${q({ from: dateIn(-29), to: today, departmentId: hospital.departmentId })}` },
@@ -202,7 +207,8 @@ const PATHS = [
   ]),
   ...ROLES.map((role) => ({ name: `dashboard (${role})`, cls: "record", role, path: "/dashboard/summary" })),
 ]
-  .filter((p) => !args.only || p.name.includes(String(args.only)))
+  // --only takes one name fragment or several, comma-separated.
+  .filter((p) => !args.only || String(args.only).split(",").some((part) => p.name.includes(part.trim())))
   .filter((p) => {
     // A tiny seed may have no sample for a path; say so rather than time a 400.
     if (!/\/(null|undefined)(\/|\?|$)/.test(p.path)) return true;

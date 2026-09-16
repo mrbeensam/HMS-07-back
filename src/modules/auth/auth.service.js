@@ -6,7 +6,12 @@ import { env } from "../../config/env.js";
 import { JWT_ALGORITHM, TOKEN_USE } from "../../config/jwt.js";
 import { AppError } from "../../utils/AppError.js";
 import { logger } from "../../config/logger.js";
-import { UserModel, hashPassword, verifyPassword } from "../user/user.model.js";
+import {
+  UserModel,
+  hashPassword,
+  verifyPassword,
+  EMPLOYEE_ID_COLLATION,
+} from "../user/user.model.js";
 import { HospitalModel } from "../hospital/hospital.model.js";
 import { SessionModel } from "./session.model.js";
 import { defaultPermissionsFor } from "../../config/roles.js";
@@ -79,6 +84,37 @@ function expiryFromNow(spec) {
 }
 
 /**
+ * The accounts an identifier names: an email when it contains "@", otherwise
+ * an employee ID (US-01 "username"), matched without regard to case.
+ */
+function accountsFor(identifier, extra = {}) {
+  const value = String(identifier).trim();
+  if (value.includes("@")) {
+    return UserModel.find({ email: value.toLowerCase(), isDeleted: false, ...extra });
+  }
+  return UserModel.find({ employeeId: value, isDeleted: false, ...extra }).collation(
+    EMPLOYEE_ID_COLLATION,
+  );
+}
+
+const IDLE_GRACE_MS = 5 * 60_000;
+
+/**
+ * How long a session may go without a token refresh before it is treated as
+ * abandoned (US-01 session timeout).
+ *
+ * Never shorter than an access token's life: a client in constant use only
+ * refreshes when its access token runs out, so a window shorter than that
+ * would sign out the people who are working. The grace covers the gap between
+ * expiry and the next request.
+ */
+export function idleWindowMs(minutes) {
+  const configured = (Number(minutes) || 30) * 60_000;
+  const accessTtl = expiryFromNow(env.JWT_ACCESS_EXPIRES_IN).getTime() - Date.now();
+  return Math.max(configured, accessTtl) + IDLE_GRACE_MS;
+}
+
+/**
  * What is stored for a reset code: an HMAC bound to the account.
  *
  * A plain SHA-256 of a six-digit code is reversed by hashing all million codes,
@@ -117,11 +153,8 @@ class AuthService {
    * audit trail. It is NOT an answer to an unauthenticated caller: that is
    * `hospitalsForCredentials`, which needs the password first.
    */
-  async resolveAccounts(email) {
-    const users = await UserModel.find({
-      email: String(email).toLowerCase().trim(),
-      isDeleted: false,
-    })
+  async resolveAccounts(identifier) {
+    const users = await accountsFor(identifier)
       .select("hospitalId role isActive")
       .populate("hospitalId", "name code approvalStatus isActive isDeleted");
 
@@ -176,12 +209,9 @@ class AuthService {
     return matched;
   }
 
-  /** Which hospitals this email AND password open — the login picker. */
-  async hospitalsForCredentials({ email, password }) {
-    const candidates = await UserModel.find({
-      email: String(email).toLowerCase().trim(),
-      isDeleted: false,
-    }).select("+passwordHash");
+  /** Which hospitals this email or employee ID AND password open — the login picker. */
+  async hospitalsForCredentials({ identifier, password }) {
+    const candidates = await accountsFor(identifier).select("+passwordHash");
 
     if (!candidates.length) {
       await bcrypt.compare(password, DUMMY_HASH);
@@ -191,14 +221,10 @@ class AuthService {
     return await this.#hospitalChoices(matched);
   }
 
-  async login({ email, password, hospitalId, deviceId, deviceName, ip, userAgent }) {
-    const normalised = String(email).toLowerCase().trim();
-
-    const candidates = await UserModel.find({
-      email: normalised,
-      isDeleted: false,
-      ...(hospitalId ? { hospitalId } : {}),
-    }).select("+passwordHash");
+  async login({ identifier, password, hospitalId, deviceId, deviceName, ip, userAgent }) {
+    const candidates = await accountsFor(identifier, hospitalId ? { hospitalId } : {}).select(
+      "+passwordHash",
+    );
 
     // More than one match and no hospital named — ask, do not guess. Silently
     // picking the first would sign a locum into the wrong hospital's patient
@@ -390,7 +416,32 @@ class AuthService {
     }
     // A suspended hospital's staff stop getting fresh tokens, not merely
     // refused on each use of one.
-    await assertActiveHospital(user.hospitalId);
+    const hospital = await assertActiveHospital(user.hospitalId);
+
+    // US-01 session timeout, held here as well as on the screen. The app signs
+    // an idle screen out itself; this catches the session nobody signed out —
+    // a laptop closed on the ward, a tab left in the background — whose
+    // refresh token would otherwise open the record again days later.
+    const lastUsed = session.lastUsedAt ? new Date(session.lastUsedAt).getTime() : 0;
+    if (lastUsed && Date.now() - lastUsed > idleWindowMs(hospital.sessionIdleMinutes)) {
+      await SessionModel.updateOne(
+        { _id: session._id, revokedAt: null },
+        { revokedAt: new Date(), revokedReason: "idle timeout" },
+      );
+      const minutes = hospital.sessionIdleMinutes || 30;
+      const idle = new AppError(
+        `You were signed out after ${minutes} minutes without activity. Sign in again.`,
+        401,
+        { code: "SESSION_IDLE", details: { minutes } },
+      );
+      // For the controller's audit entry; never serialised to the client.
+      idle.audit = {
+        hospitalId: String(user.hospitalId),
+        userId: String(user._id),
+        deviceName: session.deviceName || "",
+      };
+      throw idle;
+    }
 
     // Conditional on the jti still being the one presented. Two refreshes
     // racing with the same token otherwise both rotate, and the loser walks

@@ -18,6 +18,8 @@ const clinicalFields = {
   specialization: z.string().trim().max(80).optional(),
   qualifications: z.string().trim().max(160).optional(),
   icuAuthorized: z.boolean().optional(),
+  /** US-23: the wards a nurse works on. Nurses only — refused for other roles. */
+  wardIds: z.array(objectIdSchema).max(20).optional(),
 };
 
 export const createUserSchema = z.object({

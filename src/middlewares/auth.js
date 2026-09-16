@@ -94,7 +94,7 @@ async function resolveTokenUser(payload) {
  */
 async function assertActiveHospital(hospitalId) {
   const hospital = await HospitalModel.findById(hospitalId).select(
-    "approvalStatus isActive isDeleted name",
+    "approvalStatus isActive isDeleted name sessionIdleMinutes",
   );
   if (!hospital || hospital.isDeleted) throw new AppError("Unauthorized", 401);
   if (hospital.approvalStatus === "pending") {
@@ -141,6 +141,7 @@ async function authenticate(req, _res, next) {
       departmentId: user.departmentId ? String(user.departmentId) : null,
       permissions: user.permissions || [],
       icuAuthorized: Boolean(user.icuAuthorized),
+      wardIds: (user.wardIds || []).map(String),
       mustChangePassword: Boolean(user.mustChangePassword),
     };
     next();

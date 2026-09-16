@@ -17,11 +17,11 @@ const authController = {
   }),
 
   login: asyncHandler(async (req, res) => {
-    const { email, password, hospitalId, deviceId, deviceName } = req.validated.body;
+    const { identifier, password, hospitalId, deviceId, deviceName } = req.validated.body;
 
     try {
       const result = await authService.login({
-        email,
+        identifier,
         password,
         hospitalId,
         deviceId,
@@ -58,7 +58,7 @@ const authController = {
       // is what an attack looks like, and it is invisible if only successes are
       // logged.
       //
-      // The hospital is resolved from the email when the caller did not name
+      // The hospital is resolved from the email or employee ID when the caller did not name
       // one, because the audit trail is tenant-scoped and an entry without a
       // hospital is dropped. Without this lookup, every failed sign-in from the
       // ordinary login form — which does not send a hospitalId — vanished, and
@@ -70,7 +70,7 @@ const authController = {
       // answers that case.
       let auditHospitalId = hospitalId;
       if (!auditHospitalId) {
-        const accounts = await authService.resolveAccounts(email).catch(() => []);
+        const accounts = await authService.resolveAccounts(identifier).catch(() => []);
         if (accounts.length === 1) auditHospitalId = accounts[0].hospitalId;
       }
 
@@ -79,7 +79,7 @@ const authController = {
           hospitalId: auditHospitalId,
           action: AUDIT.LOGIN_FAILED,
           outcome: err?.code === "ACCOUNT_LOCKED" ? "denied" : "failure",
-          description: `Failed sign-in for ${email}`,
+          description: `Failed sign-in for ${identifier}`,
           metadata: { code: err?.code || "UNKNOWN", deviceName: deviceName || "" },
         });
       }
@@ -88,11 +88,28 @@ const authController = {
   }),
 
   refresh: asyncHandler(async (req, res) => {
-    const result = await authService.refresh({
-      refreshToken: req.validated.body.refreshToken,
-      ip: req.clientIp,
-      userAgent: req.headers["user-agent"],
-    });
+    let result;
+    try {
+      result = await authService.refresh({
+        refreshToken: req.validated.body.refreshToken,
+        ip: req.clientIp,
+        userAgent: req.headers["user-agent"],
+      });
+    } catch (err) {
+      // An idle sign-out is an access event an administrator may be asked
+      // about ("was the ward PC left signed in?"), so it is on the trail.
+      if (err?.code === "SESSION_IDLE" && err.audit) {
+        auditService.recordAnonymous(req, {
+          hospitalId: err.audit.hospitalId,
+          actor: { id: err.audit.userId },
+          action: AUDIT.SESSION_IDLE_TIMEOUT,
+          entityType: "User",
+          entityId: err.audit.userId,
+          description: `Signed out for inactivity on ${err.audit.deviceName || "an unnamed device"}`,
+        });
+      }
+      throw err;
+    }
     sendSuccess(res, {
       data: { accessToken: result.accessToken, refreshToken: result.refreshToken },
     });

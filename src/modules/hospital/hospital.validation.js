@@ -33,6 +33,12 @@ export const updateHospitalSchema = z.object({
         .optional(),
       timezone: z.string().trim().max(60).optional(),
       currency: z.string().trim().length(3).optional(),
+      sessionIdleMinutes: z
+        .number()
+        .int()
+        .min(5, "At least 5 minutes — shorter signs people out mid-task")
+        .max(480, "At most 8 hours")
+        .optional(),
     })
     .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" }),
   query: empty,

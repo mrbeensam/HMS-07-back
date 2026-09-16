@@ -485,7 +485,7 @@ test("Restriction: the assigned nurse reads the chart; anyone else breaks the gl
 // Reports — AD-03
 // ---------------------------------------------------------------------------
 
-const ALL_REPORTS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency"];
+const ALL_REPORTS = ["registrations", "opd", "admissions", "bed_occupancy", "laboratory", "pharmacy", "billing", "inventory", "emergency", "doctor_activity"];
 const PATIENT_NAMES = ["Anita", "Bhavna", "Chitra", "Rina", "Suresh"];
 
 test("AD-03: each role sees only the reports it runs", async () => {

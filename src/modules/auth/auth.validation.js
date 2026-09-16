@@ -11,29 +11,52 @@ const deviceSchema = z.object({
   deviceName: z.string().trim().max(80).optional(),
 });
 
-export const loginSchema = z.object({
-  body: z
-    .object({
-      email: emailSchema(),
-      // Not `newPasswordSchema` — an existing password predates any rule change
-      // and must still be accepted, or a policy tightening locks staff out.
-      password: z.string().min(1, "Enter your password").max(128),
-      hospitalId: objectIdSchema.optional(),
+/**
+ * Who is signing in: an email address, or the employee ID printed on the staff
+ * badge (US-01 "username"). `email` is still accepted on its own so an app
+ * build from before `identifier` existed keeps signing in.
+ */
+const identifierFields = {
+  identifier: z.string().trim().min(1, "Enter your email or employee ID").max(254).optional(),
+  email: emailSchema().optional(),
+};
+
+const withIdentifier = (schema) =>
+  schema
+    .refine((b) => Boolean(b.identifier || b.email), {
+      message: "Enter your email or employee ID",
+      path: ["identifier"],
     })
-    .merge(deviceSchema),
+    .transform(({ email, identifier, ...rest }) => ({ ...rest, identifier: identifier || email }));
+
+export const loginSchema = z.object({
+  body: withIdentifier(
+    z
+      .object({
+        ...identifierFields,
+        // Not `newPasswordSchema` — an existing password predates any rule change
+        // and must still be accepted, or a policy tightening locks staff out.
+        password: z.string().min(1, "Enter your password").max(128),
+        hospitalId: objectIdSchema.optional(),
+      })
+      .merge(deviceSchema),
+  ),
   query: empty,
   params: empty,
 });
 
 /**
- * The password travels with the email. Without it this endpoint told anyone
- * which hospitals a named person works at — see authService.#accountsMatching.
+ * The password travels with the identifier. Without it this endpoint told
+ * anyone which hospitals a named person works at — see
+ * authService.#accountsMatching.
  */
 export const hospitalsForEmailSchema = z.object({
-  body: z.object({
-    email: emailSchema(),
-    password: z.string().min(1, "Enter your password").max(128),
-  }),
+  body: withIdentifier(
+    z.object({
+      ...identifierFields,
+      password: z.string().min(1, "Enter your password").max(128),
+    }),
+  ),
   query: empty,
   params: empty,
 });
