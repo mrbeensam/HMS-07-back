@@ -20,6 +20,10 @@ import { UserModel, hashPassword } from "../src/modules/user/user.model.js";
 import { SessionModel } from "../src/modules/auth/session.model.js";
 import { AuditLogModel } from "../src/modules/audit/audit.model.js";
 import { CounterModel } from "../src/modules/common/counter.model.js";
+import { RosterModel } from "../src/modules/roster/roster.model.js";
+import { MedicineModel } from "../src/modules/medicine/medicine.model.js";
+import { ServiceTariffModel } from "../src/modules/billing/billing.model.js";
+import { toPaise } from "../src/modules/billing/money.js";
 import { ROLES, defaultPermissionsFor } from "../src/config/roles.js";
 
 const FORCE = process.argv.includes("--force");
@@ -243,6 +247,54 @@ const STAFF = [
   },
 ];
 
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const MON_TO_SAT = [1, 2, 3, 4, 5, 6];
+
+// No screen creates rosters yet, so without these no appointment slot ever appears.
+const ROSTERS = [
+  { employeeId: "DOC001", days: EVERY_DAY, start: "09:00", end: "13:00" },
+  { employeeId: "DOC001", days: EVERY_DAY, start: "14:00", end: "21:00" },
+  { employeeId: "DOC002", days: MON_TO_SAT, start: "09:00", end: "13:00" },
+  { employeeId: "DOC002", days: MON_TO_SAT, start: "17:00", end: "20:00" },
+  { employeeId: "DOC003", days: MON_TO_SAT, start: "10:00", end: "16:00" },
+];
+// In the past, so today's clinic is already open when the seed runs.
+const ROSTER_FROM = new Date("2026-01-01T00:00:00Z");
+
+// No screen adds formulary entries yet. Picked so the safety checks can be exercised:
+// penicillin and cephalosporin cross-reactivity, NSAIDs, sulfonamides, and two paracetamol brands.
+const MEDICINES = [
+  { name: "Amoxil", genericName: "Amoxicillin", ingredients: ["amoxicillin"], form: "capsule", strength: "500 mg", schedule: "H", drugClass: "Penicillin antibiotic", defaultDose: "1 capsule", defaultFrequency: "1-1-1", defaultDurationDays: 5 },
+  { name: "Augmentin 625 Duo", genericName: "Amoxicillin + clavulanic acid", ingredients: ["amoxicillin", "clavulanic acid"], strength: "625 mg", schedule: "H", drugClass: "Penicillin antibiotic", defaultDose: "1 tablet", defaultFrequency: "1-0-1", defaultDurationDays: 5 },
+  { name: "Taxim-O", genericName: "Cefixime", ingredients: ["cefixime"], strength: "200 mg", schedule: "H", drugClass: "Cephalosporin antibiotic", defaultDose: "1 tablet", defaultFrequency: "1-0-1", defaultDurationDays: 5 },
+  { name: "Azithral", genericName: "Azithromycin", ingredients: ["azithromycin"], strength: "500 mg", schedule: "H", drugClass: "Macrolide antibiotic", defaultDose: "1 tablet", defaultFrequency: "1-0-0", defaultDurationDays: 3 },
+  { name: "Septran DS", genericName: "Sulfamethoxazole + trimethoprim", ingredients: ["sulfamethoxazole", "trimethoprim"], strength: "800/160 mg", schedule: "H", drugClass: "Sulfonamide antibiotic", defaultDose: "1 tablet", defaultFrequency: "1-0-1", defaultDurationDays: 5 },
+  { name: "Crocin 650", genericName: "Paracetamol", ingredients: ["paracetamol"], strength: "650 mg", drugClass: "Analgesic", defaultDose: "1 tablet", defaultFrequency: "1-1-1", defaultDurationDays: 3 },
+  { name: "Dolo 650", genericName: "Paracetamol", ingredients: ["paracetamol"], strength: "650 mg", drugClass: "Analgesic", defaultDose: "1 tablet", defaultFrequency: "SOS", defaultDurationDays: 3 },
+  { name: "Brufen", genericName: "Ibuprofen", ingredients: ["ibuprofen"], strength: "400 mg", drugClass: "NSAID", defaultDose: "1 tablet", defaultFrequency: "1-0-1", defaultDurationDays: 3, cautionNote: "Take after food. Avoid in kidney disease and active peptic ulcer." },
+  { name: "Ecosprin", genericName: "Aspirin", ingredients: ["aspirin"], strength: "75 mg", drugClass: "Antiplatelet", defaultDose: "1 tablet", defaultFrequency: "0-0-1", defaultDurationDays: 30 },
+  { name: "Pan 40", genericName: "Pantoprazole", ingredients: ["pantoprazole"], strength: "40 mg", drugClass: "Proton pump inhibitor", defaultDose: "1 tablet", defaultFrequency: "1-0-0", defaultDurationDays: 7 },
+  { name: "Glycomet", genericName: "Metformin", ingredients: ["metformin"], strength: "500 mg", drugClass: "Antidiabetic", defaultDose: "1 tablet", defaultFrequency: "1-0-1", defaultDurationDays: 30 },
+  { name: "Amlong", genericName: "Amlodipine", ingredients: ["amlodipine"], strength: "5 mg", drugClass: "Antihypertensive", defaultDose: "1 tablet", defaultFrequency: "1-0-0", defaultDurationDays: 30 },
+  { name: "Cetzine", genericName: "Cetirizine", ingredients: ["cetirizine"], strength: "10 mg", drugClass: "Antihistamine", defaultDose: "1 tablet", defaultFrequency: "0-0-1", defaultDurationDays: 5 },
+  { name: "Tramazac", genericName: "Tramadol", ingredients: ["tramadol"], form: "capsule", strength: "50 mg", schedule: "H1", drugClass: "Opioid analgesic", defaultDose: "1 capsule", defaultFrequency: "SOS", defaultDurationDays: 3 },
+  { name: "Ondem", genericName: "Ondansetron", ingredients: ["ondansetron"], form: "injection", route: "iv", strength: "4 mg/2 mL", schedule: "H", drugClass: "Antiemetic", defaultDose: "4 mg", defaultFrequency: "SOS", defaultDurationDays: 1 },
+  { name: "Normal Saline", genericName: "Sodium chloride 0.9%", ingredients: ["sodium chloride"], form: "infusion", route: "iv", strength: "500 mL", drugClass: "IV fluid", defaultDose: "500 mL", defaultFrequency: "1-0-1", defaultDurationDays: 1 },
+  { name: "Asthalin", genericName: "Salbutamol", ingredients: ["salbutamol"], form: "inhaler", route: "inhaled", strength: "100 mcg/puff", drugClass: "Bronchodilator", defaultDose: "2 puffs", defaultFrequency: "SOS", defaultDurationDays: 30 },
+];
+
+// No screen edits the tariff yet; bills can only add procedures from this list.
+const TARIFF = [
+  { code: "REG", name: "Registration fee", category: "registration", price: 100 },
+  { code: "DRESS-S", name: "Dressing (small wound)", category: "procedure", price: 200 },
+  { code: "SUTURE", name: "Suturing (up to 5 stitches)", category: "procedure", price: 800 },
+  { code: "INJ", name: "Injection administration", category: "service", price: 100 },
+  { code: "CANN", name: "IV cannulation", category: "procedure", price: 150 },
+  { code: "NEB", name: "Nebulisation", category: "service", price: 250 },
+  { code: "ECG", name: "ECG (12-lead)", category: "service", price: 300 },
+  { code: "POP", name: "Plaster of Paris cast", category: "procedure", price: 1200 },
+];
+
 async function main() {
   await connectDb();
   console.log("Connected.\n");
@@ -261,6 +313,9 @@ async function main() {
       SessionModel.deleteMany({ hospitalId }),
       AuditLogModel.deleteMany({ hospitalId }),
       CounterModel.deleteMany({ hospitalId }),
+      RosterModel.deleteMany({ hospitalId }),
+      MedicineModel.deleteMany({ hospitalId }),
+      ServiceTariffModel.deleteMany({ hospitalId }),
     ]);
   }
 
@@ -404,7 +459,77 @@ async function main() {
     );
   }
 
-  console.log(`Staff: ${STAFF.length}\n`);
+  console.log(`Staff: ${STAFF.length}`);
+
+  // ---- Doctor rosters ------------------------------------------------------
+  let rosterRows = 0;
+  for (const r of ROSTERS) {
+    const doctor = await UserModel.findOne({
+      hospitalId,
+      employeeId: r.employeeId,
+    }).select("_id departmentId");
+    for (const dayOfWeek of r.days) {
+      await RosterModel.findOneAndUpdate(
+        {
+          hospitalId,
+          doctorId: doctor._id,
+          dayOfWeek,
+          startTime: r.start,
+          isDeleted: false,
+        },
+        {
+          hospitalId,
+          doctorId: doctor._id,
+          departmentId: doctor.departmentId,
+          dayOfWeek,
+          startTime: r.start,
+          endTime: r.end,
+          slotMinutes: 15,
+          slotCapacity: 1,
+          effectiveFrom: ROSTER_FROM,
+          isActive: true,
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+      rosterRows += 1;
+    }
+  }
+  console.log(`Roster sessions: ${rosterRows}`);
+
+  // ---- Formulary -----------------------------------------------------------
+  for (const m of MEDICINES) {
+    const doc = { form: "tablet", route: "oral", schedule: "", ...m };
+    await MedicineModel.findOneAndUpdate(
+      {
+        hospitalId,
+        name: doc.name,
+        strength: doc.strength,
+        form: doc.form,
+        isDeleted: false,
+      },
+      { ...doc, hospitalId, isActive: true },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
+  console.log(`Formulary medicines: ${MEDICINES.length}`);
+
+  // ---- Service tariff ------------------------------------------------------
+  for (const t of TARIFF) {
+    await ServiceTariffModel.findOneAndUpdate(
+      { hospitalId, code: t.code },
+      {
+        hospitalId,
+        code: t.code,
+        name: t.name,
+        category: t.category,
+        pricePaise: toPaise(t.price),
+        taxRate: 0,
+        isActive: true,
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+  }
+  console.log(`Tariff services: ${TARIFF.length}\n`);
   console.log(
     "Sign in with any of these and the password you set in DEMO_PASSWORD:\n",
   );
