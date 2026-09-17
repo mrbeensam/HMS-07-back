@@ -1461,6 +1461,7 @@ const NO_ID_READS = [
   { route: "/beds/selectable", as: "admin" },
   { route: "/beds", as: "admin" },
   { route: "/users/doctors", as: "reception" },
+  { route: "/users/nurses", as: "doctor" },
   { route: "/users/permissions", as: "admin" },
   { route: "/users", as: "admin", query: "?search=Balwant" },
   { route: "/patients", as: "reception", query: "?search=Bakul" },

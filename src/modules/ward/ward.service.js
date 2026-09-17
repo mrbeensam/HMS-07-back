@@ -360,7 +360,8 @@ class WardService {
     }
 
     bed.status = status;
-    bed.maintenanceNote = status === "maintenance" ? maintenanceNote || "" : "";
+    // Out of service says why; reserved says what it is held for. Available clears both.
+    bed.maintenanceNote = status === "available" ? "" : maintenanceNote || "";
     await bed.save();
     return bed;
   }

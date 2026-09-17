@@ -126,10 +126,14 @@ class UserRepository {
 
   /** Doctors available to be picked in an appointment or admission. */
   async listDoctors(hospitalId, departmentId) {
-    requireHospital(hospitalId, "userRepository.listDoctors");
+    return await this.listClinicians(hospitalId, "doctor", departmentId);
+  }
+
+  async listClinicians(hospitalId, role, departmentId) {
+    requireHospital(hospitalId, "userRepository.listClinicians");
     const query = {
       hospitalId,
-      role: "doctor",
+      role,
       isActive: true,
       isDeleted: false,
     };

@@ -409,6 +409,10 @@ class UserService {
   async listDoctors(hospitalId, departmentId) {
     return await userRepository.listDoctors(hospitalId, departmentId);
   }
+
+  async listNurses(hospitalId, departmentId) {
+    return await userRepository.listClinicians(hospitalId, "nurse", departmentId);
+  }
 }
 
 export const userService = new UserService();

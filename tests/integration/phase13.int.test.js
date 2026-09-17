@@ -491,6 +491,39 @@ test("FLUIDS: intake and output over the last 24 hours reach the bedside chart",
   assert.equal(chart.observations[0].vitals.oralIntakeMl, 150);
 });
 
+// ---- The ward chooses a nurse by name; a reserved bed says what it is held for ----
+
+test("NURSES: the ward can list its nurses to assign one; reception cannot", async () => {
+  const names = (res) => ok(res).data.map((n) => n.fullName);
+  assert.deepEqual(names(await api("GET", "/users/nurses", doctor.accessToken)), [
+    "Meera Test",
+  ]);
+  assert.deepEqual(names(await api("GET", "/users/nurses", nurse.accessToken)), [
+    "Meera Test",
+  ]);
+  assert.equal(
+    (await api("GET", "/users/nurses", reception.accessToken)).status,
+    403,
+  );
+});
+
+test("RESERVE: a reserved bed keeps its note until it is released", async () => {
+  const reserved = ok(
+    await api("PATCH", `/beds/${beds[1].id}/status`, admin.accessToken, {
+      status: "reserved",
+      maintenanceNote: "Held for the ICU step-down at 6 pm",
+    }),
+  ).data;
+  assert.equal(reserved.status, "reserved");
+  assert.equal(reserved.maintenanceNote, "Held for the ICU step-down at 6 pm");
+  const released = ok(
+    await api("PATCH", `/beds/${beds[1].id}/status`, admin.accessToken, {
+      status: "available",
+    }),
+  ).data;
+  assert.equal(released.maintenanceNote, "");
+});
+
 // ---- Rooms and beds can be corrected after they are built -----------------------
 
 test("BEDS: a bed's charge and equipment and a room's type can be edited; an occupied bed stays in use", async () => {

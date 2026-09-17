@@ -261,6 +261,12 @@ export const MATRIX = [
   },
   {
     method: "GET",
+    path: `${V}/users/nurses`,
+    allow: [DOC, NUR, ADM],
+    spec: "HMS: PHASES 13 NU-01 assigning a nurse by name on the ward (names and designations only)",
+  },
+  {
+    method: "GET",
     path: `${V}/users/permissions`,
     allow: [ADM],
     spec: "5.5 Roles & Permissions: ADM",

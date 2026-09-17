@@ -150,6 +150,14 @@ const userController = {
     );
     sendSuccess(res, { data: toDoctorListDto(doctors) });
   }),
+
+  listNurses: asyncHandler(async (req, res) => {
+    const nurses = await userService.listNurses(
+      req.user.hospitalId,
+      req.validated.query.departmentId,
+    );
+    sendSuccess(res, { data: toDoctorListDto(nurses) });
+  }),
 };
 
 export { userController };

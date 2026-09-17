@@ -34,6 +34,18 @@ router.get(
   userController.listDoctors,
 );
 
+// Who looks after a patient tonight is chosen on the ward (NU-01), so the ward reads the nurses.
+router.get(
+  "/nurses",
+  requirePermission(
+    PERMISSIONS.NURSING_PATIENTS_VIEW,
+    PERMISSIONS.ADMISSION_MANAGE,
+    PERMISSIONS.MANAGE_USERS,
+  ),
+  validateRequest(listDoctorsSchema),
+  userController.listNurses,
+);
+
 // Literal before /:id.
 router.get("/permissions", MANAGE, userController.permissionCatalogue);
 
