@@ -145,6 +145,104 @@ export function finaliseProblems(bill) {
   return problems;
 }
 
+/** Bills a credit note can be raised against: finalised, whatever has been paid. */
+export const CREDITABLE_STATUSES = Object.freeze([
+  "finalised",
+  "partially_paid",
+  "paid",
+]);
+
+/**
+ * What is owed either way once credit notes and refunds count. A credit note lowers the
+ * total; anything already paid beyond the new total is owed back until a refund is recorded.
+ */
+export function settlement({
+  totalPaise,
+  creditedPaise = 0,
+  amountPaidPaise = 0,
+  refundedPaise = 0,
+}) {
+  const netTotalPaise = Math.max(0, totalPaise - creditedPaise);
+  const netPaidPaise = amountPaidPaise - refundedPaise;
+  return {
+    netTotalPaise,
+    balanceDuePaise: Math.max(0, netTotalPaise - netPaidPaise),
+    refundDuePaise: Math.max(0, netPaidPaise - netTotalPaise),
+    status: statusAfterPayments({
+      totalPaise: netTotalPaise,
+      paidPaise: netPaidPaise,
+    }),
+  };
+}
+
+/** A credit note corrects a finalised bill downwards; it needs a reason and room to credit. */
+export function validateCreditNote({ amountPaise, creditablePaise, reason }) {
+  const problems = [];
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
+    problems.push({
+      code: "INVALID_AMOUNT",
+      message: "Enter a credit amount greater than zero.",
+    });
+  } else if (amountPaise > creditablePaise) {
+    problems.push({
+      code: "CREDIT_EXCEEDS_BILL",
+      message: `At most ${formatRupees(creditablePaise)} can still be credited on this bill.`,
+    });
+  }
+  if (String(reason || "").trim().length < 10) {
+    problems.push({
+      code: "REASON_REQUIRED",
+      message:
+        "Say what was wrong with the bill, in a sentence — it is what an auditor reads.",
+    });
+  }
+  return problems;
+}
+
+/** A refund pays back what is owed on a bill, by a traceable method. */
+export function validateRefund({
+  method,
+  amountPaise,
+  refundDuePaise,
+  reference = "",
+  reason = "",
+}) {
+  const problems = validatePayment({
+    method,
+    amountPaise,
+    balancePaise: Number.MAX_SAFE_INTEGER,
+    reference,
+    bankName: "-",
+    chequeDate: "-",
+  }).filter((p) => p.code !== "CHEQUE_DETAILS_REQUIRED");
+  if (method === "cheque" && !String(reference).trim()) {
+    problems.push({
+      code: "REFERENCE_REQUIRED",
+      message: "Enter the cheque number the refund was paid by.",
+    });
+  }
+  if (
+    Number.isInteger(amountPaise) &&
+    amountPaise > 0 &&
+    amountPaise > refundDuePaise
+  ) {
+    problems.push({
+      code: "REFUND_EXCEEDS_DUE",
+      message:
+        refundDuePaise > 0
+          ? `Only ${formatRupees(refundDuePaise)} is owed back on this bill.`
+          : "Nothing is owed back on this bill.",
+    });
+  }
+  if (String(reason || "").trim().length < 5) {
+    problems.push({
+      code: "REASON_REQUIRED",
+      message: "Say why the money is being paid back.",
+    });
+  }
+  return problems;
+}
+
 /** Whole days since `from`. */
 export function ageDays(from, now = new Date()) {
   return Math.max(

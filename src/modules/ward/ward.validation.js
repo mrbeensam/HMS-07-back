@@ -97,6 +97,31 @@ const bedFeatures = {
   hasMonitor: z.boolean().optional(),
 };
 
+export const updateRoomSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({
+      type: z
+        .enum(["general", "semi-private", "private", "deluxe", "icu"])
+        .optional(),
+      dailyCharge: z.number().min(0).max(1_000_000).optional(),
+      isActive: z.boolean().optional(),
+    })
+    .strict()
+    .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" }),
+  query: empty,
+});
+
+/** A bed's number is part of every admission and movement that named it, so it stays. */
+export const updateBedSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({ ...bedFeatures, isActive: z.boolean().optional() })
+    .strict()
+    .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" }),
+  query: empty,
+});
+
 export const createBedSchema = z.object({
   body: z.object({
     roomId: objectIdSchema,

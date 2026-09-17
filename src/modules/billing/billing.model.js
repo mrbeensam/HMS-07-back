@@ -152,6 +152,37 @@ const BillSchema = new mongoose.Schema(
       decisionNote: { type: String, default: "" },
     },
 
+    /**
+     * Corrections to a finalised bill: its charges stay as they were, and an approved credit
+     * note lowers what is owed. Requested by billing, decided by administration (as discounts).
+     */
+    creditNotes: {
+      type: [
+        {
+          creditNoteNumber: { type: String, required: true },
+          amountPaise: { type: Number, required: true, min: 1 },
+          reason: { type: String, required: true },
+          status: {
+            type: String,
+            enum: ["pending", "approved", "rejected"],
+            default: "pending",
+          },
+          requestedBy: { type: ObjectId, ref: "User", required: true },
+          requestedByName: { type: String, default: "" },
+          requestedAt: { type: Date, default: Date.now },
+          decidedBy: { type: ObjectId, ref: "User", default: null },
+          decidedByName: { type: String, default: "" },
+          decidedAt: { type: Date, default: null },
+          decisionNote: { type: String, default: "" },
+        },
+      ],
+      default: [],
+    },
+    creditedPaise: { type: Number, default: 0, min: 0 },
+    refundedPaise: { type: Number, default: 0, min: 0 },
+    /** Paid beyond the total after credit notes, not yet paid back. */
+    refundDuePaise: { type: Number, default: 0, min: 0 },
+
     subtotalPaise: { type: Number, default: 0 },
     discountPaise: { type: Number, default: 0 },
     taxPaise: { type: Number, default: 0 },
@@ -310,6 +341,57 @@ PaymentSchema.pre(
   },
 );
 
+// ---- Refunds ----
+
+/** Money paid back against a bill's credit. Never edited or deleted. */
+const RefundSchema = new mongoose.Schema(
+  {
+    hospitalId: {
+      type: ObjectId,
+      ref: "Hospital",
+      required: true,
+      index: true,
+    },
+    refundNumber: { type: String, required: true },
+    billId: { type: ObjectId, ref: "Bill", required: true, index: true },
+    billNumber: { type: String, required: true },
+    patientId: { type: ObjectId, ref: "Patient", required: true, index: true },
+
+    amountPaise: { type: Number, required: true, min: 1 },
+    method: { type: String, enum: PAYMENT_METHODS, required: true },
+    reference: { type: String, default: "" },
+    reason: { type: String, required: true },
+
+    paidOutAt: { type: Date, default: Date.now, index: true },
+    paidOutBy: { type: ObjectId, ref: "User", required: true },
+    paidOutByName: { type: String, default: "" },
+  },
+  { timestamps: true },
+);
+RefundSchema.index({ hospitalId: 1, refundNumber: 1 }, { unique: true });
+RefundSchema.index({ hospitalId: 1, paidOutAt: 1 });
+RefundSchema.pre(
+  [
+    "deleteOne",
+    "deleteMany",
+    "findOneAndDelete",
+    "updateOne",
+    "updateMany",
+    "findOneAndUpdate",
+    "replaceOne",
+  ],
+  function refuse(next) {
+    next(new Error("A refund record cannot be deleted or rewritten."));
+  },
+);
+RefundSchema.post("init", function remember() {
+  this.$locals.loaded = true;
+});
+RefundSchema.pre("save", function guard(next) {
+  if (this.isNew || !this.$locals.loaded) return next();
+  return next(new Error("A refund record cannot be changed."));
+});
+
 const ServiceTariffModel = mongoose.model("ServiceTariff", ServiceTariffSchema);
 const BillingSettingsModel = mongoose.model(
   "BillingSettings",
@@ -317,5 +399,12 @@ const BillingSettingsModel = mongoose.model(
 );
 const BillModel = mongoose.model("Bill", BillSchema);
 const PaymentModel = mongoose.model("Payment", PaymentSchema);
+const RefundModel = mongoose.model("Refund", RefundSchema);
 
-export { ServiceTariffModel, BillingSettingsModel, BillModel, PaymentModel };
+export {
+  ServiceTariffModel,
+  BillingSettingsModel,
+  BillModel,
+  PaymentModel,
+  RefundModel,
+};

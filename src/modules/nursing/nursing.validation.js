@@ -37,6 +37,8 @@ const observationFields = {
   bloodSugar: z.number().min(10).max(1000).nullable().optional(),
   weightKg: z.number().min(0.3).max(400).nullable().optional(),
   urineOutputMl: z.number().min(0).max(20000).nullable().optional(),
+  oralIntakeMl: z.number().min(0).max(20000).nullable().optional(),
+  ivIntakeMl: z.number().min(0).max(20000).nullable().optional(),
 };
 
 export const recordObservationSchema = z.object({

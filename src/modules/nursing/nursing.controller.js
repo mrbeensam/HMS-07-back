@@ -262,6 +262,7 @@ const nursingController = {
         notes: data.notes.map(toNursingNoteDto),
         handovers: data.handovers.map(toHandoverDto),
         round: data.round ? toDrugRoundDto(data.round) : null,
+        fluidBalance: data.fluidBalance,
         current: data.current
           ? {
               total: data.current.total,

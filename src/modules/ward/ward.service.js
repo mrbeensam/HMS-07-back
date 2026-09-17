@@ -25,6 +25,22 @@ const MANUAL_TRANSITIONS = Object.freeze({
 });
 
 /** Tenant-check a department id, since it is populated on ward reads. */
+async function assertNoPatients(hospitalId, filter) {
+  const occupied = await BedModel.exists({
+    hospitalId,
+    isDeleted: false,
+    status: "occupied",
+    ...filter,
+  });
+  if (occupied) {
+    throw new AppError(
+      "A patient is in this bed. Transfer or discharge them before taking it out of use.",
+      409,
+      { code: "BED_OCCUPIED" },
+    );
+  }
+}
+
 async function assertDepartment(hospitalId, departmentId) {
   if (
     departmentId &&
@@ -89,6 +105,31 @@ class WardService {
   }
 
   // ---- Rooms --------------------------------------------------------------
+  async updateRoom(id, hospitalId, patch) {
+    requireHospital(hospitalId, "wardService.updateRoom");
+    if (patch.isActive === false) await assertNoPatients(hospitalId, { roomId: id });
+    const updated = await RoomModel.findOneAndUpdate(
+      { _id: id, hospitalId, isDeleted: false },
+      patch,
+      { new: true, runValidators: true },
+    );
+    if (!updated) throw new AppError("Room not found", 404);
+    return updated;
+  }
+
+  /** Charges and equipment can change; an occupied bed cannot be taken off the list. */
+  async updateBed(id, hospitalId, patch) {
+    requireHospital(hospitalId, "wardService.updateBed");
+    if (patch.isActive === false) await assertNoPatients(hospitalId, { _id: id });
+    const updated = await BedModel.findOneAndUpdate(
+      { _id: id, hospitalId, isDeleted: false },
+      patch,
+      { new: true, runValidators: true },
+    );
+    if (!updated) throw new AppError("Bed not found", 404);
+    return updated;
+  }
+
   async createRoom(hospitalId, data) {
     requireHospital(hospitalId, "wardService.createRoom");
     const ward = await WardModel.findOne({

@@ -21,6 +21,10 @@ import {
   paymentSchema,
   paymentIdParamSchema,
   voidPaymentSchema,
+  creditNoteRequestSchema,
+  creditNoteDecisionSchema,
+  refundSchema,
+  refundIdParamSchema,
 } from "./billing.validation.js";
 
 const router = express.Router();
@@ -123,6 +127,31 @@ router.post(
   PAY,
   validateRequest(paymentSchema),
   c.recordPayment,
+);
+// Correcting a finalised bill: billing asks, administration decides, billing pays back.
+router.post(
+  "/bills/:id/credit-notes",
+  MANAGE,
+  validateRequest(creditNoteRequestSchema),
+  c.requestCreditNote,
+);
+router.post(
+  "/bills/:id/credit-notes/:creditNoteId/decision",
+  CONFIG,
+  validateRequest(creditNoteDecisionSchema),
+  c.decideCreditNote,
+);
+router.post(
+  "/bills/:id/refunds",
+  PAY,
+  validateRequest(refundSchema),
+  c.recordRefund,
+);
+router.get(
+  "/refunds/:refundId/receipt",
+  VIEW,
+  validateRequest(refundIdParamSchema),
+  c.refundReceipt,
 );
 router.post(
   "/payments/:paymentId/void",

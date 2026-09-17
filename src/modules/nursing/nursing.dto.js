@@ -33,6 +33,8 @@ export function toObservationDto(o) {
       bloodSugar: o.bloodSugar,
       weightKg: o.weightKg,
       urineOutputMl: o.urineOutputMl,
+      oralIntakeMl: o.oralIntakeMl ?? null,
+      ivIntakeMl: o.ivIntakeMl ?? null,
     },
 
     news2: {

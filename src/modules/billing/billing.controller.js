@@ -6,6 +6,8 @@ import {
   toPaymentDto,
   toReceiptDto,
   toOutstandingDto,
+  toRefundDto,
+  toRefundReceiptDto,
   toTariffDto,
   toSettingsDto,
 } from "./billing.dto.js";
@@ -21,13 +23,13 @@ async function billResponse(
   bill,
   { statusCode = 200, extra = {} } = {},
 ) {
-  const { bill: full, payments } = await billingService.getById(
+  const { bill: full, payments, refunds } = await billingService.getById(
     req.user.hospitalId,
     bill._id,
   );
   sendSuccess(res, {
     statusCode,
-    data: { ...toBillDto(full, { payments }), ...extra },
+    data: { ...toBillDto(full, { payments, refunds }), ...extra },
   });
 }
 
@@ -136,11 +138,11 @@ const billingController = {
   }),
 
   getById: asyncHandler(async (req, res) => {
-    const { bill, payments } = await billingService.getById(
+    const { bill, payments, refunds } = await billingService.getById(
       req.user.hospitalId,
       req.validated.params.id,
     );
-    sendSuccess(res, { data: toBillDto(bill, { payments }) });
+    sendSuccess(res, { data: toBillDto(bill, { payments, refunds }) });
   }),
 
   refresh: asyncHandler(async (req, res) => {
@@ -301,6 +303,73 @@ const billingController = {
     await billResponse(req, res, bill, {
       extra: { payment: toPaymentDto(payment) },
     });
+  }),
+
+  // ---- Credit notes and refunds ---------------------------------------------
+  requestCreditNote: asyncHandler(async (req, res) => {
+    const { bill, creditNoteNumber } = await billingService.requestCreditNote(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
+    const cn = bill.creditNotes.find(
+      (c) => c.creditNoteNumber === creditNoteNumber,
+    );
+    auditService.record(req, {
+      action: AUDIT.CREDIT_NOTE_REQUEST,
+      entityType: "Bill",
+      entityId: bill._id,
+      patientId: bill.patientId,
+      description: `Requested credit note ${creditNoteNumber} of ${formatRupees(cn.amountPaise)} on ${bill.billNumber}`,
+      reason: cn.reason,
+    });
+    await billResponse(req, res, bill, { statusCode: 201 });
+  }),
+
+  decideCreditNote: asyncHandler(async (req, res) => {
+    const { bill, creditNote } = await billingService.decideCreditNote(
+      req.user,
+      req.validated.params.id,
+      req.validated.params.creditNoteId,
+      req.validated.body,
+    );
+    auditService.record(req, {
+      action: AUDIT.CREDIT_NOTE_DECISION,
+      entityType: "Bill",
+      entityId: bill._id,
+      patientId: bill.patientId,
+      description: `${creditNote.status === "approved" ? "Approved" : "Rejected"} credit note ${creditNote.creditNoteNumber} of ${formatRupees(creditNote.amountPaise)} on ${bill.billNumber}, requested by ${creditNote.requestedByName}`,
+      reason: creditNote.decisionNote,
+    });
+    await billResponse(req, res, bill);
+  }),
+
+  recordRefund: asyncHandler(async (req, res) => {
+    const { refund, bill } = await billingService.recordRefund(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
+    auditService.record(req, {
+      action: AUDIT.REFUND_RECORD,
+      entityType: "Refund",
+      entityId: refund._id,
+      patientId: refund.patientId,
+      description: `${refund.refundNumber}: refunded ${formatRupees(refund.amountPaise)} by ${refund.method} on ${refund.billNumber}`,
+      reason: refund.reason,
+    });
+    await billResponse(req, res, bill, {
+      statusCode: 201,
+      extra: { refund: toRefundDto(refund) },
+    });
+  }),
+
+  refundReceipt: asyncHandler(async (req, res) => {
+    const data = await billingService.refundReceipt(
+      req.user.hospitalId,
+      req.validated.params.refundId,
+    );
+    sendSuccess(res, { data: toRefundReceiptDto(data) });
   }),
 
   receipt: asyncHandler(async (req, res) => {

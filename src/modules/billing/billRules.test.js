@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  settlement,
+  validateCreditNote,
+  validateRefund,
   statusAfterPayments,
   validatePayment,
   validateDiscountRequest,
@@ -173,4 +176,61 @@ test("ageing buckets", () => {
   assert.equal(agingBucket(31), "31_60");
   assert.equal(agingBucket(90), "61_90");
   assert.equal(agingBucket(91), "90_plus");
+});
+
+test("a credit note lowers what is owed, and anything paid beyond the new total is owed back", () => {
+  assert.deepEqual(
+    settlement({ totalPaise: 100000, creditedPaise: 20000, amountPaidPaise: 50000 }),
+    { netTotalPaise: 80000, balanceDuePaise: 30000, refundDuePaise: 0, status: "partially_paid" },
+  );
+  assert.deepEqual(
+    settlement({ totalPaise: 100000, creditedPaise: 30000, amountPaidPaise: 100000 }),
+    { netTotalPaise: 70000, balanceDuePaise: 0, refundDuePaise: 30000, status: "paid" },
+  );
+  assert.deepEqual(
+    settlement({
+      totalPaise: 100000,
+      creditedPaise: 30000,
+      amountPaidPaise: 100000,
+      refundedPaise: 30000,
+    }),
+    { netTotalPaise: 70000, balanceDuePaise: 0, refundDuePaise: 0, status: "paid" },
+  );
+  // Credited to nothing and never paid: nothing is owed either way.
+  assert.equal(
+    settlement({ totalPaise: 50000, creditedPaise: 50000 }).status,
+    "paid",
+  );
+});
+
+test("a credit note needs a real reason and cannot exceed what is left to credit", () => {
+  assert.deepEqual(
+    validateCreditNote({ amountPaise: 5000, creditablePaise: 10000, reason: "Duplicate CBC charged twice" }),
+    [],
+  );
+  const codes = (p) => p.map((x) => x.code);
+  assert.deepEqual(
+    codes(validateCreditNote({ amountPaise: 20000, creditablePaise: 10000, reason: "Duplicate CBC charged twice" })),
+    ["CREDIT_EXCEEDS_BILL"],
+  );
+  assert.deepEqual(
+    codes(validateCreditNote({ amountPaise: 0, creditablePaise: 10000, reason: "wrong" })),
+    ["INVALID_AMOUNT", "REASON_REQUIRED"],
+  );
+});
+
+test("a refund pays back no more than is owed, by a traceable method", () => {
+  const codes = (p) => p.map((x) => x.code);
+  assert.deepEqual(
+    validateRefund({ method: "cash", amountPaise: 3000, refundDuePaise: 3000, reason: "Duplicate charge" }),
+    [],
+  );
+  assert.deepEqual(
+    codes(validateRefund({ method: "upi", amountPaise: 5000, refundDuePaise: 3000, reason: "Duplicate charge" })),
+    ["REFERENCE_REQUIRED", "REFUND_EXCEEDS_DUE"],
+  );
+  assert.deepEqual(
+    codes(validateRefund({ method: "cheque", amountPaise: 1000, refundDuePaise: 3000, reason: "no" })),
+    ["REFERENCE_REQUIRED", "REASON_REQUIRED"],
+  );
 });

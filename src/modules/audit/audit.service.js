@@ -223,6 +223,9 @@ export const AUDIT = Object.freeze({
   BILL_CANCEL: "billing.bill.cancel",
   PAYMENT_RECORD: "billing.payment.record",
   PAYMENT_VOID: "billing.payment.void",
+  CREDIT_NOTE_REQUEST: "billing.credit_note.request",
+  CREDIT_NOTE_DECISION: "billing.credit_note.decision",
+  REFUND_RECORD: "billing.refund.record",
 
   // Emergency department
   ED_REGISTER: "emergency.register",

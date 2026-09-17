@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import {
   BillModel,
   PaymentModel,
+  RefundModel,
   ServiceTariffModel,
   BillingSettingsModel,
 } from "./billing.model.js";
@@ -10,8 +11,11 @@ import { toPaise, lineTotals, computeTotals, amountInWords } from "./money.js";
 import { bedDays } from "./bedDays.js";
 import {
   PAYABLE_STATUSES,
-  statusAfterPayments,
+  CREDITABLE_STATUSES,
+  settlement,
   validatePayment,
+  validateCreditNote,
+  validateRefund,
   validateDiscountRequest,
   finaliseProblems,
   ageDays,
@@ -471,11 +475,15 @@ class BillingService {
       BILL_PATIENT_FIELDS,
     );
     if (!bill) throw new AppError("Bill not found", 404);
-    const payments = await PaymentModel.find({
-      hospitalId,
-      billId: bill._id,
-    }).sort({ receivedAt: 1 });
-    return { bill, payments };
+    const [payments, refunds] = await Promise.all([
+      PaymentModel.find({ hospitalId, billId: bill._id }).sort({
+        receivedAt: 1,
+      }),
+      RefundModel.find({ hospitalId, billId: bill._id }).sort({
+        paidOutAt: 1,
+      }),
+    ]);
+    return { bill, payments, refunds };
   }
 
   async list({ hospitalId, status, patientId, search, page, limit }) {
@@ -562,11 +570,15 @@ class BillingService {
     // Re-price lines unpriced at draft time; compile skips charges already on the bill.
     const repriced = await this.#repriceUnpriced(actor.hospitalId, bill);
 
-    const { lines, warnings } = await this.compile(actor.hospitalId, {
+    const compiled = await this.compile(actor.hospitalId, {
       patientId: bill.patientId,
       billType: bill.billType,
       admissionId: bill.admissionId,
     });
+    // A charge removed from this draft stays off it; it is released for the next bill only.
+    const removed = new Set(bill.removedLines.map((r) => r.sourceKey));
+    const lines = compiled.lines.filter((l) => !removed.has(l.sourceKey));
+    const { warnings } = compiled;
     if (lines.length) bill.lines.push(...lines);
     // A draft made before its consultation charge had no department yet.
     if (lines.length && !bill.departmentId) {
@@ -906,10 +918,7 @@ class BillingService {
         ),
       );
 
-      const status = statusAfterPayments({
-        totalPaise: updated.totalPaise,
-        paidPaise: updated.amountPaidPaise,
-      });
+      const { status } = settlement(updated);
       const final = await BillModel.findOneAndUpdate(
         { _id: bill._id },
         { $set: { status, paidAt: status === "paid" ? now : null } },
@@ -966,27 +975,261 @@ class BillingService {
 
       const restored = await BillModel.findOneAndUpdate(
         { _id: payment.billId, hospitalId },
-        {
-          $inc: {
-            amountPaidPaise: -payment.amountPaise,
-            balanceDuePaise: payment.amountPaise,
-          },
-        },
+        { $inc: { amountPaidPaise: -payment.amountPaise } },
         { new: true, ...(session ? { session } : {}) },
       );
-      const status = statusAfterPayments({
-        totalPaise: restored.totalPaise,
-        paidPaise: restored.amountPaidPaise,
-      });
+      // After a credit note the voided money may have been owed back, not owed in.
+      const { status, balanceDuePaise, refundDuePaise } = settlement(restored);
       const bill = await BillModel.findOneAndUpdate(
         { _id: payment.billId },
         {
-          $set: { status, paidAt: status === "paid" ? restored.paidAt : null },
+          $set: {
+            status,
+            balanceDuePaise,
+            refundDuePaise,
+            paidAt: status === "paid" ? restored.paidAt : null,
+          },
         },
         { new: true, ...(session ? { session } : {}) },
       );
       return { payment, bill };
     });
+  }
+
+  // =========================================================================
+  // Credit notes and refunds: correcting a finalised bill
+  // =========================================================================
+
+  async #loadCreditable(hospitalId, id) {
+    requireHospital(hospitalId, "billingService.loadCreditable");
+    const bill = await BillModel.findOne({ _id: id, hospitalId });
+    if (!bill) throw new AppError("Bill not found", 404);
+    if (!CREDITABLE_STATUSES.includes(bill.status)) {
+      throw new AppError(
+        bill.status === "draft"
+          ? "A draft's charges can still be changed. Remove the charge or ask for a discount instead."
+          : "A cancelled bill cannot be credited.",
+        409,
+        { code: "BILL_NOT_CREDITABLE", details: { status: bill.status } },
+      );
+    }
+    return bill;
+  }
+
+  /** Billing asks; administration decides (the discount rule, section 6.6). */
+  async requestCreditNote(actor, id, { amount, reason }) {
+    const bill = await this.#loadCreditable(actor.hospitalId, id);
+    const pendingRefused = () =>
+      new AppError(
+        "A credit note on this bill is already waiting for a decision.",
+        409,
+        { code: "CREDIT_NOTE_PENDING" },
+      );
+    if (bill.creditNotes.some((c) => c.status === "pending"))
+      throw pendingRefused();
+
+    const amountPaise = toPaise(amount);
+    const problems = validateCreditNote({
+      amountPaise,
+      creditablePaise: bill.totalPaise - bill.creditedPaise,
+      reason,
+    });
+    if (problems.length) {
+      throw new AppError(problems.map((p) => p.message).join(" "), 400, {
+        code: problems[0].code,
+        details: { problems },
+      });
+    }
+
+    const creditNoteNumber = await nextFormattedId(
+      actor.hospitalId,
+      "credit_note",
+      "CRN",
+    );
+    const updated = await BillModel.findOneAndUpdate(
+      {
+        _id: bill._id,
+        hospitalId: actor.hospitalId,
+        "creditNotes.status": { $ne: "pending" },
+      },
+      {
+        $push: {
+          creditNotes: {
+            creditNoteNumber,
+            amountPaise,
+            reason: reason.trim(),
+            requestedBy: actor.id,
+            requestedByName: actor.name,
+            requestedAt: new Date(),
+          },
+        },
+      },
+      { new: true },
+    );
+    if (!updated) throw pendingRefused();
+    return { bill: updated, creditNoteNumber };
+  }
+
+  async decideCreditNote(actor, id, creditNoteId, { approve, note }) {
+    const bill = await this.#loadCreditable(actor.hospitalId, id);
+    const cn = bill.creditNotes.id(creditNoteId);
+    if (!cn || cn.status !== "pending") {
+      throw new AppError("That credit note is not waiting for a decision.", 409, {
+        code: "NO_PENDING_CREDIT_NOTE",
+      });
+    }
+    if (String(cn.requestedBy) === String(actor.id)) {
+      throw new AppError(
+        "A credit note cannot be approved by the person who requested it.",
+        403,
+        { code: "SELF_APPROVAL" },
+      );
+    }
+
+    const creditedPaise = bill.creditedPaise + (approve ? cn.amountPaise : 0);
+    if (approve && creditedPaise > bill.totalPaise) {
+      throw new AppError("This credit would take the bill below zero.", 409, {
+        code: "CREDIT_EXCEEDS_BILL",
+      });
+    }
+    const settled = settlement({
+      totalPaise: bill.totalPaise,
+      creditedPaise,
+      amountPaidPaise: bill.amountPaidPaise,
+      refundedPaise: bill.refundedPaise,
+    });
+    const now = new Date();
+    // Conditional on the amounts this was worked out from; a payment in between answers 409.
+    const updated = await BillModel.findOneAndUpdate(
+      {
+        _id: bill._id,
+        hospitalId: actor.hospitalId,
+        amountPaidPaise: bill.amountPaidPaise,
+        refundedPaise: bill.refundedPaise,
+        creditedPaise: bill.creditedPaise,
+      },
+      {
+        $set: {
+          "creditNotes.$[cn].status": approve ? "approved" : "rejected",
+          "creditNotes.$[cn].decidedBy": actor.id,
+          "creditNotes.$[cn].decidedByName": actor.name,
+          "creditNotes.$[cn].decidedAt": now,
+          "creditNotes.$[cn].decisionNote": (note || "").trim(),
+          ...(approve
+            ? {
+                creditedPaise,
+                balanceDuePaise: settled.balanceDuePaise,
+                refundDuePaise: settled.refundDuePaise,
+                status: settled.status,
+                paidAt: settled.status === "paid" ? (bill.paidAt ?? now) : null,
+              }
+            : {}),
+        },
+      },
+      {
+        new: true,
+        arrayFilters: [{ "cn._id": cn._id, "cn.status": "pending" }],
+      },
+    );
+    if (!updated) {
+      throw new AppError(
+        "The bill changed a moment ago: a payment or refund was recorded. Reload it.",
+        409,
+        { code: "BALANCE_CHANGED" },
+      );
+    }
+    return { bill: updated, creditNote: updated.creditNotes.id(cn._id) };
+  }
+
+  async recordRefund(actor, id, data) {
+    const hospitalId = actor.hospitalId;
+    const bill = await this.#loadCreditable(hospitalId, id);
+    const amountPaise = toPaise(data.amount);
+    const problems = validateRefund({
+      method: data.method,
+      amountPaise,
+      refundDuePaise: bill.refundDuePaise,
+      reference: data.reference,
+      reason: data.reason,
+    });
+    if (problems.length) {
+      const over = problems.some((p) => p.code === "REFUND_EXCEEDS_DUE");
+      throw new AppError(
+        problems.map((p) => p.message).join(" "),
+        over ? 409 : 400,
+        { code: problems[0].code, details: { problems } },
+      );
+    }
+
+    const refundNumber = await nextFormattedId(hospitalId, "refund", "RFD");
+    const now = new Date();
+    return await runAtomically(async (session, onRollback) => {
+      const updated = await BillModel.findOneAndUpdate(
+        { _id: bill._id, hospitalId, refundDuePaise: { $gte: amountPaise } },
+        { $inc: { refundedPaise: amountPaise, refundDuePaise: -amountPaise } },
+        { new: true, ...(session ? { session } : {}) },
+      );
+      if (!updated) {
+        throw new AppError(
+          "What is owed back changed a moment ago. Reload the bill.",
+          409,
+          { code: "BALANCE_CHANGED" },
+        );
+      }
+      onRollback(() =>
+        BillModel.updateOne(
+          { _id: bill._id },
+          { $inc: { refundedPaise: -amountPaise, refundDuePaise: amountPaise } },
+        ),
+      );
+      const [refund] = await RefundModel.create(
+        [
+          {
+            hospitalId,
+            refundNumber,
+            billId: bill._id,
+            billNumber: bill.billNumber,
+            patientId: bill.patientId,
+            amountPaise,
+            method: data.method,
+            reference: (data.reference || "").trim(),
+            reason: data.reason.trim(),
+            paidOutAt: now,
+            paidOutBy: actor.id,
+            paidOutByName: actor.name,
+          },
+        ],
+        session ? { session } : {},
+      );
+      return { refund, bill: updated };
+    });
+  }
+
+  /** What a printed refund slip carries; the patient signs it for the money received. */
+  async refundReceipt(hospitalId, refundId) {
+    requireHospital(hospitalId, "billingService.refundReceipt");
+    const refund = await RefundModel.findOne({ _id: refundId, hospitalId });
+    if (!refund) throw new AppError("Refund not found", 404);
+    const [bill, patient, hospital, settings] = await Promise.all([
+      BillModel.findOne({ _id: refund.billId, hospitalId }).select(
+        "billNumber billType totalPaise creditedPaise amountPaidPaise refundedPaise refundDuePaise balanceDuePaise status",
+      ),
+      PatientModel.findOne({ _id: refund.patientId, hospitalId }).select(
+        BILL_PATIENT_FIELDS,
+      ),
+      HospitalModel.findById(hospitalId).select(
+        "name address phone email gstin registrationNumber",
+      ),
+      this.settings(hospitalId),
+    ]);
+    return {
+      refund,
+      bill,
+      patient,
+      hospital,
+      footer: settings.receiptFooter,
+      amountInWords: amountInWords(refund.amountPaise),
+    };
   }
 
   /** BL-04: everything a printed receipt carries. */
@@ -1093,8 +1336,16 @@ class BillingService {
     requireHospital(hospitalId, "billingService.dashboard");
     const tz = await hospitalTimezone(hospitalId);
     const startOfToday = toInstant(todayIn(tz), "00:00", tz);
-    const [drafts, outstandingAgg, collectedAgg] = await Promise.all([
+    const [drafts, approvals, outstandingAgg, collectedAgg] = await Promise.all([
       BillModel.countDocuments({ hospitalId, status: "draft" }),
+      // Discounts and credit notes nobody has decided on yet.
+      BillModel.countDocuments({
+        hospitalId,
+        $or: [
+          { status: "draft", "discount.status": "pending" },
+          { "creditNotes.status": "pending" },
+        ],
+      }),
       BillModel.aggregate([
         {
           $match: {
@@ -1123,6 +1374,7 @@ class BillingService {
     ]);
     return {
       draftBills: drafts,
+      approvalsWaiting: approvals,
       outstandingBills: outstandingAgg[0]?.count ?? 0,
       outstandingPaise: outstandingAgg[0]?.balance ?? 0,
       collectedTodayPaise: collectedAgg[0]?.total ?? 0,

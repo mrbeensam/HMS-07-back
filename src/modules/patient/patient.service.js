@@ -179,10 +179,35 @@ class PatientService {
   }
 
   /** RG-01: run before a record can be saved, and again inside `register`. */
-  async checkDuplicates(hospitalId, details) {
+  async checkDuplicates(hospitalId, details, { excludeId = null } = {}) {
     requireHospital(hospitalId, "patientService.checkDuplicates");
-    const candidates = await this.#candidatesFor(hospitalId, details);
+    const candidates = (await this.#candidatesFor(hospitalId, details)).filter(
+      (c) => !excludeId || String(c._id) !== String(excludeId),
+    );
     return findDuplicates(details, candidates);
+  }
+
+  #refuseDuplicate(dup) {
+    return new AppError(
+      "This looks like someone already registered here. Check before creating a second record.",
+      409,
+      {
+        code: "POSSIBLE_DUPLICATE",
+        details: {
+          matches: dup.blocking.map((m) => ({
+            id: String(m.candidate._id),
+            patientId: m.candidate.patientId,
+            fullName:
+              `${m.candidate.firstName} ${m.candidate.lastName || ""}`.trim(),
+            mobile: m.candidate.mobile,
+            age: describeAge(m.candidate),
+            gender: m.candidate.gender,
+            score: m.score,
+            reasons: m.reasons,
+          })),
+        },
+      },
+    );
   }
 
   async register(actor, data) {
@@ -193,28 +218,7 @@ class PatientService {
 
     // Re-checked server-side: two desks may register the same walk-in after clean client checks.
     const dup = await this.checkDuplicates(hospitalId, details);
-    if (dup.mustConfirm && !confirmedNotDuplicate) {
-      throw new AppError(
-        "This looks like someone already registered here. Check before creating a second record.",
-        409,
-        {
-          code: "POSSIBLE_DUPLICATE",
-          details: {
-            matches: dup.blocking.map((m) => ({
-              id: String(m.candidate._id),
-              patientId: m.candidate.patientId,
-              fullName:
-                `${m.candidate.firstName} ${m.candidate.lastName || ""}`.trim(),
-              mobile: m.candidate.mobile,
-              age: describeAge(m.candidate),
-              gender: m.candidate.gender,
-              score: m.score,
-              reasons: m.reasons,
-            })),
-          },
-        },
-      );
-    }
+    if (dup.mustConfirm && !confirmedNotDuplicate) throw this.#refuseDuplicate(dup);
 
     const hospital = await HospitalModel.findById(hospitalId).select("code");
     const seq = await nextSequence(hospitalId, "patient");
@@ -434,7 +438,7 @@ class PatientService {
     const hospitalId = actor.hospitalId;
     requireHospital(hospitalId, "patientService.update");
 
-    const safe = { ...patch };
+    const { confirmedNotDuplicate, ...safe } = patch;
     for (const field of IMMUTABLE) delete safe[field];
     // Status follows appointments/admissions; allergies have their own clinical endpoint.
     delete safe.status;
@@ -443,6 +447,25 @@ class PatientService {
 
     if (Object.keys(safe).length === 0) {
       throw new AppError("Nothing to update", 400);
+    }
+
+    // Correcting a name or number can turn one record into a copy of another (RG-01 again).
+    const IDENTITY = ["firstName", "lastName", "mobile", "dateOfBirth", "abhaNumber"];
+    if (IDENTITY.some((f) => safe[f] !== undefined)) {
+      const current = await PatientModel.findOne({
+        _id: id,
+        hospitalId,
+        isDeleted: false,
+      }).lean();
+      if (!current) throw new AppError("Patient not found", 404);
+      const details = Object.fromEntries(
+        [...IDENTITY, "gender"].map((f) => [f, safe[f] ?? current[f]]),
+      );
+      const dup = await this.checkDuplicates(hospitalId, details, {
+        excludeId: id,
+      });
+      if (dup.mustConfirm && !confirmedNotDuplicate)
+        throw this.#refuseDuplicate(dup);
     }
 
     const patient = await PatientModel.findOneAndUpdate(

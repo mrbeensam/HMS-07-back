@@ -161,6 +161,41 @@ export const discountDecisionSchema = z.object({
   query: empty,
 });
 
+export const creditNoteRequestSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({
+    amount: z.number().positive().max(100_000_000),
+    reason: z.string().trim().max(500),
+  }),
+  query: empty,
+});
+
+export const creditNoteDecisionSchema = z.object({
+  params: z.object({ id: objectIdSchema, creditNoteId: objectIdSchema }),
+  body: z.object({
+    approve: z.boolean(),
+    note: z.string().trim().max(300).optional(),
+  }),
+  query: empty,
+});
+
+export const refundSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({
+    amount: z.number().positive().max(100_000_000),
+    method: z.enum(PAYMENT_METHODS),
+    reference: z.string().trim().max(60).optional(),
+    reason: z.string().trim().max(300),
+  }),
+  query: empty,
+});
+
+export const refundIdParamSchema = z.object({
+  params: z.object({ refundId: objectIdSchema }),
+  body: empty,
+  query: empty,
+});
+
 export const cancelDraftSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({

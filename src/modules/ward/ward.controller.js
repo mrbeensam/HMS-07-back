@@ -61,6 +61,36 @@ const wardController = {
   }),
 
   // ---- Rooms --------------------------------------------------------------
+  updateRoom: asyncHandler(async (req, res) => {
+    const room = await wardService.updateRoom(
+      req.validated.params.id,
+      req.user.hospitalId,
+      req.validated.body,
+    );
+    auditService.record(req, {
+      action: AUDIT.ROOM_UPDATE,
+      entityType: "Room",
+      entityId: room._id,
+      description: `Updated room ${room.number} (${Object.keys(req.validated.body).join(", ")})`,
+    });
+    sendSuccess(res, { data: toRoomDto(room) });
+  }),
+
+  updateBed: asyncHandler(async (req, res) => {
+    const bed = await wardService.updateBed(
+      req.validated.params.id,
+      req.user.hospitalId,
+      req.validated.body,
+    );
+    auditService.record(req, {
+      action: AUDIT.BED_UPDATE,
+      entityType: "Bed",
+      entityId: bed._id,
+      description: `Updated bed ${bed.number} (${Object.keys(req.validated.body).join(", ")})`,
+    });
+    sendSuccess(res, { data: toBedDto(bed) });
+  }),
+
   listRooms: asyncHandler(async (req, res) => {
     const result = await wardService.listRooms({
       hospitalId: req.user.hospitalId,

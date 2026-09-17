@@ -665,6 +665,39 @@ async function seedHospital(into, s) {
       201,
     )
   ).payment.id;
+  // A credit note that leaves money owed back, a refund of part of it, and one still pending.
+  const paidBill = await call("GET", `/billing/bills/${into.finalBill}`, billing);
+  const credited = await call(
+    "POST",
+    `/billing/bills/${into.finalBill}/credit-notes`,
+    billing,
+    { amount: paidBill.total - 50, reason: `${s.word} charge entered in error` },
+    201,
+  );
+  await call(
+    "POST",
+    `/billing/bills/${into.finalBill}/credit-notes/${credited.creditNotes[0].id}/decision`,
+    admin,
+    { approve: true },
+  );
+  into.refund = (
+    await call(
+      "POST",
+      `/billing/bills/${into.finalBill}/refunds`,
+      billing,
+      { amount: 10, method: "cash", reason: `${s.word} overpayment` },
+      201,
+    )
+  ).refund.id;
+  into.creditNotePending = (
+    await call(
+      "POST",
+      `/billing/bills/${into.finalBill}/credit-notes`,
+      billing,
+      { amount: 1, reason: `${s.word} rounding correction` },
+      201,
+    )
+  ).creditNotes.find((c) => c.status === "pending").id;
   into.draftBill = (
     await call(
       "POST",
@@ -941,6 +974,33 @@ const SWEEP = [
     route: "/billing/payments/:paymentId/receipt",
     as: "billing",
     ids: { paymentId: "payment" },
+  },
+  {
+    method: "POST",
+    route: "/billing/bills/:id/credit-notes",
+    as: "billing",
+    ids: { id: "finalBill" },
+    body: { amount: 1, reason: "Tenant probe correction" },
+  },
+  {
+    method: "POST",
+    route: "/billing/bills/:id/credit-notes/:creditNoteId/decision",
+    as: "admin",
+    ids: { id: "finalBill", creditNoteId: "creditNotePending" },
+    body: { approve: true },
+  },
+  {
+    method: "POST",
+    route: "/billing/bills/:id/refunds",
+    as: "billing",
+    ids: { id: "finalBill" },
+    body: { amount: 1, method: "cash", reason: "Tenant probe refund" },
+  },
+  {
+    method: "GET",
+    route: "/billing/refunds/:refundId/receipt",
+    as: "billing",
+    ids: { refundId: "refund" },
   },
   {
     method: "POST",
@@ -1360,6 +1420,20 @@ const SWEEP = [
     as: "admin",
     ids: { id: "bedFree" },
     body: { status: "maintenance", maintenanceNote: "Broken rail" },
+  },
+  {
+    method: "PATCH",
+    route: "/beds/:id",
+    as: "admin",
+    ids: { id: "bedFree" },
+    body: { dailyCharge: 1 },
+  },
+  {
+    method: "PATCH",
+    route: "/beds/rooms/:id",
+    as: "admin",
+    ids: { id: "room" },
+    body: { dailyCharge: 1 },
   },
 ];
 

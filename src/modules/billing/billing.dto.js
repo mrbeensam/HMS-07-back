@@ -61,7 +61,23 @@ export function toPaymentDto(p) {
   };
 }
 
-export function toBillDto(bill, { payments } = {}) {
+export function toRefundDto(r) {
+  return {
+    id: String(r._id),
+    refundNumber: r.refundNumber,
+    billId: String(r.billId),
+    billNumber: r.billNumber,
+    amount: rupees(r.amountPaise),
+    method: r.method,
+    methodLabel: PAYMENT_METHOD_LABELS[r.method],
+    reference: r.reference,
+    reason: r.reason,
+    paidOutAt: r.paidOutAt,
+    paidOutByName: r.paidOutByName,
+  };
+}
+
+export function toBillDto(bill, { payments, refunds } = {}) {
   const categoryTotals = {};
   for (const l of bill.lines)
     categoryTotals[l.category] =
@@ -99,7 +115,24 @@ export function toBillDto(bill, { payments } = {}) {
     discountAmount: rupees(bill.discountPaise),
     tax: rupees(bill.taxPaise),
     total: rupees(bill.totalPaise),
+    creditNotes: (bill.creditNotes || []).map((c) => ({
+      id: String(c._id),
+      creditNoteNumber: c.creditNoteNumber,
+      amount: rupees(c.amountPaise),
+      reason: c.reason,
+      status: c.status,
+      requestedByName: c.requestedByName,
+      requestedAt: c.requestedAt,
+      decidedByName: c.decidedByName,
+      decidedAt: c.decidedAt,
+      decisionNote: c.decisionNote,
+    })),
+    credited: rupees(bill.creditedPaise ?? 0),
+    /** What the patient owes in all after approved credit notes. */
+    netTotal: rupees(Math.max(0, bill.totalPaise - (bill.creditedPaise ?? 0))),
     amountPaid: rupees(bill.amountPaidPaise),
+    refunded: rupees(bill.refundedPaise ?? 0),
+    refundDue: rupees(bill.refundDuePaise ?? 0),
     balanceDue: rupees(bill.balanceDuePaise),
     hasUnpriced: bill.lines.some((l) => l.unpriced),
     notes: bill.notes,
@@ -111,6 +144,7 @@ export function toBillDto(bill, { payments } = {}) {
     cancelledAt: bill.cancelledAt,
     cancelReason: bill.cancelReason,
     ...(payments ? { payments: payments.map(toPaymentDto) } : {}),
+    ...(refunds ? { refunds: refunds.map(toRefundDto) } : {}),
   };
 }
 
@@ -127,6 +161,10 @@ export function toBillRowDto(bill) {
     balanceDue: rupees(bill.balanceDuePaise),
     lineCount: bill.lines.length,
     discountStatus: bill.discount?.status ?? "none",
+    creditNotePending: (bill.creditNotes || []).some(
+      (c) => c.status === "pending",
+    ),
+    refundDue: rupees(bill.refundDuePaise ?? 0),
     createdAt: bill.createdAt,
     finalisedAt: bill.finalisedAt,
   };
@@ -193,6 +231,46 @@ export function toReceiptDto({
           total: rupees(bill.totalPaise),
           amountPaid: rupees(bill.amountPaidPaise),
           balanceDue: rupees(bill.balanceDuePaise),
+          status: bill.status,
+        }
+      : null,
+    footer,
+  };
+}
+
+export function toRefundReceiptDto({
+  refund,
+  bill,
+  patient,
+  hospital,
+  footer,
+  amountInWords,
+}) {
+  const a = hospital?.address || {};
+  return {
+    hospital: {
+      name: hospital?.name ?? "",
+      address: [a.line1, a.line2, a.city, a.state, a.pincode]
+        .filter(Boolean)
+        .join(", "),
+      phone: hospital?.phone ?? "",
+      email: hospital?.email ?? "",
+      gstin: hospital?.gstin ?? "",
+      registrationNumber: hospital?.registrationNumber ?? "",
+    },
+    patient: toBillPatientDto(patient),
+    refund: toRefundDto(refund),
+    amountInWords,
+    bill: bill
+      ? {
+          id: String(bill._id),
+          billNumber: bill.billNumber,
+          billType: bill.billType,
+          total: rupees(bill.totalPaise),
+          credited: rupees(bill.creditedPaise ?? 0),
+          amountPaid: rupees(bill.amountPaidPaise),
+          refunded: rupees(bill.refundedPaise ?? 0),
+          refundDue: rupees(bill.refundDuePaise ?? 0),
           status: bill.status,
         }
       : null,

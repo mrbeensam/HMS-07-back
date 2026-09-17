@@ -237,6 +237,20 @@ export const MATRIX = [
     params: { id: "@missing" },
     spec: "6.8 CAN Configure beds (maintenance only; 7.3 occupancy is never set by hand)",
   },
+  {
+    method: "PATCH",
+    path: `${V}/beds/:id`,
+    allow: [ADM],
+    params: { id: "@missing" },
+    spec: "6.8 CAN Configure beds (charge and equipment; the number is fixed) — HMS: PHASES 13",
+  },
+  {
+    method: "PATCH",
+    path: `${V}/beds/rooms/:id`,
+    allow: [ADM],
+    params: { id: "@missing" },
+    spec: "6.8 CAN Configure rooms — HMS: PHASES 13",
+  },
 
   // ---- Users (5.5 User Management: ADM) -----------------------------------
   {
@@ -1046,6 +1060,34 @@ export const MATRIX = [
     allow: [BIL, ADM],
     params: { paymentId: "@missing" },
     spec: "5.5 Receipt: BIL; ADM alongside Outstanding Bills",
+  },
+  {
+    method: "POST",
+    path: `${V}/billing/bills/:id/credit-notes`,
+    allow: [BIL],
+    params: { id: "@missing" },
+    spec: "HMS: PHASES 13 correcting a finalised bill (6.6 CANNOT change charges once finalised)",
+  },
+  {
+    method: "POST",
+    path: `${V}/billing/bills/:id/credit-notes/:creditNoteId/decision`,
+    allow: [ADM],
+    params: { id: "@missing", creditNoteId: "@missing" },
+    spec: "6.6 recorded approval — the PHASES 7 two-person rule, applied to credit notes (PHASES 13)",
+  },
+  {
+    method: "POST",
+    path: `${V}/billing/bills/:id/refunds`,
+    allow: [BIL],
+    params: { id: "@missing" },
+    spec: "6.6 CAN record payment — and pay back a credit (PHASES 13)",
+  },
+  {
+    method: "GET",
+    path: `${V}/billing/refunds/:refundId/receipt`,
+    allow: [BIL, ADM],
+    params: { refundId: "@missing" },
+    spec: "5.5 Receipt: BIL; ADM alongside Outstanding Bills (refund slip, PHASES 13)",
   },
 
   // ---- Emergency (HMS: PHASES 8) ------------------------------------------

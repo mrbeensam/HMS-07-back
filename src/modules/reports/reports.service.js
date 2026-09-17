@@ -15,7 +15,11 @@ import { LabOrderModel } from "../laboratory/laboratory.model.js";
 import { PrescriptionModel } from "../prescription/prescription.model.js";
 import { DispensingModel } from "../pharmacy/pharmacy.model.js";
 import { UserModel } from "../user/user.model.js";
-import { BillModel, PaymentModel } from "../billing/billing.model.js";
+import {
+  BillModel,
+  PaymentModel,
+  RefundModel,
+} from "../billing/billing.model.js";
 import { StockMovementModel } from "../inventory/inventory.model.js";
 import { inventoryService } from "../inventory/inventory.service.js";
 import { EmergencyVisitModel } from "../emergency/emergency.model.js";
@@ -952,6 +956,39 @@ class ReportsService {
     ]);
     const collectedPaise = collected.byMethod.reduce((n, m) => n + m.amount, 0);
 
+    // Corrections in the same range: credit notes by when they were approved, refunds by when paid.
+    const refundMatch = {
+      hospitalId: tenant,
+      paidOutAt: this.#inRange(range),
+    };
+    if (departmentId) refundMatch.billId = { $in: totals.ids ?? [] };
+    const creditMatch = {
+      hospitalId: tenant,
+      "creditNotes.status": "approved",
+    };
+    if (departmentId) creditMatch.departmentId = departmentId;
+    const [refunds, credits] = await Promise.all([
+      RefundModel.aggregate([
+        { $match: refundMatch },
+        { $group: { _id: null, amount: { $sum: "$amountPaise" } } },
+      ]),
+      BillModel.aggregate([
+        { $match: creditMatch },
+        { $unwind: "$creditNotes" },
+        {
+          $match: {
+            "creditNotes.status": "approved",
+            "creditNotes.decidedAt": this.#inRange(range),
+          },
+        },
+        {
+          $group: { _id: null, amount: { $sum: "$creditNotes.amountPaise" } },
+        },
+      ]),
+    ]);
+    const refundedPaise = refunds[0]?.amount ?? 0;
+    const creditedPaise = credits[0]?.amount ?? 0;
+
     return {
       summary: [
         { label: "Bills finalised", value: totals.count },
@@ -959,6 +996,13 @@ class ReportsService {
         { label: "Discounts", value: rupees(totals.discount), unit: "₹" },
         { label: "Tax", value: rupees(totals.tax), unit: "₹" },
         { label: "Collected", value: rupees(collectedPaise), unit: "₹" },
+        { label: "Credit notes", value: rupees(creditedPaise), unit: "₹" },
+        { label: "Refunded", value: rupees(refundedPaise), unit: "₹" },
+        {
+          label: "Collected after refunds",
+          value: rupees(collectedPaise - refundedPaise),
+          unit: "₹",
+        },
         {
           label: "Still outstanding on these bills",
           value: rupees(totals.balance),

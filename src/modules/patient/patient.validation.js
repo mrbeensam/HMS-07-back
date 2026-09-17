@@ -8,6 +8,7 @@ import {
   genderSchema,
   bloodGroupSchema,
   optionalAbhaSchema,
+  abhaNumberSchema,
   pastOrPresentDateSchema,
   empty,
 } from "../../utils/validationPrimitives.js";
@@ -153,7 +154,8 @@ export const updatePatientSchema = z.object({
           phone: optionalPhoneSchema,
         })
         .optional(),
-      abhaNumber: optionalAbhaSchema,
+      // An empty string clears it: a mistyped ABHA number must be removable.
+      abhaNumber: z.union([abhaNumberSchema, z.literal("")]).optional(),
       governmentIdType: z
         .enum([
           "aadhaar",
@@ -177,6 +179,7 @@ export const updatePatientSchema = z.object({
       chronicConditions: z.array(z.string().trim().max(80)).max(30).optional(),
       isMlc: z.boolean().optional(),
       mlcNumber: z.string().trim().max(40).optional(),
+      confirmedNotDuplicate: z.boolean().optional(),
     })
     .refine((b) => Object.keys(b).length > 0, { message: "Nothing to update" }),
   query: empty,

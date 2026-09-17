@@ -7,6 +7,8 @@ import { wardController } from "./ward.controller.js";
 import {
   createWardSchema,
   updateWardSchema,
+  updateRoomSchema,
+  updateBedSchema,
   listWardsSchema,
   createRoomSchema,
   listRoomsSchema,
@@ -91,6 +93,18 @@ router.post(
   wardController.createBedsBulk,
 );
 
+router.patch(
+  "/rooms/:id",
+  CONFIG,
+  validateRequest(updateRoomSchema),
+  wardController.updateRoom,
+);
+router.patch(
+  "/:id",
+  CONFIG,
+  validateRequest(updateBedSchema),
+  wardController.updateBed,
+);
 router.patch(
   "/:id/status",
   CONFIG,

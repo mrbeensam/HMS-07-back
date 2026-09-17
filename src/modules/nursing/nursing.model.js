@@ -51,6 +51,9 @@ const ObservationSchema = new mongoose.Schema(
     bloodSugar: { type: Number, default: null },
     weightKg: { type: Number, default: null },
     urineOutputMl: { type: Number, default: null },
+    /** Since the last set, so a day's sets add up to its intake. */
+    oralIntakeMl: { type: Number, default: null },
+    ivIntakeMl: { type: Number, default: null },
 
     // ---- The score, frozen ------------------------------------------------
     news2Total: { type: Number, default: null },

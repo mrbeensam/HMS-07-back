@@ -1,6 +1,6 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { startHarness, ok } from "./harness.js";
+import { startHarness, ok, eventually } from "./harness.js";
 
 /**
  * Phase 12 gate: what the owner testing guide found missing or wrong.
@@ -434,11 +434,10 @@ test("FORMULARY: edits are validated, audited, and refused for prescribers", asy
   );
   const { AuditLogModel } =
     await import("../../src/modules/audit/audit.model.js");
-  const entry = await AuditLogModel.findOne({
-    action: "medicine.deactivate",
-    entityId: med.id,
-  }).lean();
-  assert.ok(entry, "retiring a medicine is audited");
+  // Audit writes are not awaited by the request, so give the entry a moment to land.
+  await eventually(() =>
+    AuditLogModel.exists({ action: "medicine.deactivate", entityId: med.id }),
+  );
 });
 
 // ---- Restricted records and deactivated services are visible to who can act on them ----

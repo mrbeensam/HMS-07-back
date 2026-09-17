@@ -154,6 +154,8 @@ class NursingService {
       bloodSugar: numberOrNull(data.bloodSugar),
       weightKg: numberOrNull(data.weightKg),
       urineOutputMl: numberOrNull(data.urineOutputMl),
+      oralIntakeMl: numberOrNull(data.oralIntakeMl),
+      ivIntakeMl: numberOrNull(data.ivIntakeMl),
 
       news2Total: score.complete ? score.total : null,
       news2Band: score.complete ? score.band.key : "",
@@ -699,10 +701,20 @@ class NursingService {
   async bedside({ hospitalId, admissionId, actor }) {
     requireHospital(hospitalId, "nursingService.bedside");
 
-    const [observations, notes, handovers, round] = await Promise.all([
+    const since = new Date(Date.now() - 24 * 3600 * 1000);
+    const [observations, fluids, notes, handovers, round] = await Promise.all([
       ObservationModel.find({ hospitalId, admissionId, isDeleted: false })
         .sort({ recordedAt: -1 })
         .limit(12),
+      // The chart shows a dozen sets; the balance counts every set in the last 24 hours.
+      ObservationModel.find({
+        hospitalId,
+        admissionId,
+        isDeleted: false,
+        recordedAt: { $gte: since },
+      })
+        .select("oralIntakeMl ivIntakeMl urineOutputMl")
+        .lean(),
       NursingNoteModel.find({ hospitalId, admissionId, isDeleted: false })
         .sort({ recordedAt: -1 })
         .limit(10),
@@ -724,6 +736,7 @@ class NursingService {
       notes,
       handovers,
       round,
+      fluidBalance: fluidBalance(fluids, since),
       current: latest
         ? {
             total: latest.news2Total,
@@ -735,6 +748,26 @@ class NursingService {
       actorRole: actor?.role,
     };
   }
+}
+
+/** Intake and output over a window. Null parts stay null, so "nothing recorded" never reads as 0 mL. */
+export function fluidBalance(sets, since) {
+  const sum = (key) => {
+    const values = sets.map((o) => o[key]).filter((v) => v !== null && v !== undefined);
+    return values.length ? values.reduce((n, v) => n + v, 0) : null;
+  };
+  const oral = sum("oralIntakeMl");
+  const iv = sum("ivIntakeMl");
+  const output = sum("urineOutputMl");
+  const intake = oral === null && iv === null ? null : (oral ?? 0) + (iv ?? 0);
+  return {
+    since,
+    oralIntakeMl: oral,
+    ivIntakeMl: iv,
+    intakeMl: intake,
+    outputMl: output,
+    balanceMl: intake === null || output === null ? null : intake - output,
+  };
 }
 
 function numberOrNull(v) {
