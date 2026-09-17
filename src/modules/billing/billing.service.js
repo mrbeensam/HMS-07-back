@@ -509,7 +509,7 @@ class BillingService {
       sortDir: "desc",
       // A row needs the line count, not the lines: `lines._id` keeps the array's length.
       select:
-        "billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id",
+        "billNumber billType patientId status totalPaise creditedPaise amountPaidPaise balanceDuePaise refundDuePaise discount.status creditNotes.status createdAt finalisedAt lines._id",
       populate: [{ path: "patientId", select: BILL_PATIENT_FIELDS }],
       lean: true,
     });
@@ -1289,7 +1289,7 @@ class BillingService {
       BillModel.find(match)
         // A row needs the line count, not the lines: `lines._id` keeps the array's length.
         .select(
-          "billNumber billType patientId status totalPaise amountPaidPaise balanceDuePaise discount.status createdAt finalisedAt lines._id",
+          "billNumber billType patientId status totalPaise creditedPaise amountPaidPaise balanceDuePaise refundDuePaise discount.status creditNotes.status createdAt finalisedAt lines._id",
         )
         .populate("patientId", BILL_PATIENT_FIELDS)
         .sort({ finalisedAt: 1 })

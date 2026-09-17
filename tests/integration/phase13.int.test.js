@@ -304,6 +304,10 @@ test("CREDIT NOTE: a draft cannot be credited; billing asks, administration deci
   assert.match(cn.creditNoteNumber, /^CRN-\d{6}$/);
   assert.equal(cn.status, "pending");
   assert.equal(bill.netTotal, 300, "not applied until approved");
+  const pendingRow = ok(
+    await api("GET", `/billing/bills?patientId=${patient.id}`, billing.accessToken),
+  ).data.find((r) => r.id === bill.id);
+  assert.equal(pendingRow.creditNotePending, true);
 
   const twice = await api(
     "POST",
@@ -340,6 +344,13 @@ test("CREDIT NOTE: a draft cannot be credited; billing asks, administration deci
   assert.equal(bill.balanceDue, 0);
   assert.equal(bill.refundDue, 300, "the ₹300 paid is now owed back");
   assert.equal(bill.status, "paid");
+
+  // The bills list carries it too, so the row can say a refund is owed.
+  const row = ok(
+    await api("GET", `/billing/bills?patientId=${patient.id}`, billing.accessToken),
+  ).data.find((r) => r.id === bill.id);
+  assert.equal(row.refundDue, 300);
+  assert.equal(row.creditNotePending, false);
 });
 
 test("REFUND: pays back no more than is owed, with a reference, and leaves a slip", async () => {
