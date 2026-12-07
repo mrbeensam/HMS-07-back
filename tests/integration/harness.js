@@ -24,6 +24,19 @@ export async function startHarness() {
   process.env.BCRYPT_ROUNDS = "4"; // speed; production uses 12
   process.env.CORS_ORIGIN = "";
   process.env.UPLOAD_DIR = "uploads";
+  // Never send real email from tests: dotenv would otherwise pick up the
+  // developer's SMTP login from .env and mail every fake test address.
+  // `??=` keeps what a suite set on purpose (security.int mocks the transport);
+  // dotenv never overrides a variable that is already present, even empty.
+  for (const key of [
+    "SMTP_HOST",
+    "SMTP_USER",
+    "SMTP_PASS",
+    "PLATFORM_ADMIN_EMAIL",
+    "BACKUP_EMAIL",
+  ]) {
+    process.env[key] ??= "";
+  }
 
   const { connectDb } = await import("../../src/config/db.js");
   const { app } = await import("../../src/app.js");
