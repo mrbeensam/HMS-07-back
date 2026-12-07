@@ -48,6 +48,30 @@ export const optionalPhoneSchema = z
   .optional()
   .transform((v) => (v ? v : undefined));
 
+/**
+ * A hospital's own phone, which may be outside India: "+44 2071234567", or the
+ * older 10-digit forms. An Indian (+91) number must still have 10 digits.
+ * Patients and staff keep `phoneSchema`.
+ */
+const INDIAN_PHONE = /^(\+?\d{1,3}[- ]?)?\d{10}$/;
+const INTERNATIONAL_PHONE = /^\+\d{1,3}[- ]?\d{4,14}$/;
+
+export function isValidHospitalPhone(value) {
+  const v = String(value ?? "").trim();
+  if (v.startsWith("+91")) return v.replace(/\D/g, "").length === 12;
+  return INTERNATIONAL_PHONE.test(v) || INDIAN_PHONE.test(v);
+}
+
+export const hospitalPhoneSchema = z
+  .string()
+  .trim()
+  .refine(isValidHospitalPhone, "Enter a valid phone number");
+
+export const optionalHospitalPhoneSchema = z
+  .union([hospitalPhoneSchema, z.literal("")])
+  .optional()
+  .transform((v) => (v ? v : undefined));
+
 export const dateSchema = z.coerce.date();
 
 /** A date that cannot be in the future — birth dates, sample collection times. */

@@ -157,6 +157,7 @@ export const AUDIT = Object.freeze({
   USER_CREDENTIAL_RESET: "user.credential.reset",
 
   // Configuration
+  HOSPITAL_REGISTER: "hospital.register",
   HOSPITAL_UPDATE: "hospital.update",
   DEPARTMENT_CREATE: "department.create",
   DEPARTMENT_UPDATE: "department.update",

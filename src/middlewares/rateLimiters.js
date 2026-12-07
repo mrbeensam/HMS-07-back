@@ -60,6 +60,26 @@ export const resetRequestLimiter = rateLimit({
   ),
 });
 
+/** Registration codes per address, against inbox flooding. */
+export const registrationCodeLimiter = rateLimit({
+  ...common,
+  windowMs: 60 * 60_000,
+  limit: 5,
+  keyGenerator: (req) => `${ip(req)}|${emailOf(req)}`,
+  handler: refused(
+    "Too many codes requested. Check your email, or try again in an hour.",
+  ),
+});
+
+/** Registrations per network; each one creates a hospital, so few are ever legitimate. */
+export const registrationLimiter = rateLimit({
+  ...common,
+  windowMs: 60 * 60_000,
+  limit: 20,
+  keyGenerator: ip,
+  handler: refused("Too many registration attempts. Try again later."),
+});
+
 /** Refresh keyed on the token's claimed `sub`, decoded unverified only to pick a bucket. */
 export const refreshLimiter = rateLimit({
   ...common,

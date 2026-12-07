@@ -78,6 +78,18 @@ export const MATRIX = [
   },
   {
     method: "POST",
+    path: `${V}/auth/register/code`,
+    allow: ALL,
+    spec: "HMS: hospital self-registration, email code, Public",
+  },
+  {
+    method: "POST",
+    path: `${V}/auth/register`,
+    allow: ALL,
+    spec: "HMS: hospital self-registration, Public (creates a pending hospital)",
+  },
+  {
+    method: "POST",
     path: `${V}/auth/change-password`,
     allow: ALL,
     spec: "5.1 Change Password: All roles (AC-03)",

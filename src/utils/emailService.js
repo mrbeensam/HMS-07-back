@@ -159,4 +159,109 @@ export async function sendCredentialResetEmail({ to, name, tempPassword }) {
   });
 }
 
+export async function sendRegistrationCodeEmail({
+  to,
+  code,
+  expiresInMinutes,
+}) {
+  const subject = "Your hospital registration code";
+  const text =
+    `Your verification code is ${code}.\n` +
+    `It expires in ${expiresInMinutes} minutes.\n\n` +
+    `Someone is registering a hospital with this email address as its ` +
+    `administrator. If that was not you, ignore this email.`;
+
+  return send({
+    to,
+    subject,
+    text,
+    html: wrap(
+      "Verify your email",
+      `<p>Your verification code is:</p>
+       <p style="font-size:30px;font-weight:600;letter-spacing:5px;
+                 font-variant-numeric:tabular-nums;color:#104E82;
+                 background:#EFF6FD;padding:14px 18px;border-radius:8px;
+                 display:inline-block">${escapeHtml(code)}</p>
+       <p style="color:#5B6779">Expires in ${escapeHtml(expiresInMinutes)} minutes.</p>
+       <p style="color:#8A5304">Someone is registering a hospital with this
+          email address as its administrator. If that was not you, ignore
+          this email.</p>`,
+    ),
+  });
+}
+
+export async function sendRegistrationReceivedEmail({
+  to,
+  name,
+  hospitalName,
+  hospitalCode,
+  approved = false,
+}) {
+  const subject = approved
+    ? `${singleLine(hospitalName)} is ready`
+    : `${singleLine(hospitalName)} registration received`;
+  const next = approved
+    ? "You can sign in now with this email address and the password you chose, then add your departments, wards and staff."
+    : "It will be reviewed shortly. You can sign in with this email address and the password you chose once it is approved.";
+  const text =
+    `Hello ${name},\n\n` +
+    `${hospitalName} (code ${hospitalCode}) has been registered.\n\n` +
+    next;
+
+  return send({
+    to,
+    subject,
+    text,
+    html: wrap(
+      approved ? "Your hospital is ready" : "Registration received",
+      `<p>Hello ${escapeHtml(name)},</p>
+       <p><strong>${escapeHtml(hospitalName)}</strong>
+          (code ${escapeHtml(hospitalCode)}) has been registered.</p>
+       <p>${escapeHtml(next)}</p>`,
+    ),
+  });
+}
+
+/** Tells the platform owner a hospital is waiting for approval. */
+export async function sendNewHospitalNotice({
+  to,
+  hospitalName,
+  hospitalCode,
+  city,
+  state,
+  adminName,
+  adminEmail,
+  approved = false,
+}) {
+  const headline = approved
+    ? "New hospital registered"
+    : "New hospital awaiting approval";
+  const footer = approved
+    ? "It was approved automatically and its trial has started."
+    : "Its staff cannot sign in until it is approved.";
+  const subject = `${headline}: ${singleLine(hospitalName)}`;
+  const text =
+    `${hospitalName} (${hospitalCode}), ${city}, ${state}\n` +
+    `Administrator: ${adminName} <${adminEmail}>\n\n` +
+    footer;
+
+  return send({
+    to,
+    subject,
+    text,
+    html: wrap(
+      headline,
+      `<table style="border-collapse:collapse;margin:14px 0">
+         <tr><td style="padding:5px 14px 5px 0;color:#5B6779">Hospital</td>
+             <td style="font-weight:600">${escapeHtml(hospitalName)} (${escapeHtml(hospitalCode)})</td></tr>
+         <tr><td style="padding:5px 14px 5px 0;color:#5B6779">Location</td>
+             <td>${escapeHtml(city)}, ${escapeHtml(state)}</td></tr>
+         <tr><td style="padding:5px 14px 5px 0;color:#5B6779">Administrator</td>
+             <td>${escapeHtml(adminName)} &lt;${escapeHtml(adminEmail)}&gt;</td></tr>
+       </table>
+       <p>${escapeHtml(footer)}</p>`,
+    ),
+  });
+}
+
 export { send };

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   emailSchema,
-  optionalPhoneSchema,
+  optionalHospitalPhoneSchema,
   empty,
 } from "../../utils/validationPrimitives.js";
 
@@ -20,7 +20,7 @@ export const updateHospitalSchema = z.object({
           country: z.string().trim().max(60).optional(),
         })
         .optional(),
-      phone: optionalPhoneSchema,
+      phone: optionalHospitalPhoneSchema,
       email: z.union([emailSchema(), z.literal("")]).optional(),
       website: z.string().trim().max(160).optional(),
       logoUrl: z.string().trim().max(400).optional(),

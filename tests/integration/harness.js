@@ -6,7 +6,13 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
  */
 export async function startHarness() {
   const replSet = await MongoMemoryReplSet.create({
-    replSet: { count: 1, storageEngine: "wiredTiger" },
+    replSet: {
+      count: 1,
+      storageEngine: "wiredTiger",
+      // Newer mongod refuses the library's 500ms election timeout unless the
+      // heartbeat is shorter still.
+      configSettings: { heartbeatIntervalMillis: 100 },
+    },
   });
   const uri = replSet.getUri();
 

@@ -86,6 +86,12 @@ const env = Object.freeze({
   ENFORCE_SUBSCRIPTION: bool("ENFORCE_SUBSCRIPTION", false),
   SUBSCRIPTION_GRACE_DAYS: num("SUBSCRIPTION_GRACE_DAYS", 7),
 
+  // ---- Self-registration ----
+  // true: a hospital whose administrator verified their email is approved at
+  // once and starts a trial. false: it waits for the platform to approve it.
+  AUTO_APPROVE_HOSPITALS: bool("AUTO_APPROVE_HOSPITALS", true),
+  TRIAL_DAYS: num("TRIAL_DAYS", 14),
+
   // ---- Backups (docs/BACKUPS.md) ----
   // nightly backups run only when a passphrase is set: a dump holds every patient
   // record and is never written unencrypted

@@ -1542,6 +1542,9 @@ const NO_ID_WRITES = {
   "POST /auth/logout": "token rotation, keyed to the session (auth lane)",
   "POST /auth/forgot-password": "pre-tenant (auth lane)",
   "POST /auth/reset-password": "pre-tenant (auth lane)",
+  "POST /auth/register/code": "pre-tenant: emails a code, no hospital yet",
+  "POST /auth/register":
+    "pre-tenant: creates a new hospital, references no existing one (registration suite)",
   "POST /auth/change-password": "own account only (auth lane)",
   "POST /auth/sessions/sign-out-others": "own sessions only (auth lane)",
   "PATCH /hospital": "the hospital test",

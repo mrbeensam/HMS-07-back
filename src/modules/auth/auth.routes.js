@@ -8,8 +8,15 @@ import {
   resetRequestLimiter,
   refreshLimiter,
   passwordChangeLimiter,
+  registrationCodeLimiter,
+  registrationLimiter,
 } from "../../middlewares/rateLimiters.js";
 import { authController } from "./auth.controller.js";
+import { registrationController } from "../registration/registration.controller.js";
+import {
+  registrationCodeSchema,
+  registerHospitalSchema,
+} from "../registration/registration.validation.js";
 import {
   loginSchema,
   hospitalsForEmailSchema,
@@ -63,6 +70,22 @@ router.post(
   credentialLimiter,
   validateRequest(resetPasswordSchema),
   authController.resetPassword,
+);
+
+// ---- Hospital self-registration (public) -----------------------------------
+// Prove the email first, then create the hospital. It stays `pending`, and
+// nobody can sign in to it, until the platform approves it.
+router.post(
+  "/register/code",
+  registrationCodeLimiter,
+  validateRequest(registrationCodeSchema),
+  registrationController.sendCode,
+);
+router.post(
+  "/register",
+  registrationLimiter,
+  validateRequest(registerHospitalSchema),
+  registrationController.register,
 );
 
 // ---- Authenticated ---------------------------------------------------------
